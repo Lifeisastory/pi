@@ -16,13 +16,6 @@ export const COMPACTION_SUMMARY_PREFIX = `The conversation history before this p
 export const COMPACTION_SUMMARY_SUFFIX = `
 </summary>`;
 
-export const BRANCH_SUMMARY_PREFIX = `The following is a summary of a branch that this conversation came back from:
-
-<summary>
-`;
-
-export const BRANCH_SUMMARY_SUFFIX = `</summary>`;
-
 /**
  * Message type for bash executions via the ! command.
  */
@@ -54,13 +47,6 @@ export interface CustomMessage<T = unknown> {
 	timestamp: number;
 }
 
-export interface BranchSummaryMessage {
-	role: "branchSummary";
-	summary: string;
-	fromId: string | null;
-	timestamp: number;
-}
-
 export interface CompactionSummaryMessage {
 	role: "compactionSummary";
 	summary: string;
@@ -73,7 +59,6 @@ declare module "@earendil-works/pi-agent-core" {
 	interface CustomAgentMessages {
 		bashExecution: BashExecutionMessage;
 		custom: CustomMessage;
-		branchSummary: BranchSummaryMessage;
 		compactionSummary: CompactionSummaryMessage;
 	}
 }
@@ -104,15 +89,6 @@ export function bashTruncationNote(msg: Pick<BashExecutionMessage, "fullOutputPa
 	if (msg.fullOutputPath) return `Output truncated. Full output: ${msg.fullOutputPath}`;
 	if (msg.fullOutputError) return `Output truncated. Could not save the full output: ${msg.fullOutputError}`;
 	return "Output truncated";
-}
-
-export function createBranchSummaryMessage(summary: string, fromId: string, timestamp: string): BranchSummaryMessage {
-	return {
-		role: "branchSummary",
-		summary,
-		fromId,
-		timestamp: new Date(timestamp).getTime(),
-	};
 }
 
 export function createCompactionSummaryMessage(
@@ -176,12 +152,6 @@ export function convertToLlm(messages: AgentMessage[]): Message[] {
 						timestamp: m.timestamp,
 					};
 				}
-				case "branchSummary":
-					return {
-						role: "user",
-						content: [{ type: "text" as const, text: BRANCH_SUMMARY_PREFIX + m.summary + BRANCH_SUMMARY_SUFFIX }],
-						timestamp: m.timestamp,
-					};
 				case "compactionSummary":
 					return {
 						role: "user",

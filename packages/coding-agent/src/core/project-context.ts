@@ -1,9 +1,8 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import chalk from "chalk";
-import { canonicalizePath, isPathWithin, pathsEqual, resolvePath } from "../utils/paths.ts";
+import { canonicalizePath, getResourcePathKey, isPathWithin, pathsEqual, resolvePath } from "../utils/paths.ts";
 import { stripBom } from "../utils/text.ts";
-import { getResourcePathKey } from "./source-info.ts";
 
 /**
  * Find git metadata paths by walking up from cwd.

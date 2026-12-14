@@ -1,4 +1,4 @@
-import { type Credential, InMemoryModelsStore } from "@earendil-works/pi-ai";
+import type { Credential } from "@earendil-works/pi-ai";
 import { describe, expect, test, vi } from "vitest";
 import { runAuthLogout } from "../src/cli/auth-logout.ts";
 import { AuthStorage } from "../src/core/auth-storage.ts";
@@ -9,8 +9,6 @@ async function setup(data: Record<string, Credential>) {
 	const modelRuntime = await ModelRuntime.create({
 		credentials,
 		modelsPath: null,
-		modelsStore: new InMemoryModelsStore(),
-		allowModelNetwork: false,
 	});
 	const lines: string[] = [];
 	const errors: string[] = [];

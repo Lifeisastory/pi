@@ -1,16 +1,5 @@
 import { describe, expect, test } from "vitest";
-import type { Skill } from "../src/core/skills.ts";
-import { createSyntheticSourceInfo } from "../src/core/source-info.ts";
 import { buildSystemPrompt } from "../src/core/system-prompt.ts";
-
-const testSkill: Skill = {
-	name: "test-skill",
-	description: "A test skill.",
-	filePath: "/skills/test-skill/SKILL.md",
-	baseDir: "/skills/test-skill",
-	sourceInfo: createSyntheticSourceInfo("/skills/test-skill/SKILL.md", { source: "test" }),
-	disableModelInvocation: false,
-};
 
 describe("buildSystemPrompt", () => {
 	describe("empty tools", () => {
@@ -18,7 +7,7 @@ describe("buildSystemPrompt", () => {
 			const prompt = buildSystemPrompt({
 				selectedTools: [],
 				contextFiles: [],
-				skills: [],
+
 				cwd: process.cwd(),
 			});
 
@@ -29,7 +18,7 @@ describe("buildSystemPrompt", () => {
 			const prompt = buildSystemPrompt({
 				selectedTools: [],
 				contextFiles: [],
-				skills: [],
+
 				cwd: process.cwd(),
 			});
 
@@ -39,13 +28,12 @@ describe("buildSystemPrompt", () => {
 
 	describe("prompt structure", () => {
 		test("keeps the default and custom prompt prefixes exact", () => {
-			const defaultPrompt = buildSystemPrompt({ cwd: "/tmp", selectedTools: [], contextFiles: [], skills: [] });
+			const defaultPrompt = buildSystemPrompt({ cwd: "/tmp", selectedTools: [], contextFiles: [] });
 			const customPrompt = buildSystemPrompt({
 				customPrompt: "You are Exact.",
 				cwd: "/tmp",
 				selectedTools: [],
 				contextFiles: [],
-				skills: [],
 			});
 
 			expect(defaultPrompt.startsWith("You are a coding assistant running inside pi, a coding agent harness.")).toBe(
@@ -56,7 +44,7 @@ describe("buildSystemPrompt", () => {
 
 		test("names the model before the working directory, also with a custom prompt", () => {
 			const model = { id: "qwen/qwen4-35b-a3b", name: "Qwen4 35B A3B", provider: "openrouter" };
-			const prompt = buildSystemPrompt({ cwd: "/tmp", model, selectedTools: [], contextFiles: [], skills: [] });
+			const prompt = buildSystemPrompt({ cwd: "/tmp", model, selectedTools: [], contextFiles: [] });
 			expect(prompt).toContain(
 				"<model>\nYou are powered by the model Qwen4 35B A3B (id: qwen/qwen4-35b-a3b, provider: openrouter).\n</model>\n\n<cwd>",
 			);
@@ -82,7 +70,7 @@ describe("buildSystemPrompt", () => {
 				appendSystemPrompt: "Additional instructions.",
 				contextFiles: [{ path: "/tmp/AGENTS.md", content: "Project instructions." }],
 				selectedTools: [],
-				skills: [],
+
 				cwd: "/tmp",
 			});
 
@@ -104,7 +92,7 @@ describe("buildSystemPrompt", () => {
 					write: "Create or overwrite files",
 				},
 				contextFiles: [],
-				skills: [],
+
 				cwd: process.cwd(),
 			});
 
@@ -121,7 +109,7 @@ describe("buildSystemPrompt", () => {
 			const prompt = buildSystemPrompt({
 				selectedTools: [...selectedTools],
 				contextFiles: [],
-				skills: [],
+
 				cwd: process.cwd(),
 			});
 
@@ -141,7 +129,7 @@ describe("buildSystemPrompt", () => {
 					dynamic_tool: "Run dynamic test behavior",
 				},
 				contextFiles: [],
-				skills: [],
+
 				cwd: process.cwd(),
 			});
 
@@ -152,7 +140,7 @@ describe("buildSystemPrompt", () => {
 			const prompt = buildSystemPrompt({
 				selectedTools: ["read", "dynamic_tool"],
 				contextFiles: [],
-				skills: [],
+
 				cwd: process.cwd(),
 			});
 
@@ -166,7 +154,7 @@ describe("buildSystemPrompt", () => {
 				selectedTools: ["read", "dynamic_tool"],
 				promptGuidelines: ["Use dynamic_tool for project summaries."],
 				contextFiles: [],
-				skills: [],
+
 				cwd: process.cwd(),
 			});
 
@@ -178,45 +166,11 @@ describe("buildSystemPrompt", () => {
 				selectedTools: ["read", "dynamic_tool"],
 				promptGuidelines: ["Use dynamic_tool for summaries.", "  Use dynamic_tool for summaries.  ", "   "],
 				contextFiles: [],
-				skills: [],
+
 				cwd: process.cwd(),
 			});
 
 			expect(prompt.match(/- Use dynamic_tool for summaries\./g)).toHaveLength(1);
-		});
-	});
-
-	describe("skills", () => {
-		test.each([
-			{ name: "default prompt", customPrompt: undefined },
-			{ name: "custom prompt", customPrompt: "Custom system prompt" },
-		])("includes skills with only bash in the $name", ({ customPrompt }) => {
-			const prompt = buildSystemPrompt({
-				customPrompt,
-				selectedTools: ["bash"],
-				contextFiles: [],
-				skills: [testSkill],
-				cwd: process.cwd(),
-			});
-
-			expect(prompt).toContain("<skills>");
-			expect(prompt).toContain("<available_skills>");
-			expect(prompt).toContain("<name>test-skill</name>");
-			expect(prompt).toContain("Use bash to load a skill's file");
-			expect(prompt).toContain(
-				"Resolve relative paths against the skill's directory (parent of SKILL.md). Use absolute paths in tool calls.",
-			);
-		});
-
-		test("omits skills without read or bash", () => {
-			const prompt = buildSystemPrompt({
-				selectedTools: ["write"],
-				contextFiles: [],
-				skills: [testSkill],
-				cwd: process.cwd(),
-			});
-
-			expect(prompt).not.toContain("<available_skills>");
 		});
 	});
 
@@ -229,7 +183,6 @@ describe("buildSystemPrompt", () => {
 				toolSnippets: { read: "Read files", bash: "Run commands", run: "Run a task" },
 				toolGuidelines: { read: ["Use read for files."], run: ["Prefer run."] },
 				contextFiles: [],
-				skills: [testSkill],
 				cwd: process.cwd(),
 			});
 
@@ -241,12 +194,6 @@ describe("buildSystemPrompt", () => {
 			expect(prompt).not.toContain("Use read for files.");
 			expect(prompt).not.toContain("Use bash for file operations");
 			expect(prompt).toContain("- Prefer run.");
-		});
-
-		test("keeps skills without naming a hidden reader", () => {
-			expect(build(["read", "bash"])).toContain("\nLoad a skill's file when the task matches its description.");
-			expect(build(["read"])).toContain("Use bash to load a skill's file");
-			expect(build([])).toContain("Use the read tool to load a skill's file");
 		});
 	});
 });

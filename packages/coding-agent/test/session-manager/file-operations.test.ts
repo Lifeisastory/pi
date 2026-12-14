@@ -70,11 +70,34 @@ describe("loadEntriesFromFile", () => {
 		expect(loadEntriesFromFile(file)).toEqual([]);
 	});
 
+	it("rejects a fork without writing to the source file", () => {
+		const file = join(tempDir, "branched.jsonl");
+		const session = SessionManager.inMemory(tempDir);
+		const root = session.appendMessage(userMsg("root"));
+		session.appendMessage(assistantMsg("left"));
+		session.appendMessage(userMsg("right"));
+		const data = [
+			session.getHeader(),
+			...session.getEntries().slice(0, 2),
+			{ ...session.getEntries().at(-1), parentId: root },
+		]
+			.map((entry) => JSON.stringify(entry))
+			.join("\n");
+		writeFileSync(file, data);
+		expect(() => SessionManager.open(file)).toThrow(/branched/);
+		const original = SessionManager.create(tempDir, tempDir);
+		original.appendMessage(userMsg("current"));
+		const originalPath = original.getSessionFile();
+		expect(() => original.setSessionFile(file)).toThrow(/branched/);
+		expect(original.getSessionFile()).toBe(originalPath);
+		original.appendMessage(assistantMsg("still current"));
+		expect(readFileSync(file, "utf8")).toBe(data);
+	});
 	it("loads valid session file", () => {
 		const file = join(tempDir, "valid.jsonl");
 		writeFileSync(
 			file,
-			'{"type":"session","id":"abc","timestamp":"2025-01-01T00:00:00Z","cwd":"/tmp"}\n' +
+			'{"type":"session","version":3,"id":"abc","timestamp":"2025-01-01T00:00:00Z","cwd":"/tmp"}\n' +
 				'{"type":"message","id":"1","parentId":null,"timestamp":"2025-01-01T00:00:01Z","message":{"role":"user","content":"hi","timestamp":1}}\n',
 		);
 		const entries = loadEntriesFromFile(file);
@@ -87,7 +110,7 @@ describe("loadEntriesFromFile", () => {
 		const file = join(tempDir, "mixed.jsonl");
 		writeFileSync(
 			file,
-			'{"type":"session","id":"abc","timestamp":"2025-01-01T00:00:00Z","cwd":"/tmp"}\n' +
+			'{"type":"session","version":3,"id":"abc","timestamp":"2025-01-01T00:00:00Z","cwd":"/tmp"}\n' +
 				"not valid json\n" +
 				'{"type":"message","id":"1","parentId":null,"timestamp":"2025-01-01T00:00:01Z","message":{"role":"user","content":"hi","timestamp":1}}\n',
 		);
@@ -95,25 +118,34 @@ describe("loadEntriesFromFile", () => {
 		expect(entries).toHaveLength(2);
 	});
 
-	it("adds a newline after an unterminated valid record", () => {
+	it("separates a later append from an unterminated valid record", () => {
 		const file = join(tempDir, "unterminated.jsonl");
 		const content =
-			'{"type":"session","id":"abc","timestamp":"2025-01-01T00:00:00Z","cwd":"/tmp"}\n' +
+			'{"type":"session","version":3,"id":"abc","timestamp":"2025-01-01T00:00:00Z","cwd":"/tmp"}\n' +
 			'{"type":"message","id":"1","parentId":null,"timestamp":"2025-01-01T00:00:01Z","message":{"role":"user","content":"hi","timestamp":1}}';
 		writeFileSync(file, content);
 
 		expect(loadEntriesFromFile(file)).toHaveLength(2);
-		expect(readFileSync(file, "utf8")).toBe(`${content}\n`);
+		const manager = SessionManager.open(file, tempDir);
+		expect(readFileSync(file, "utf8")).toBe(content);
+		manager.appendMessage(userMsg("continued"));
+		expect(readFileSync(file, "utf8").startsWith(`${content}\n{`)).toBe(true);
+		expect(SessionManager.open(file, tempDir).getEntries().at(-1)).toMatchObject({ message: { role: "user" } });
 	});
 
-	it("adds a newline after an unterminated malformed final fragment", () => {
+	it("separates a later append from an unterminated malformed final fragment", () => {
 		const file = join(tempDir, "malformed-tail.jsonl");
 		const content =
-			'{"type":"session","id":"abc","timestamp":"2025-01-01T00:00:00Z","cwd":"/tmp"}\n' + '{"type":"message"';
+			'{"type":"session","version":3,"id":"abc","timestamp":"2025-01-01T00:00:00Z","cwd":"/tmp"}\n' +
+			'{"type":"message"';
 		writeFileSync(file, content);
 
 		expect(loadEntriesFromFile(file)).toHaveLength(1);
-		expect(readFileSync(file, "utf8")).toBe(`${content}\n`);
+		const manager = SessionManager.open(file, tempDir);
+		expect(readFileSync(file, "utf8")).toBe(content);
+		manager.appendMessage(userMsg("continued"));
+		expect(readFileSync(file, "utf8").startsWith(`${content}\n{`)).toBe(true);
+		expect(SessionManager.open(file, tempDir).getEntries().at(-1)).toMatchObject({ message: { role: "user" } });
 	});
 
 	it("does not modify an unterminated non-session file", () => {
@@ -225,7 +257,10 @@ describe("findMostRecentSession", () => {
 
 	it("returns single valid session file", () => {
 		const file = join(tempDir, "session.jsonl");
-		writeFileSync(file, '{"type":"session","id":"abc","timestamp":"2025-01-01T00:00:00Z","cwd":"/tmp"}\n');
+		writeFileSync(
+			file,
+			'{"type":"session","version":3,"id":"abc","timestamp":"2025-01-01T00:00:00Z","cwd":"/tmp"}\n',
+		);
 		expect(findMostRecentSession(tempDir)).toBe(file);
 	});
 
@@ -233,10 +268,16 @@ describe("findMostRecentSession", () => {
 		const file1 = join(tempDir, "older.jsonl");
 		const file2 = join(tempDir, "newer.jsonl");
 
-		writeFileSync(file1, '{"type":"session","id":"old","timestamp":"2025-01-01T00:00:00Z","cwd":"/tmp"}\n');
+		writeFileSync(
+			file1,
+			'{"type":"session","version":3,"id":"old","timestamp":"2025-01-01T00:00:00Z","cwd":"/tmp"}\n',
+		);
 		// Small delay to ensure different mtime
 		await new Promise((r) => setTimeout(r, 10));
-		writeFileSync(file2, '{"type":"session","id":"new","timestamp":"2025-01-01T00:00:00Z","cwd":"/tmp"}\n');
+		writeFileSync(
+			file2,
+			'{"type":"session","version":3,"id":"new","timestamp":"2025-01-01T00:00:00Z","cwd":"/tmp"}\n',
+		);
 
 		expect(findMostRecentSession(tempDir)).toBe(file2);
 	});
@@ -247,7 +288,10 @@ describe("findMostRecentSession", () => {
 
 		writeFileSync(invalid, '{"type":"not-session"}\n');
 		await new Promise((r) => setTimeout(r, 10));
-		writeFileSync(valid, '{"type":"session","id":"abc","timestamp":"2025-01-01T00:00:00Z","cwd":"/tmp"}\n');
+		writeFileSync(
+			valid,
+			'{"type":"session","version":3,"id":"abc","timestamp":"2025-01-01T00:00:00Z","cwd":"/tmp"}\n',
+		);
 
 		expect(findMostRecentSession(tempDir)).toBe(valid);
 	});
@@ -256,7 +300,10 @@ describe("findMostRecentSession", () => {
 		const invalid = join(tempDir, "oversized.jsonl");
 		const valid = join(tempDir, "valid.jsonl");
 		writeFileSync(invalid, "x".repeat(HEADER_SCAN_LIMIT_BYTES + 1));
-		writeFileSync(valid, '{"type":"session","id":"abc","timestamp":"2025-01-01T00:00:00Z","cwd":"/tmp"}\n');
+		writeFileSync(
+			valid,
+			'{"type":"session","version":3,"id":"abc","timestamp":"2025-01-01T00:00:00Z","cwd":"/tmp"}\n',
+		);
 
 		expect(findMostRecentSession(tempDir)).toBe(valid);
 	});
@@ -558,7 +605,7 @@ describe("SessionManager session file creation", () => {
 
 		chmodSync(file, 0o444);
 		expect(() => session.appendMessage(assistantMsg("lost answer"))).toThrow();
-		expect(session.getLeafId()).toBe(firstId);
+		expect(session.getEntries().at(-1)?.id).toBe(firstId);
 		expect(session.getEntries().map((entry) => entry.id)).toEqual([firstId]);
 
 		chmodSync(file, 0o644);
@@ -566,7 +613,7 @@ describe("SessionManager session file creation", () => {
 		expect(session.getEntry(secondId)?.parentId).toBe(firstId);
 
 		const reopened = SessionManager.open(file, tempDir);
-		expect(reopened.getBranch().map((entry) => entry.id)).toEqual([firstId, secondId]);
+		expect(reopened.getEntries().map((entry) => entry.id)).toEqual([firstId, secondId]);
 	});
 
 	it("does not keep an entry in memory when creating the file fails", () => {
@@ -575,13 +622,14 @@ describe("SessionManager session file creation", () => {
 		const session = SessionManager.create(tempDir, sessionDir);
 		const modelChangeId = session.appendModelChange("anthropic", "claude-sonnet-4-5");
 
-		chmodSync(sessionDir, 0o555);
+		const collision = session.getSessionFile()!;
+		writeFileSync(collision, "occupied");
 		try {
 			expect(() => session.appendMessage(userMsg("first question"))).toThrow();
 		} finally {
-			chmodSync(sessionDir, 0o755);
+			rmSync(collision);
 		}
-		expect(session.getLeafId()).toBe(modelChangeId);
+		expect(session.getEntries().at(-1)?.id).toBe(modelChangeId);
 		expect(session.getEntries().map((entry) => entry.id)).toEqual([modelChangeId]);
 
 		session.appendMessage(userMsg("second question"));

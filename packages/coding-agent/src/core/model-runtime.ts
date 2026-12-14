@@ -1,4 +1,4 @@
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import {
 	type AnyModel,
 	type Api,
@@ -31,7 +31,6 @@ import {
 	type ModelsRefreshResult,
 	type ModelsRequestTransforms,
 	type ModelsSimpleStreamOptions,
-	type ModelsStore,
 	type ModelThinkingLevel,
 	type ModelType,
 	type ModelTypeMap,
@@ -43,13 +42,12 @@ import {
 	type SimpleStreamOptions,
 	type StreamOptions,
 } from "@earendil-works/pi-ai";
-import * as builtinProviderCatalog from "@earendil-works/pi-ai/providers/all";
+import { builtinProviders } from "@earendil-works/pi-ai/providers/all";
 import { assertChatModel } from "@earendil-works/pi-ai/utils/model-operations";
 import { getAgentDir } from "../config.ts";
 import { operationSignal, raceWithAbortSignal } from "../utils/abort.ts";
 import { AuthStorage as DefaultAuthStorage } from "./auth-storage.ts";
 import { ModelConfig } from "./model-config.ts";
-import { FileModelsStore, InMemoryCodingAgentModelsStore } from "./models-store.ts";
 import {
 	type AuthStatus,
 	type CompatibilityRequestConfig,
@@ -60,7 +58,6 @@ import {
 	resolveConfiguredModelHeaders,
 	validateExtensionProvider,
 } from "./provider-composer.ts";
-import { withRemoteCatalog } from "./remote-catalog-provider.ts";
 import { RuntimeCredentials } from "./runtime-credentials.ts";
 import {
 	createVirtualModel,
@@ -90,16 +87,9 @@ export interface CreateModelRuntimeOptions {
 	credentials?: CredentialStore;
 	authPath?: string;
 	modelsPath?: string | null;
-	modelsStore?: ModelsStore;
-	modelsStorePath?: string;
-	/** Allow create() to refresh model catalogs over the network. Defaults to false. */
-	allowModelNetwork?: boolean;
-	/** Timeout for the create-time network model refresh. */
-	modelRefreshTimeoutMs?: number;
-	catalogBaseUrl?: string;
-	/** Optional caller cancellation for initial cache restoration and availability checks. */
+	/** Optional caller cancellation for initial availability checks. */
 	signal?: AbortSignal;
-	/** Skip initial catalog and availability refresh. Static models remain available. */
+	/** Skip the initial availability refresh. Static models remain available. */
 	refreshOnCreate?: boolean;
 }
 
@@ -157,7 +147,6 @@ export class ModelRuntime implements Models {
 	private readonly virtualModels = new Map<string, Map<string, RegisteredVirtualModel>>();
 	private readonly compositionErrors = new Map<string, string>();
 	private readonly modelsPath: string | undefined;
-	private readonly modelNetworkEnabled: boolean;
 	private config: ModelConfig;
 	private snapshot: ModelRuntimeSnapshot = {
 		all: [],
@@ -173,20 +162,12 @@ export class ModelRuntime implements Models {
 	private readonly credentialOperations = new Map<string, Promise<unknown>>();
 	private readonly lifetime = new AbortController();
 
-	private constructor(
-		credentials: RuntimeCredentials,
-		config: ModelConfig,
-		modelsPath: string | undefined,
-		modelsStore: ModelsStore,
-		providers: readonly Provider[],
-		modelNetworkEnabled: boolean,
-	) {
+	private constructor(credentials: RuntimeCredentials, config: ModelConfig, modelsPath: string | undefined) {
 		this.credentials = credentials;
 		this.config = config;
 		this.modelsPath = modelsPath;
-		this.modelNetworkEnabled = modelNetworkEnabled;
-		for (const provider of providers) this.builtins.set(provider.id, provider);
-		this.models = createModels({ credentials, modelsStore });
+		for (const provider of builtinProviders()) this.builtins.set(provider.id, provider);
+		this.models = createModels({ credentials });
 		this.rebuildProviders();
 	}
 
@@ -195,40 +176,8 @@ export class ModelRuntime implements Models {
 		const modelsPath =
 			options.modelsPath === null ? undefined : (options.modelsPath ?? join(getAgentDir(), "models.json"));
 		const config = await ModelConfig.load(modelsPath);
-		const modelsStore =
-			options.modelsStore ??
-			(modelsPath
-				? new FileModelsStore(options.modelsStorePath ?? join(dirname(modelsPath), "models-store.json"))
-				: new InMemoryCodingAgentModelsStore());
-		const builtinModelDataGeneratedAt = builtinProviderCatalog.getBuiltinModelDataGeneratedAt();
-		const providers = [...builtinProviderCatalog.builtinProviders()].map((provider) => {
-			return withRemoteCatalog(provider, options.catalogBaseUrl, builtinModelDataGeneratedAt);
-		});
-		const runtime = new ModelRuntime(
-			credentials,
-			config,
-			modelsPath,
-			modelsStore,
-			providers,
-			process.env.PI_OFFLINE === undefined,
-		);
-		runtime.rebuildProviders();
-		const refreshFromNetwork = runtime.modelNetworkEnabled && options.allowModelNetwork === true;
-		const controller =
-			refreshFromNetwork && options.modelRefreshTimeoutMs !== undefined ? new AbortController() : undefined;
-		const timeout = controller ? setTimeout(() => controller.abort(), options.modelRefreshTimeoutMs) : undefined;
-		const signal = controller
-			? options.signal
-				? AbortSignal.any([options.signal, controller.signal])
-				: controller.signal
-			: options.signal;
-		try {
-			if (options.refreshOnCreate !== false) {
-				await runtime.refresh({ allowNetwork: refreshFromNetwork, signal });
-			}
-		} finally {
-			if (timeout) clearTimeout(timeout);
-		}
+		const runtime = new ModelRuntime(credentials, config, modelsPath);
+		if (options.refreshOnCreate !== false) await runtime.refresh({ signal: options.signal });
 		return runtime;
 	}
 
@@ -797,14 +746,9 @@ export class ModelRuntime implements Models {
 		const refreshOptions = {
 			...options,
 			signal,
-			allowNetwork: options.allowNetwork ?? this.modelNetworkEnabled,
+			allowNetwork: options.allowNetwork ?? false,
 		};
-		// Published pi-ai builds before ModelsStore returned void and accepted a provider ID.
-		// The fallback keeps source-mode CLI tests working without rebuilding workspace dependencies.
-		const result = ((await this.models.refresh(refreshOptions)) as ModelsRefreshResult | undefined) ?? {
-			aborted: signal.aborted,
-			errors: new Map(),
-		};
+		const result = await this.models.refresh(refreshOptions);
 		const errors = new Map(result.errors);
 		this.updateModelSnapshot();
 		if (options.providers) {

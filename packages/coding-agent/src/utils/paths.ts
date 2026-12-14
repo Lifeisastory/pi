@@ -27,6 +27,11 @@ export function canonicalizePath(path: string): string {
 	}
 }
 
+/** Key for deduplicating resource paths: synthetic paths as-is, file paths via realpath and platform casing. */
+export function getResourcePathKey(path: string): string {
+	return path.startsWith("builtin:") || path.startsWith("<") ? path : getPathComparisonKey(canonicalizePath(path));
+}
+
 /**
  * Key for comparing filesystem paths: the resolved absolute path, case-folded
  * on Windows because Windows paths are case-insensitive (`c:\Users` and

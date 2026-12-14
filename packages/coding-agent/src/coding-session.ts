@@ -1,6 +1,27 @@
-import { Agent, type AgentOptions, type StreamFn, type ThinkingLevel } from "@earendil-works/pi-agent-core";
-import { type Api, clampThinkingLevel, cleanupSessionResources, type Model } from "@earendil-works/pi-ai";
+import {
+	Agent,
+	type AgentMessage,
+	type AgentOptions,
+	type PrepareRequestContext,
+	type StreamFn,
+	type ThinkingLevel,
+} from "@earendil-works/pi-agent-core";
+import {
+	type Api,
+	clampThinkingLevel,
+	cleanupSessionResources,
+	getCurrentSystemMessage,
+	type Model,
+} from "@earendil-works/pi-ai";
 import { getAgentDir } from "./config.ts";
+import {
+	type CompactionSettings,
+	createSummarizer,
+	DEFAULT_COMPACTION_SETTINGS,
+	estimateContextTokens,
+	prepareCompaction,
+	shouldCompact,
+} from "./core/compaction/engine.ts";
 import { convertToLlm } from "./core/messages.ts";
 import { loadProjectContextFiles } from "./core/project-context.ts";
 import { SessionManager } from "./core/session-manager.ts";
@@ -19,6 +40,8 @@ export interface CodingAgentOptions {
 	shell?: "bash" | "powershell";
 	tools?: ToolsOptions;
 	blockImages?: boolean;
+	customPrompt?: string;
+	compaction?: Partial<CompactionSettings>;
 	loop?: Pick<
 		AgentOptions,
 		| "beforeToolCall"
@@ -84,15 +107,72 @@ export class CodingSession {
 	}
 }
 
+/** Check the budget after pending messages and tool results have been recorded. */
+async function compactBeforeRequest(
+	{ model, context, thinkingLevel }: PrepareRequestContext,
+	manager: SessionManager,
+	options: CodingAgentOptions,
+	signal?: AbortSignal,
+): Promise<AgentMessage[] | undefined> {
+	const window = model.contextWindow;
+	const config = options.compaction;
+	if (config?.enabled === false || window <= 0) return;
+	const settings: CompactionSettings = {
+		enabled: true,
+		reserveTokens:
+			config?.reserveTokens ?? Math.min(DEFAULT_COMPACTION_SETTINGS.reserveTokens, Math.floor(window / 4)),
+		keepRecentTokens:
+			config?.keepRecentTokens ?? Math.min(DEFAULT_COMPACTION_SETTINGS.keepRecentTokens, Math.floor(window / 3)),
+	};
+	if (
+		!Number.isSafeInteger(settings.reserveTokens) ||
+		settings.reserveTokens < 0 ||
+		settings.reserveTokens >= window ||
+		!Number.isSafeInteger(settings.keepRecentTokens) ||
+		settings.keepRecentTokens < 0 ||
+		settings.keepRecentTokens >= window - settings.reserveTokens
+	) {
+		throw new Error(
+			"Compaction budgets must be non-negative integers whose sum is smaller than the model context window.",
+		);
+	}
+	const entries = context.messages.some((m) => m.role === "compactionSummary") ? manager.getEntries() : undefined;
+	const { tokens } = estimateContextTokens(context.messages, entries);
+	if (!shouldCompact(tokens, window, settings)) return;
+	const preparation = prepareCompaction(entries ?? manager.getEntries(), settings);
+	if (!preparation) return;
+	signal?.throwIfAborted();
+	const { compact } = createSummarizer(async (model, context, request) => {
+		request.signal?.throwIfAborted();
+		return (await options.streamFn(model, context, request)).result();
+	});
+	const result = await compact(
+		{ ...preparation, tokensBefore: tokens },
+		model,
+		undefined,
+		undefined,
+		undefined,
+		signal,
+		thinkingLevel,
+	);
+	signal?.throwIfAborted();
+	manager.appendCompaction(result.summary, result.firstKeptEntryId, tokens, result.details, undefined, result.usage);
+	const system = getCurrentSystemMessage(context.messages);
+	const messages: AgentMessage[] = manager.buildSessionContext().messages.filter((m) => m.role !== "system");
+	if (system) messages.unshift(system);
+	return messages;
+}
+
 export function createCodingAgent(options: CodingAgentOptions): CodingSession {
 	const { model, streamFn, shell } = options;
 	const sessionManager = options.sessionManager ?? SessionManager.create(options.cwd ?? process.cwd());
 	const cwd = sessionManager.getCwd();
 	const previous = sessionManager.buildSessionContext();
-	const thinkingLevel = clampThinkingLevel(model, options.thinkingLevel ?? "off");
+	const thinkingLevel = clampThinkingLevel(model, options.thinkingLevel ?? (previous.thinkingLevel as ThinkingLevel));
 	const tools = createLocalTools(cwd, options.tools, shell);
 	const systemPrompt = buildSystemPrompt({
 		customPrompt:
+			options.customPrompt ??
 			"You are a coding agent. Inspect the project, make focused changes, verify them and report results.",
 		selectedTools: tools.map((tool) => tool.name),
 		sections: {
@@ -104,8 +184,17 @@ export function createCodingAgent(options: CodingAgentOptions): CodingSession {
 		cwd,
 	});
 	const context = { cwd, model, thinkingLevel, sessionManager };
-	const agent = new Agent({
+	const agent: Agent = new Agent({
 		...options.loop,
+		async prepareRequest(request, signal) {
+			const messages = await compactBeforeRequest(request, sessionManager, options, signal);
+			if (!messages) return (await options.loop?.prepareRequest?.(request, signal)) ?? undefined;
+			// The agent's transcript and the running loop snapshot are separate arrays.
+			agent.state.messages = messages;
+			const context = { ...request.context, messages };
+			const update = await options.loop?.prepareRequest?.({ ...request, context }, signal);
+			return { ...update, context: update?.context ?? context };
+		},
 		streamFn(model, context, request) {
 			// A cancelled tool still produces a result. Stop before dispatching the next request.
 			request?.signal?.throwIfAborted();

@@ -1,4 +1,3 @@
-import { InMemoryModelsStore } from "@earendil-works/pi-ai";
 import { describe, expect, test, vi } from "vitest";
 import { runAuthLogin } from "../src/cli/auth-login.ts";
 import { AuthStorage } from "../src/core/auth-storage.ts";
@@ -9,8 +8,6 @@ async function setup() {
 	const modelRuntime = await ModelRuntime.create({
 		credentials,
 		modelsPath: null,
-		modelsStore: new InMemoryModelsStore(),
-		allowModelNetwork: false,
 	});
 	const terminal = {
 		interactive: true,

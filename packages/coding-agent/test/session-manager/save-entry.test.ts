@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { type CustomEntry, SessionManager } from "../../src/core/session-manager.ts";
 
 describe("SessionManager.saveCustomEntry", () => {
-	it("saves custom entries and includes them in tree traversal", () => {
+	it("saves custom entries in chronological order", () => {
 		const session = SessionManager.inMemory();
 
 		// Save a message
@@ -41,8 +41,8 @@ describe("SessionManager.saveCustomEntry", () => {
 		expect(customEntry.id).toBe(customId);
 		expect(customEntry.parentId).toBe(msgId);
 
-		// Tree structure should be correct
-		const path = session.getBranch();
+		// All messages and metadata share the same sequence.
+		const path = session.getEntries();
 		expect(path).toHaveLength(3);
 		expect(path[0].id).toBe(msgId);
 		expect(path[1].id).toBe(customId);

@@ -53,7 +53,7 @@ async function runtimeWithProvider(
 	registered: Provider,
 	credentials: AuthStorage = AuthStorage.inMemory(),
 ): Promise<ModelRuntime> {
-	const runtime = await ModelRuntime.create({ credentials, modelsPath: null, allowModelNetwork: false });
+	const runtime = await ModelRuntime.create({ credentials, modelsPath: null });
 	runtime.registerNativeProvider(registered);
 	await runtime.refresh({ allowNetwork: false, providers: [registered.id] });
 	return runtime;

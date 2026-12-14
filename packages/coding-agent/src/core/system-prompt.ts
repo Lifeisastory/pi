@@ -3,7 +3,6 @@
  */
 
 import { getSystemMessageText } from "@earendil-works/pi-ai";
-import { formatSkillsForPrompt, type Skill } from "./skills.ts";
 
 export interface BuildSystemPromptOptions {
 	/** Custom system prompt (replaces the default prefix). */
@@ -23,7 +22,7 @@ export interface BuildSystemPromptOptions {
 	toolGuidelines?: Record<string, string[]>;
 	/** Additional guideline bullets appended to the default system prompt rules. */
 	promptGuidelines?: string[];
-	/** Text appended from user configuration before project context, skills, and cwd. */
+	/** Text appended from user configuration before project context and cwd. */
 	appendSystemPrompt?: string;
 	/** Additional XML-wrapped prompt sections keyed by tag name. */
 	sections?: Record<string, string>;
@@ -36,8 +35,6 @@ export interface BuildSystemPromptOptions {
 	cwd: string;
 	/** Pre-loaded context files. */
 	contextFiles?: Array<{ path: string; content: string }>;
-	/** Pre-loaded skills. */
-	skills?: Skill[];
 }
 
 /** Identity of the model a system prompt is sent to. */
@@ -56,7 +53,6 @@ export type NormalizedBuildSystemPromptOptions = BuildSystemPromptOptions & {
 	appendSystemPrompt: string;
 	sections: Record<string, string>;
 	contextFiles: Array<{ path: string; content: string }>;
-	skills: Skill[];
 };
 
 /**
@@ -84,7 +80,6 @@ export function normalizeBuildSystemPromptOptions(input: BuildSystemPromptOption
 		model: input.model ? { ...input.model } : undefined,
 		cwd: input.cwd,
 		contextFiles: (input.contextFiles ?? []).map((file) => ({ ...file })),
-		skills: (input.skills ?? []).map((skill) => ({ ...skill })),
 	};
 }
 
@@ -156,7 +151,6 @@ export function buildSystemPromptSections(input: BuildSystemPromptOptions): Syst
 		model,
 		cwd,
 		contextFiles,
-		skills,
 	} = options;
 
 	for (const name of Object.keys(customSections)) {
@@ -181,15 +175,6 @@ export function buildSystemPromptSections(input: BuildSystemPromptOptions): Syst
 
 	if (appendSystemPrompt) promptSections.addendum = appendSystemPrompt;
 	if (contextFiles.length > 0) promptSections.project_context = renderProjectContext(contextFiles);
-	// A hidden reader is still reachable through another tool, so skills stay but the hint names no tool.
-	const readers = ["read", "bash"] as const;
-	const skillFileReadTool =
-		readers.find((tool) => declaredTools.includes(tool)) ??
-		(readers.some((tool) => selectedTools.includes(tool)) ? "indirect" : undefined);
-	if (skillFileReadTool && skills.length > 0) {
-		const skillsPrompt = formatSkillsForPrompt(skills, skillFileReadTool).trim();
-		if (skillsPrompt) promptSections.skills = skillsPrompt;
-	}
 	// Some models (Qwen4) reason far less on agent turns when the prompt does not name them.
 	if (model) promptSections.model = renderModel(model);
 	promptSections.cwd = cwd.replace(/\\/g, "/");

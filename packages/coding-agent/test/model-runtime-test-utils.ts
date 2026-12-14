@@ -1,7 +1,6 @@
 import type { CredentialStore } from "@earendil-works/pi-ai";
 import { ModelRegistry } from "../src/core/model-registry.ts";
 import { ModelRuntime } from "../src/core/model-runtime.ts";
-import { InMemoryCodingAgentModelsStore } from "../src/core/models-store.ts";
 
 const runtimes = new WeakMap<ModelRegistry, ModelRuntime>();
 
@@ -17,14 +16,12 @@ export async function createModelRegistry(credentials: CredentialStore, modelsPa
 		await ModelRuntime.create({
 			credentials,
 			modelsPath,
-			modelsStore: new InMemoryCodingAgentModelsStore(),
-			allowModelNetwork: false,
 		}),
 	);
 }
 
 export async function createInMemoryModelRegistry(credentials: CredentialStore): Promise<ModelRegistry> {
-	return wrap(await ModelRuntime.create({ credentials, modelsPath: null, allowModelNetwork: false }));
+	return wrap(await ModelRuntime.create({ credentials, modelsPath: null }));
 }
 
 export function getModelRuntime(modelRegistry: ModelRegistry): ModelRuntime {

@@ -58,7 +58,7 @@
 
 ### P6　精简会话、上下文和提示词
 
-以 JSONL 保存和恢复会话，保留长上下文压缩、工具调用与结果配对、工作目录和 `AGENTS.md`。移除不再需要的分支树、分支摘要、迁移和远程目录。按实际项目需求决定 Skills。验证长任务压缩后能继续修改文件并恢复会话。
+以 JSONL 保存和恢复会话，保留长上下文压缩、工具调用与结果配对、工作目录和 `AGENTS.md`。移除不再需要的分支树、分支摘要、迁移和远程目录。移除 Skills 加载和注入，保留自定义提示词。验证长任务压缩后能继续修改文件并恢复会话。
 
 ### P7　收尾工程配置
 
@@ -77,7 +77,7 @@
 node ../../node_modules/vitest/dist/cli.js --run test/agent-loop.test.ts test/agent.test.ts
 
 # packages/coding-agent
-node ../../node_modules/vitest/dist/cli.js --run test/tools.test.ts test/file-mutation-queue.test.ts test/powershell-tool.test.ts test/session-manager/file-operations.test.ts test/session-manager/build-context.test.ts test/compaction.test.ts
+node ../../node_modules/vitest/dist/cli.js --run test/tools.test.ts test/file-mutation-queue.test.ts test/powershell-tool.test.ts test/session-manager/file-operations.test.ts test/session-manager/build-context.test.ts test/compaction.test.ts test/session-manager/linear-history.test.ts test/suite/auto-compaction.test.ts
 ```
 
 | 阶段 | 状态 | 记录 |
@@ -88,8 +88,9 @@ node ../../node_modules/vitest/dist/cli.js --run test/tools.test.ts test/file-mu
 | P3 | 已完成 | 2026-12-14，新增轻量会话与 readline CLI，用同一离线任务对照新旧会话 |
 | P4 | 已完成 | 2026-12-14，切换 CLI 与 SDK，删除旧会话、界面、扩展及对应工作区 |
 | P5 | 已完成 | 2026-12-14，精简为三种聊天协议和 API Key 认证，保留自定义端点、图片输入和离线测试 |
-| P6 | 下一步 | 精简会话、上下文和提示词，接入自动压缩并验证长任务恢复 |
-| P7–P8 | 待执行 | 按顺序推进 |
+| P6 | 已完成 | 2026-12-14，采用线性 v3 会话，接入自动压缩，验证长任务恢复 |
+| P7 | 下一步 | 收尾工程配置、文档与安装验证 |
+| P8 | 待执行 | 定制代码任务循环 |
 
 ### P0 与 P1 对照
 
@@ -184,3 +185,12 @@ P3 重跑 P0 基线，Agent 核心 81 项通过，Coding Agent 242 项通过、8
 - [协议回归](../packages/coding-agent/test/chat-protocols.test.ts) 用模拟 HTTP 响应检查请求路径、认证头、流式文本、分片工具参数、用量、HTTP 错误和请求取消，覆盖自定义 DeepSeek、OpenAI 两种协议和 Anthropic Messages。另验证拒绝不支持的协议。
 
 Windows 上定向离线测试通过 1,448 项，跳过 7 项。其中 AI 通过 1,084 项，Agent 通过 81 项，Coding Agent 通过 283 项。未重跑 P4 记录的 8 项 Windows 环境相关失败。源码 CLI 对本机 DeepSeek 和 OpenAI 的只读认证检查均返回 `ready`。已验证模型目录与配置 Schema 再生成、安装锁、`npm ci --dry-run --ignore-scripts`、`npm run check`、`git diff --check`。未运行完整构建、全量测试或真实模型请求。
+
+### P6 线性会话与自动压缩
+
+- 以 P5 提交 `d35a17b5c` 为基线。[线性 JSONL](../packages/coding-agent/docs/session-format.md) 沿用 v3，通过 `id` 和 `parentId` 校验顺序。兼容 P4 和 P5 生成的线性会话，拒绝含分支的文件、断链和旧版本。移除分支树、分支摘要、迁移、标签和上下文编辑。未迁移或改写用户已有的会话文件。
+- 移除 Skills 加载及提示词注入，保留 `AGENTS.md` 和 `customPrompt`。模型来自内置数据及本地 `models.json`，不再请求远程目录或读写其缓存。CLI 静态可达的工作区文件从 165 个降到 163 个，SDK 从 155 个降到 150 个。会话和工具入口分别为 120 和 32 个。运行时安装锁从 35 个包减至 33 个。
+- [自动压缩](../packages/coding-agent/docs/compaction.md) 默认启用。在会话层通过 `prepareRequest` 检查预算，保留调用与结果配对，将摘要追加到会话。恢复时使用最新摘要和保留的消息，重新加载项目指令。旧用量不再触发重复压缩。摘要由当前模型生成，可能产生额外费用，可用 `compaction.enabled` 关闭。单条消息或单组工具调用过大时仍可能超过窗口。
+- [离线长任务测试](../packages/coding-agent/test/suite/auto-compaction.test.ts) 覆盖写入、压缩、继续编辑、重新打开会话和读取验证，以及连续压缩、摘要失败、中断和恢复时的用量估算。CLI 测试另覆盖禁用压缩和自定义提示词。
+
+Windows 上定向测试通过 546 项，其中 Agent 81 项、Coding Agent 465 项，另有 3 项权限或符号链接测试跳过。会话文件写入失败测试改用创建冲突，避免依赖 Windows 目录权限位。未重跑 P4 其余 7 项 Windows 相关失败。已通过 `npm run check`、`npm run check:model-data`、`npm ci --dry-run --ignore-scripts` 和 `git diff --check`。未运行完整构建、全量测试或真实模型请求。

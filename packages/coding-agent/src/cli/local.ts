@@ -150,7 +150,7 @@ export async function runLocalCli(args: string[], io: CliIO, createRuntime = Mod
 	const settings = loadSettings();
 	applyHttpProxySettings(settings.httpProxy);
 	configureHttpDispatcher(parseHttpIdleTimeoutMs(settings.httpIdleTimeoutMs));
-	const runtime = await createRuntime({ signal, allowModelNetwork: false });
+	const runtime = await createRuntime({ signal });
 	try {
 		signal.throwIfAborted();
 		if (values["list-models"]) {
@@ -208,6 +208,8 @@ export async function runLocalCli(args: string[], io: CliIO, createRuntime = Mod
 		const session = createCodingAgent({
 			model,
 			sessionManager: manager,
+			customPrompt: settings.customPrompt,
+			compaction: settings.compaction,
 			thinkingLevel,
 			shell,
 			streamFn: (model, context, options) => runtime.streamSimple(model, context, { ...retry, ...options }),

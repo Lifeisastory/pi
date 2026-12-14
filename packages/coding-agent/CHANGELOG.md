@@ -5,11 +5,13 @@
 ### Breaking Changes
 
 - The Node CLI now uses line-oriented input and the local coding session. The SDK exports `createCodingAgent` and `CodingSession` in place of `createAgentSession` and `AgentSession`. See the README for the supported options and session lifecycle.
-- Removed the TUI, RPC, extension and package APIs, MCP, CodeMode, tool discovery, HTML export, report uploads and standalone Bun binaries. The CLI reads global settings and project instructions. Automatic compaction is pending.
+- Removed the TUI, RPC, extension and package APIs, MCP, CodeMode, tool discovery, HTML export, report uploads and standalone Bun binaries. The CLI reads global settings and project instructions.
 - Authentication now uses API keys only. The CLI ignores existing OAuth entries and keeps them on disk when updating other providers. See the README for the three supported chat protocols and endpoint configuration.
+- Sessions now accept linear v3 histories only. Removed branching, branch summaries, labels, context edits, legacy migration, Skills and remote model catalog caching. Use `AGENTS.md`, `customPrompt` and local `models.json` for customization.
 
 ### Added
 
+- Added [automatic compaction](docs/compaction.md) to CLI and SDK coding sessions. It uses additional model requests by default. Set `compaction.enabled` to `false` to disable it.
 - Added the `markdown.showLinkUrls` setting ("Show link URLs" in `/settings`) to print link targets next to clickable links
 - Added `ModelRuntime.dispose()`, which stops a model runtime's catalog refreshes and auth resolution and resolves when its credential writes in progress have finished. `AgentSessionRuntime` calls it on a model runtime that a session replacement retires; a factory that gives every session the same model runtime keeps it usable, and must not return a retired one again ([#11692](https://github.com/earendil-works/pi/issues/11692))
 

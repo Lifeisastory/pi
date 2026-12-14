@@ -1,4 +1,3 @@
-import { InMemoryModelsStore } from "@earendil-works/pi-ai";
 import { describe, expect, test, vi } from "vitest";
 import { parseArgs } from "../src/cli/args.ts";
 import { runAuthCommand } from "../src/cli/auth.ts";
@@ -11,8 +10,6 @@ async function createRuntime(credentials: AuthStorage): Promise<ModelRuntime> {
 	return ModelRuntime.create({
 		credentials,
 		modelsPath: null,
-		modelsStore: new InMemoryModelsStore(),
-		allowModelNetwork: false,
 	});
 }
 

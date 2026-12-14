@@ -16,13 +16,15 @@ pi --no-session --shell bash
 
 Replace `provider/id` with an available model. User settings and credentials live under `~/.pi/agent` or `PI_CODING_AGENT_DIR`. The CLI reads global settings and project instructions. It ignores project-level settings.
 
-With no prompt, enter one instruction per line. During a turn, type another line to steer or press Ctrl+C to interrupt. Use `/exit` to quit. Piped lines run in sequence. Replies go to stdout and tool progress goes to stderr. Use `--session file.jsonl` to open or create a specific session. Resume it from its original working directory.
+With no prompt, enter one instruction per line. During a turn, type another line to steer or press Ctrl+C to interrupt. Use `/exit` to quit. Piped lines run in sequence. Replies go to stdout and tool progress goes to stderr. Use `--session file.jsonl` to open or create a specific session. Resume it from its original working directory. [Session recovery](docs/sessions.md) supports linear v3 histories from P4 and P5. Files containing branches are rejected.
+
+The CLI loads `AGENTS.md` and an optional `customPrompt` from global `settings.json`. It does not load Skills. [Automatic compaction](docs/compaction.md) can make additional model requests to summarize older messages. To disable it, set `"compaction": { "enabled": false }` in the same file.
 
 ## Models and API keys
 
 Run `pi auth login deepseek`, `pi auth login openai` or `pi auth login anthropic` to enter an API key privately. The CLI stores it in `auth.json`. You can also set `DEEPSEEK_API_KEY`, `OPENAI_API_KEY` or `ANTHROPIC_API_KEY`. Use `pi auth check --provider deepseek --json` to check local configuration. This does not test access to the remote service. `pi auth logout deepseek` removes the stored key. Legacy OAuth credentials are ignored.
 
-Use `models.json` in the agent directory for compatible endpoints. The following example switches the built-in OpenAI models from Responses to Chat Completions and adds a custom DeepSeek model ID. Replace the example host with your trusted endpoint before use.
+The runtime uses the bundled catalog and local configuration. It does not fetch a remote catalog or read the old catalog cache. Use `models.json` in the agent directory for compatible endpoints. The following example switches the built-in OpenAI models from Responses to Chat Completions and adds a custom DeepSeek model ID. Replace the example host with your trusted endpoint before use.
 
 ```json
 {
@@ -57,7 +59,7 @@ The package root exports `createCodingAgent`, `CodingSession`, `SessionManager`,
 ```ts
 import { createCodingAgent, ModelRuntime, SessionManager } from "@earendil-works/pi-coding-agent";
 
-const runtime = await ModelRuntime.create({ allowModelNetwork: false });
+const runtime = await ModelRuntime.create();
 try {
     const [model] = await runtime.getAvailable();
     if (!model) throw new Error("Configure a provider first");
@@ -77,7 +79,7 @@ try {
 }
 ```
 
-Use `session.agent.subscribe` to observe events and the `loop` option to supply Agent hooks. Automatic context compaction is pending. The old `AgentSession` SDK, TUI, RPC, extension loader, MCP and CodeMode APIs have been removed.
+Use `session.agent.subscribe` to observe events and the `loop` option to supply Agent hooks. Pass `customPrompt` and `compaction` to `createCodingAgent` to configure the session. The `prepareRequest` hook receives the context after automatic compaction. The old `AgentSession` SDK, TUI, RPC, extension loader, MCP and CodeMode APIs have been removed.
 
 ## License
 

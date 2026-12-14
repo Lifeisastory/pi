@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type Context, InMemoryModelsStore, type KnownApi } from "@earendil-works/pi-ai";
+import type { Context, KnownApi } from "@earendil-works/pi-ai";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { AuthStorage } from "../src/core/auth-storage.ts";
 import { ModelRuntime } from "../src/core/model-runtime.ts";
@@ -110,8 +110,6 @@ async function setup(provider: string, api: string) {
 	return ModelRuntime.create({
 		modelsPath,
 		credentials: AuthStorage.inMemory(),
-		modelsStore: new InMemoryModelsStore(),
-		allowModelNetwork: false,
 	});
 }
 

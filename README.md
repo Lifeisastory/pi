@@ -1,6 +1,6 @@
 # Pi code agent
 
-This fork of [Pi](https://github.com/earendil-works/pi) focuses on editing and verifying code in a local working directory. The CLI supports single prompts, line-oriented interaction, interruptions, and JSONL session recovery. It can run shell commands and write files with your user's permissions. Use a trusted checkout or an isolated environment.
+This fork of [Pi](https://github.com/earendil-works/pi) focuses on editing and verifying code in a local working directory. The CLI supports single prompts, line-oriented interaction, interruptions, automatic context compaction, and JSONL session recovery. It can run shell commands and write files with your user's permissions. Use a trusted checkout or an isolated environment.
 
 ## Run from source
 
@@ -18,7 +18,7 @@ After [configuring an API key](packages/coding-agent/README.md#models-and-api-ke
 
 | Package | Responsibility |
 | --- | --- |
-| [coding-agent](packages/coding-agent) | CLI, local tools, project instructions, sessions and compaction utilities |
+| [coding-agent](packages/coding-agent) | CLI, local tools, project instructions, linear sessions and automatic compaction |
 | [agent](packages/agent) | Model and tool loop, event stream, cancellation and hooks |
 | [ai](packages/ai) | Models, providers, authentication and streaming |
 | [schema](packages/schema) | Schema construction and validation |

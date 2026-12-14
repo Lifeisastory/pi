@@ -29,7 +29,7 @@ try {
 		});
 } catch (error) {
 	if (!controller.signal.aborted) {
-		console.error(error instanceof Error ? error.message : String(error));
+		console.error(`Error: ${error instanceof Error ? error.message : String(error)}`);
 		process.exitCode = 1;
 	}
 } finally {

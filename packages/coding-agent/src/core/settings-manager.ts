@@ -5,7 +5,11 @@ import type { Transport } from "@earendil-works/pi-ai";
 import { getAgentDir } from "../config.ts";
 import { stripBom } from "../utils/text.ts";
 
+import type { CompactionSettings } from "./compaction/engine.ts";
+
 interface Settings {
+	customPrompt?: string;
+	compaction?: Partial<CompactionSettings>;
 	defaultProvider?: string;
 	defaultModel?: string;
 	defaultThinkingLevel?: ThinkingLevel;

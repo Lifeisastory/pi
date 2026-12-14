@@ -60,7 +60,7 @@ export async function runAuthCommand(args: string[], controller: AbortController
 		applyHttpProxySettings(settings.httpProxy);
 		configureHttpDispatcher(parseHttpIdleTimeoutMs(settings.httpIdleTimeoutMs));
 		const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]);
-		const modelRuntime = await ModelRuntime.create({ allowModelNetwork: false, signal });
+		const modelRuntime = await ModelRuntime.create({ signal });
 		try {
 			if (login)
 				return await runAuthLogin(args.slice(2), {

@@ -1,7 +1,6 @@
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { InMemoryModelsStore } from "@earendil-works/pi-ai";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { parseArgs } from "../src/cli/args.ts";
 import { checkProviderAuth, createAuthCheckModelRuntime } from "../src/cli/auth-check.ts";
@@ -15,8 +14,7 @@ async function createRuntime(credentials: AuthStorage | ReadOnlyAuthStorage): Pr
 	return ModelRuntime.create({
 		credentials,
 		modelsPath: null,
-		modelsStore: new InMemoryModelsStore(),
-		allowModelNetwork: false,
+
 		refreshOnCreate: false,
 	});
 }

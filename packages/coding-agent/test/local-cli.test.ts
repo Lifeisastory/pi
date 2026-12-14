@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough, Readable } from "node:stream";
@@ -58,6 +58,30 @@ describe("local CLI", () => {
 		};
 	}
 
+	it("honors the custom prompt and disabled compaction while keeping project instructions", async () => {
+		const config = join(cwd, "config");
+		mkdirSync(config, { recursive: true });
+		writeFileSync(
+			join(config, "settings.json"),
+			JSON.stringify({ customPrompt: "Work on TypeScript.", compaction: { enabled: false } }),
+		);
+		writeFileSync(join(cwd, "AGENTS.md"), "Keep all tests local.");
+		const cli = setup();
+		const manager = SessionManager.open(join(cwd, "large.jsonl"), undefined, cwd);
+		manager.appendMessage({ role: "user", content: "x".repeat(480000), timestamp: 1 });
+		cli.faux.setResponses([
+			(context) => {
+				const system = JSON.stringify(context.messages[0]);
+				expect(system).toContain("Work on TypeScript.");
+				expect(system).toContain("Keep all tests local.");
+				expect(context.messages[1]).toMatchObject({ role: "user", content: "x".repeat(480000) });
+				return fauxAssistantMessage("OK");
+			},
+		]);
+		await cli.run([...cli.modelArgs, "--session", "large.jsonl", "-p", "continue"]);
+		expect(cli.faux.state.callCount).toBe(1);
+		expect(existsSync(join(config, "models-store.json"))).toBe(false);
+	});
 	it("streams text once, routes tool progress to stderr and reopens the same session", async () => {
 		const first = setup();
 		first.faux.setResponses([

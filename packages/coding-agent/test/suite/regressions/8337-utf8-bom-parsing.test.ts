@@ -3,7 +3,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadSettings } from "../../../src/core/settings-manager.ts";
-import { parseFrontmatter } from "../../../src/utils/frontmatter.ts";
 import { splitBom } from "../../../src/utils/text.ts";
 
 describe("issue #8337 UTF-8 BOM parsing", () => {
@@ -20,14 +19,8 @@ describe("issue #8337 UTF-8 BOM parsing", () => {
 		}
 	});
 
-	it("loads frontmatter and settings with a leading BOM", async () => {
+	it("loads settings with a leading BOM", async () => {
 		expect(splitBom("\uFEFFcontent")).toEqual({ bom: "\uFEFF", text: "content" });
-		const document = "---\nname: demo\ndescription: Test\n---\nBody";
-		expect(parseFrontmatter(`\uFEFF${document}`)).toEqual({
-			frontmatter: { name: "demo", description: "Test" },
-			body: "Body",
-		});
-
 		const agentDir = join(testDir, "agent");
 		const projectDir = join(testDir, "project");
 		mkdirSync(join(projectDir, ".pi"), { recursive: true });
