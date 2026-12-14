@@ -1,0 +1,113 @@
+# Pi 代码智能体精简计划
+
+基线为 `73180a22a`。在 `dev` 上分阶段实施，`main` 用于跟踪上游。每阶段记录验证结果，先确保本地编程任务可以稳定运行，再定制 Agent Loop。
+
+## 目标与边界
+
+第一版提供 Node.js 命令行交互和单次运行。用户给出编程任务后，模型能搜索源码、读取文件、精确编辑、执行验证、根据错误继续修复，并在结束时报告变更和验证结果。用户可以中断任务、补充指令和恢复会话。
+
+| 层次 | 保留的能力 | 后续调整 |
+| --- | --- | --- |
+| `packages/agent` | 多轮工具调用、流式事件、消息队列、中止、校验、异常反馈、并行和串行执行、生命周期钩子 | 先保持循环行为，确认无代理需求后移除 `proxy.ts` |
+| `packages/ai` | 消息、流式解析、模型协议、重试、用量、上下文限制和 Faux Provider | 按实际模型和登录需求裁剪接口、模型目录、认证、图片生成、预热和兼容层 |
+| `packages/coding-agent` | 工具、提示词、项目规范、上下文压缩、会话存储、CLI | 用轻量会话控制器组织这些能力，移除通用插件生态和复杂界面 |
+| `packages/schema`、`packages/telemetry` | 工具参数校验、模型层依赖的追踪接口 | 先保留，用现有事件评估耗时、用量和错误 |
+
+预期调用路径为 `CLI → CodingSession → Agent → runLoop → 模型或工具 → 结果回写`。CLI 订阅事件展示进度。工具只承担参数定义、执行和结果返回。会话层管理配置、项目指令和历史，循环层负责调度。
+
+## 实施顺序
+
+### P0　建立回归基线
+
+- 记录提交、工作区、运行环境和目标包依赖。选取可离线重放的现有测试，在 P1 前后用相同命令运行。
+- 覆盖普通回复、多轮调用、工具失败与恢复、用户中断、文件读写与搜索、同文件并发、Shell、会话恢复和上下文压缩。
+- 保留原评测中有用的断言。无工具对话应返回预期文本、无错误且可统计模型和用量。工具场景应记录执行顺序、结果及用量。用模拟响应验证调度，真实模型质量另行评估。
+
+### P1　删除独立应用和外围运行时
+
+| 目录 | 基线跟踪文件数 | 删除范围 |
+| --- | ---: | --- |
+| `apps/` | 4,096 | P2、P4 及桌面客户端 |
+| `packages/chord/` | 1,246 | 跨进程对象运行时 |
+| `packages/durable/` | 328 | 独立持久化运行时 |
+| `packages/env/` | 84 | 远程执行环境和守护进程 |
+| `packages/evals/` | 86 | 独立行为评测框架 |
+
+基线共 7,933 个跟踪文件，上述目录共 5,840 个，约占 73.6%。文件数仅用于核对范围。保留 `agent`、`ai`、`coding-agent`、`codemode`、`mcp`、`schema`、`telemetry`、`tui` 八个主包及仍在使用的示例工作区。
+
+1. 核对目录清单、分支、未提交变更和保留包的导入关系。
+2. 移除上述目录及专用脚本、CI 作业。同步调整 npm 工作区、TypeScript 路径、Vitest 项目、检查和打包入口。
+3. 使用 `npm install --package-lock-only --ignore-scripts` 刷新锁文件，核对剩余工作区与依赖。保留现有 CLI、TUI、模型和工具行为。
+4. 重跑 P0 用例与根检查，确认有效配置和执行路径不再依赖已删除目录。记录未能验证的部分。
+
+### P2　分离工具执行和渲染
+
+保留 `read`、`write`、`edit`、`grep`、`find`、`ls`、`bash`、`powershell`，按平台选择 Shell。保留差异计算、路径解析、输出截断、同文件写入队列、超时和取消。逐个将工具改为实现 `AgentTool`，将渲染移至事件订阅层。处理 `read` 经图片转换引入 TUI 的依赖。验收时工具可独立于插件和终端界面运行。
+
+### P3　实现轻量会话和 CLI
+
+用 `createCodingAgent()` 组装模型、提示词和工具。将 `core/agent-session.ts` 的必要行为迁入 `CodingSession`，保留流式输出、中断、进程退出清理和会话恢复。提供基于 `readline` 的交互模式和单次命令。使用相同模拟任务对照新旧入口的消息与工具执行结果。
+
+### P4　清理通用扩展和界面
+
+新入口通过回归后，移除 RPC、扩展加载器、插件包管理、MCP、CodeMode、工具发现、完整 TUI、主题和快捷键配置、HTML 导出、报告上传、Bun 专用入口。同步清理设置、导出、打包资源及依赖，确认无直接或间接引用后再移除 `mcp`、`codemode`、`tui` 包。保留 Agent 层钩子。
+
+### P5　裁剪模型和认证
+
+先确认实际使用的协议及凭据。优先保留 OpenAI Completions、Responses 和 Anthropic Messages。使用订阅登录时保留 Codex Responses 与对应 OAuth。通过 `packages/ai/catalog/` 和生成流程调整模型目录。逐协议测试流式文本、工具参数、错误、取消及用量。
+
+### P6　精简会话、上下文和提示词
+
+以 JSONL 保存和恢复会话，保留长上下文压缩、工具调用与结果配对、工作目录和 `AGENTS.md`。移除不再需要的分支树、分支摘要、迁移和远程目录。按实际项目需求决定 Skills。验证长任务压缩后能继续修改文件并恢复会话。
+
+### P7　收尾工程配置
+
+清理无效样例、文档、发布脚本、依赖和旧配置。保留许可证、开发说明和有效测试。从干净安装验证 CLI、工程检查和核心回归。
+
+### P8　定制代码任务循环
+
+先用 `prepareRequest` 和 `transformContext` 注入任务上下文，用 `beforeToolCall` 和 `afterToolCall` 控制工具与记录变更，再用 `finishTurn` 和 `prepareNextTurn` 决定是否继续。按任务选择探索、计划、修改、验证、修复和差异复核步骤。评估迭代上限、重复调用检测和 Token 预算。用相同任务比较成功率、调用次数、耗时和用量后再修改调度核心。
+
+## 验证与执行记录
+
+根目录运行 `npm run check`。从各包目录运行下面的定向测试，避免触发真实模型端到端测试。依赖安装跳过生命周期脚本。需要模型数据时使用根目录的 `npm run hydrate:model-data`。
+
+```sh
+# packages/agent
+node ../../node_modules/vitest/dist/cli.js --run test/agent-loop.test.ts test/agent.test.ts
+
+# packages/coding-agent
+node ../../node_modules/vitest/dist/cli.js --run test/tools.test.ts test/file-mutation-queue.test.ts test/powershell-tool.test.ts test/session-manager/file-operations.test.ts test/session-manager/build-context.test.ts test/compaction.test.ts
+```
+
+| 阶段 | 状态 | 记录 |
+| --- | --- | --- |
+| P0 | 已完成 | 2026-12-14，在 Windows、Node.js 26.15.0、npm 10.8.3 上建立基线 |
+| P1 | 已完成 | 2026-12-14，移除五个目录中的 5,840 个文件、5 个专用工作流及 1 个专用浏览器测试入口 |
+| P2 | 下一步 | 先以 `write` 工具验证执行和渲染分离，再处理其他工具及 `read` 的图片依赖 |
+| P3–P8 | 待执行 | 按顺序推进 |
+
+### P0 与 P1 对照
+
+两次测试均使用同一份模型目录数据和工具路径。Windows 下将 Git Bash、`fd` 和 `rg` 加入当前进程的 `PATH`。首次运行时部分测试找不到未构建的 `pi-schema`，因此在 `vitest.base.ts` 中为主入口和 `/formats` 添加源码映射，再采集删除前基线。未修改工具实现或放宽测试断言。
+
+| 用例组 | P0 通过 / 失败 / 跳过 | P1 通过 / 失败 / 跳过 |
+| --- | --- | --- |
+| Agent 核心 2 个测试文件 | 81 / 0 / 0 | 81 / 0 / 0 |
+| Coding Agent 6 个测试文件 | 240 / 10 / 8 | 240 / 10 / 8 |
+| 合计 | 321 / 10 / 8 | 321 / 10 / 8 |
+
+按名称和状态比对 Coding Agent 的 258 个用例，未发现变化。以下问题在删除前已复现，后续修改工具时应单独跟踪。
+
+- `test/tools.test.ts` 有 9 项失败，涉及只读与不可读文件、带反斜杠的 grep 参数、Unicode 空格路径的符号链接与权限、`ENOTDIR` 回退和 Git Bash 工作目录格式。其中一例在路径组件为普通文件时改写了另一种空格拼写的候选文件，P2 应优先排查。
+- `test/session-manager/file-operations.test.ts` 有 1 项失败。将目录权限设为 `0555` 后，Windows 下创建会话文件仍成功。
+
+P1 另通过 `npm run check`、`npm ci --dry-run --ignore-scripts`、`git diff --check`、工作流 YAML 解析与作业依赖检查、Shell 语法检查、CLI 的 `--no-env --version` 和 `--no-env --help`。工作区链接指向 8 个主包和 3 个示例。根锁文件已刷新，Coding Agent 安装锁校验通过。
+
+工程脚本的 16 个用例全部通过。Windows 上运行以下命令时，需将 `npm_execpath` 指向本机 npm 的 `bin/npm-cli.js`。
+
+```sh
+node --test scripts/check-pinned-deps.test.mjs scripts/sync-versions.test.mjs scripts/preview-packages.test.mjs
+```
+
+未运行完整构建、全量测试、真实模型请求或远程 CI。P1 保留 Agent Loop 和工具运行时代码。历史文档及旧注释的清理归入 P7。
