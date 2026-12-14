@@ -5,12 +5,11 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createFindTool } from "../../../src/core/tools/find.ts";
 
 /**
- * Regression test for https://github.com/earendil-works/pi/issues/12066
+ * 回归测试，详见 https://github.com/earendil-works/pi/issues/12066
  *
- * fd matches --full-path globs against the absolute path, and `find` prefixed path patterns with
- * `**\/`. A pattern could therefore match through folders above the search path: with the project
- * in `.../src/app`, `src/**\/*.ts` returned every `.ts` file in the project. Path patterns are now
- * anchored at the search path, like grep's glob.
+ * fd 的 --full-path 模式匹配绝对路径，旧版 `find` 又给路径模式加上了 `**\/` 前缀，
+ * 因此会误匹配搜索目录的上级目录。若项目位于 `.../src/app`，
+ * `src/**\/*.ts` 会返回项目内全部 `.ts` 文件。现在相对路径模式与 grep 一样，从搜索目录开始匹配。
  */
 describe("issue #12066 find path globs do not match above the search path", () => {
 	let tempRoot: string;
@@ -57,14 +56,14 @@ describe("issue #12066 find path globs do not match above the search path", () =
 		expect(await runFind(project, "pkg/src/*.ts")).toEqual(["pkg/src/d.ts"]);
 		expect(await runFind(project, "**/src/*.ts")).toEqual(["pkg/src/d.ts", "src/a.ts"]);
 		expect(await runFind(project, "**/src/**/*.ts")).toEqual(["pkg/src/d.ts", "src/a.ts"]);
-		// Basename and absolute patterns are unchanged.
+		// 仅含文件名的模式和绝对路径模式保持原有行为。
 		expect(await runFind(project, "*.ts")).toEqual(["lib/b.ts", "pkg/src/d.ts", "src/a.ts", "test/c.ts"]);
 		const absolute = `${project.replaceAll("\\", "/")}/lib/*.ts`;
 		expect(await runFind(project, absolute)).toEqual(["lib/b.ts"]);
 	});
 
 	it("treats glob characters in the search path literally", async () => {
-		// `*` and `?` are not allowed in Windows file names.
+		// Windows 文件名不允许包含 `*` 和 `?`。
 		const name = process.platform === "win32" ? "w[1]{x,y}" : "w*?[1]{x,y}";
 		const project = join(tempRoot, name, "src");
 		createProject(project);
@@ -86,7 +85,7 @@ describe("issue #12066 find path globs do not match above the search path", () =
 		const project = join(tempRoot, "src", "app");
 		createProject(project);
 		const link = join(tempRoot, "src", "link");
-		// A junction on Windows needs no extra privileges; the type is ignored elsewhere.
+		// Windows 创建目录联接不需要额外权限，其他平台忽略此类型。
 		symlinkSync(project, link, "junction");
 
 		expect(await runFind(link, "src/**/*.ts")).toEqual(["src/a.ts"]);

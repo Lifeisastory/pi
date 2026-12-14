@@ -1,3 +1,5 @@
+// 聚合内置模型目录与提供商工厂。查询目录不需要创建运行时，发起请求时再通过 builtinModels() 注册提供商。
+
 import { MODELS } from "../models.generated.ts";
 import { type CreateModelsOptions, createModels, type MutableModels, type Provider } from "../models.ts";
 import type { Api, Model } from "../types.ts";
@@ -8,10 +10,10 @@ import { openaiProvider } from "./openai.ts";
 export type BuiltinProvider = keyof typeof MODELS;
 
 type BuiltinChatModelId<TProvider extends BuiltinProvider> = keyof (typeof MODELS)[TProvider];
-/** API ids of catalog entries. Built-in getters return `Model<Api>` shapes, not literal entry types. */
+/** 目录条目的 API 标识。内置查询函数返回 `Model<Api>` 结构，避免暴露条目的字面量类型。 */
 type CatalogApi<TEntry> = TEntry extends { api: infer TApi extends string } ? TApi : never;
 
-/** Typed read of one generated built-in chat model. */
+/** 按类型读取一个生成的内置对话模型。 */
 export function getBuiltinModel<TProvider extends BuiltinProvider, TModelId extends BuiltinChatModelId<TProvider>>(
 	provider: TProvider,
 	modelId: TModelId,
@@ -25,7 +27,7 @@ export function getBuiltinProviders(): BuiltinProvider[] {
 	return Object.keys(MODELS) as BuiltinProvider[];
 }
 
-/** Generation timestamp shared by all built-in provider catalogs. */
+/** 所有内置提供商目录共用的生成时间戳。 */
 export function getBuiltinModelDataGeneratedAt(): number | undefined {
 	const generatedAt = Date.parse(modelDataManifest.generatedAt);
 	return Number.isNaN(generatedAt) ? undefined : generatedAt;
@@ -42,7 +44,7 @@ export function builtinProviders(): Provider[] {
 	return [anthropicProvider(), deepseekProvider(), openaiProvider()];
 }
 
-/** A `Models` collection with every built-in provider registered. */
+/** 已注册全部内置提供商的 `Models` 集合。 */
 export function builtinModels(options?: CreateModelsOptions): MutableModels {
 	const models = createModels(options);
 	for (const provider of builtinProviders()) {

@@ -72,23 +72,22 @@ describe("Project context", () => {
 	});
 
 	describe("loadProjectContextFiles - nested worktree dedup", () => {
-		// Builds a linked-worktree skeleton (no git binary needed): the main repo's
-		// `.git/worktrees/<name>/` holds `HEAD` plus a `commondir` pointing back at the
-		// main `.git`, and the worktree's working tree carries a `.git` *file* whose
-		// `gitdir:` resolves to it.
+		// 模拟链接工作树的目录布局，无需 Git 程序。
+		// 主仓库的 `.git/worktrees/<name>/` 保存 `HEAD` 和指回主仓库 `.git` 的 `commondir`。
+		// 工作树根目录的 `.git` 是文件，其中的 `gitdir:` 指向上述目录。
 		const linkWorktree = (mainDir: string, worktreeDir: string, name: string) => {
 			const gitDir = join(mainDir, ".git", "worktrees", name);
 			mkdirSync(gitDir, { recursive: true });
-			// The main repo's own `.git` is a real git dir with a HEAD, as git writes it.
+			// 按 Git 的实际布局，主仓库的 `.git` 是包含 HEAD 的真实目录。
 			writeFileSync(join(mainDir, ".git", "HEAD"), "ref: refs/heads/main\n");
 			writeFileSync(join(gitDir, "HEAD"), "ref: refs/heads/feat\n");
-			// commondir is relative to the worktree gitdir and points at the main .git.
+			// commondir 相对于工作树的 gitdir 解析，指向主仓库的 .git。
 			writeFileSync(join(gitDir, "commondir"), "../..");
 			writeFileSync(join(worktreeDir, ".git"), `gitdir: ${gitDir}\n`);
 		};
 
-		// Main repo at <tempDir>/outer/main with a linked worktree at main/worktrees/feat.
-		// Each case writes only the AGENTS.md files it needs.
+		// 主仓库位于 <tempDir>/outer/main，链接工作树位于 main/worktrees/feat。
+		// 各用例只写入自身需要的 AGENTS.md。
 		const setupNestedWorktree = () => {
 			const outer = join(tempDir, "outer");
 			const main = join(outer, "main");
@@ -142,9 +141,8 @@ describe("Project context", () => {
 		});
 
 		it("should only skip the same filename, not a differently named context file", () => {
-			// The repo tracks CLAUDE.md; the worktree adds an AGENTS.md, which
-			// loadContextFileFromDir prefers. The main repo's CLAUDE.md is nobody's
-			// duplicate, so dropping it would lose its content entirely.
+			// 仓库跟踪 CLAUDE.md，工作树另加 AGENTS.md，loadContextFileFromDir 优先读取后者。
+			// 主仓库的 CLAUDE.md 并未重复加载，若跳过则会完全丢失其内容。
 			const { main, worktree, worktreeSrc } = setupNestedWorktree();
 			writeFileSync(join(main, "CLAUDE.md"), "main repo instructions");
 			writeFileSync(join(worktree, "AGENTS.md"), "worktree instructions");
@@ -155,10 +153,9 @@ describe("Project context", () => {
 		});
 
 		it("should NOT skip the container's context in a bare layout (proj/.bare + proj/main)", () => {
-			// `git clone --bare proj/.bare` + `git worktree add ../main` makes commondir
-			// `../..`, so dirname(commonGitDir) is `proj` - a plain directory that tracks
-			// nothing. Its AGENTS.md is not a duplicate of the worktree's. Layout below
-			// matches what real git writes for this setup.
+			// `git clone --bare proj/.bare` 后执行 `git worktree add ../main`，
+			// commondir 为 `../..`，因此 dirname(commonGitDir) 是普通目录 `proj`。它不跟踪文件，
+			// 其 AGENTS.md 与工作树的不同。下面模拟 Git 在这种情况下创建的布局。
 			const proj = join(tempDir, "proj");
 			const bare = join(proj, ".bare");
 			const worktree = join(proj, "main");
@@ -185,13 +182,12 @@ describe("Project context", () => {
 
 			const files = loadProjectContextFiles({ cwd: worktreeSrc, agentDir });
 
-			// Only the main repo root's duplicate is dropped; the unrelated dir above it stays.
+			// 只忽略主仓库根目录中重复的文件，保留其上级无关目录中的指令。
 			expect(files.map((f) => f.content)).toEqual(["outer instructions", "worktree instructions"]);
 		});
 
 		it("should NOT skip anything for a sibling worktree (main repo is not an ancestor)", () => {
-			// git worktree add ../feat puts the worktree beside the main repo, so no
-			// duplicate is ever encountered and ancestors above it are unrelated.
+			// git worktree add ../feat 会在主仓库旁创建同级工作树，不会出现重复文件。更上层目录与主仓库无关。
 			const outer = join(tempDir, "outer");
 			const main = join(outer, "main");
 			const sib = join(outer, "sib-feat");
@@ -208,8 +204,8 @@ describe("Project context", () => {
 		});
 
 		it("should NOT skip the superproject's context from inside a submodule", () => {
-			// A submodule's `.git` file is also `gitdir:`-style, but its gitdir has no
-			// commondir, so it resolves under `.git/modules` - never an ancestor of cwd.
+			// 子模块的 `.git` 文件也采用 `gitdir:` 格式，但其 gitdir 没有 commondir，
+			// 因此会解析到 `.git/modules` 下，不可能是 cwd 的上级目录。
 			const sup = join(tempDir, "super");
 			const sub = join(sup, "vendor", "lib");
 			const subSrc = join(sub, "src");

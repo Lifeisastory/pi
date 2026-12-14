@@ -5,19 +5,16 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { spawnProcessSync } from "./child-process.ts";
 
 export interface PathInputOptions {
-	/** Trim leading/trailing whitespace before normalization. */
+	/** 规范化前去除首尾空白。 */
 	trim?: boolean;
-	/** Expand leading `~` to a home directory. Defaults to true. */
+	/** 是否将开头的 `~` 展开为主目录，默认为 true。 */
 	expandTilde?: boolean;
-	/** Home directory used for `~` expansion. Defaults to `os.homedir()`. */
+	/** 展开 `~` 使用的主目录，默认为 `os.homedir()`。 */
 	homeDir?: string;
 }
 
 /**
- * Resolve a path to its canonical (real) form, following symlinks.
- * Falls back to the raw path if resolution fails (e.g. the target does
- * not exist yet), so that callers never crash on missing filesystem
- * entries.
+ * 沿符号链接解析真实路径。解析失败时返回原路径，避免目标尚不存在等情况导致调用方崩溃。
  */
 export function canonicalizePath(path: string): string {
 	try {
@@ -27,20 +24,17 @@ export function canonicalizePath(path: string): string {
 	}
 }
 
-/** Key for deduplicating resource paths: synthetic paths as-is, file paths via realpath and platform casing. */
+/** 用于资源路径去重的键。合成路径保留原值，文件路径按真实路径和平台大小写规则处理。 */
 export function getResourcePathKey(path: string): string {
 	return path.startsWith("builtin:") || path.startsWith("<") ? path : getPathComparisonKey(canonicalizePath(path));
 }
 
 /**
- * Key for comparing filesystem paths: the resolved absolute path, case-folded
- * on Windows because Windows paths are case-insensitive (`c:\Users` and
- * `C:\Users` are the same directory). NTFS can enable per-directory case
- * sensitivity, but it is rarely used outside WSL interop, so it is ignored
- * here (https://learn.microsoft.com/en-us/windows/wsl/case-sensitivity).
- * Does not touch the filesystem; call `canonicalizePath` first when symlinks
- * must compare equal. Use only for comparison, never for display or
- * filesystem access.
+ * 用于比较文件系统路径的键。先解析为绝对路径，在 Windows 上再统一大小写，
+ * 因为 `c:\Users` 与 `C:\Users` 指向同一目录。NTFS 虽支持逐目录区分大小写，
+ * 但在 WSL 互操作之外很少使用，此处忽略该特例（https://learn.microsoft.com/en-us/windows/wsl/case-sensitivity）。
+ *
+ * 该操作不访问文件系统。要让符号链接与目标相等，先调用 `canonicalizePath`。此键仅用于比较，不应用于显示或文件访问。
  */
 export function getPathComparisonKey(path: string): string {
 	const pathApi = getPlatformPathApi();
@@ -48,27 +42,27 @@ export function getPathComparisonKey(path: string): string {
 	return pathApi === win32 ? resolvedPath.toLowerCase() : resolvedPath;
 }
 
-/** `node:path` rules for the current platform, read at call time so tests can simulate Windows. */
+/** 按当前平台选择 `node:path` 规则。调用时再判断平台，便于测试模拟 Windows。 */
 function getPlatformPathApi(): typeof win32 {
 	return process.platform === "win32" ? win32 : posix;
 }
 
-/** True when both paths name the same location (see `getPathComparisonKey`). */
+/** 两个路径指向同一位置时为 true，详见 `getPathComparisonKey`。 */
 export function pathsEqual(left: string, right: string): boolean {
 	return getPathComparisonKey(left) === getPathComparisonKey(right);
 }
 
-/** True when `child` is `parent` or inside it (see `getPathComparisonKey`). */
+/** `child` 与 `parent` 相同或位于其中时为 true，详见 `getPathComparisonKey`。 */
 export function isPathWithin(parent: string, child: string): boolean {
 	const parentKey = getPathComparisonKey(parent);
 	const childKey = getPathComparisonKey(child);
 	if (childKey === parentKey) return true;
-	// Filesystem roots (`/`, `C:\`) already end with a separator.
+	// 文件系统根路径（`/`、`C:\`）已经以分隔符结尾。
 	const pathSep = getPlatformPathApi().sep;
 	return childKey.startsWith(parentKey.endsWith(pathSep) ? parentKey : `${parentKey}${pathSep}`);
 }
 
-/** Replace a leading home directory with `~` for display. Relative paths are returned unchanged. */
+/** 显示时将开头的主目录替换为 `~`。相对路径保持不变。 */
 export function shortenHomePath(path: string, homeDir: string = homedir()): string {
 	const pathApi = getPlatformPathApi();
 	if (!homeDir || !pathApi.isAbsolute(path) || !isPathWithin(homeDir, path)) return path;
@@ -86,13 +80,12 @@ export function getFileRevision(path: string): string | undefined {
 }
 
 /**
- * Returns true if the value is NOT a package source (npm:, git:, etc.),
- * a built-in extension (builtin:), or a remote URL protocol. Bare names,
- * relative paths, and file: URLs are considered local.
+ * 排除包来源（npm:、git: 等）、内置扩展（builtin:）和远程 URL 协议。裸名称、
+ * 相对路径和 file: URL 视作本地路径。
  */
 export function isLocalPath(value: string): boolean {
 	const trimmed = value.trim();
-	// Known non-local prefixes. file: URLs are local paths and are intentionally resolved by resolvePath().
+	// 已知的非本地前缀。file: URL 属于本地路径，交给 resolvePath() 解析。
 	if (
 		trimmed.startsWith("npm:") ||
 		trimmed.startsWith("git:") ||
@@ -107,7 +100,7 @@ export function isLocalPath(value: string): boolean {
 	return true;
 }
 
-/** Convert Git Bash, MSYS, Cygwin, and WSL drive paths to a form native Windows APIs accept. */
+/** 将 Git Bash、MSYS、Cygwin 和 WSL 的盘符路径转换成 Windows 原生 API 可用的格式。 */
 export function normalizeWindowsShellPath(filePath: string): string {
 	if (!filePath.startsWith("/") || filePath.startsWith("//") || filePath.includes("\\")) return filePath;
 	const match = filePath.match(/^\/(?:mnt\/|cygdrive\/)?([a-z])(?:\/(.*))?$/i);
@@ -159,10 +152,10 @@ export function formatPathRelativeToCwdOrAbsolute(filePath: string, cwd: string)
 	return (getCwdRelativePath(absolutePath, cwd) ?? absolutePath).split(sep).join("/");
 }
 
-/** URL a terminal can open for a Markdown link href, resolving file paths against cwd; undefined when it points nowhere. */
+/** 将 Markdown 链接目标转换为终端可打开的 URL。文件路径相对于 cwd 解析，目标为空时返回 undefined。 */
 export function resolveLinkUrl(href: string, cwd: string): string | undefined {
 	if (/^(https?|mailto|file):/i.test(href)) return href;
-	// Agents link files with a line suffix (`a.ts:12`, `a.ts#L12`) that terminals cannot open.
+	// 智能体生成的文件链接可能带行号后缀（`a.ts:12`、`a.ts#L12`），终端无法直接打开。
 	const filePath = href.replace(/(:\d+(:\d+)?|#L\d+(-L?\d+)?)$/, "");
 	if (!filePath) return undefined;
 	const absolutePath = resolvePath(filePath, cwd);

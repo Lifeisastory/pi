@@ -1,8 +1,5 @@
 /**
- * Custom message types and transformers for the coding agent.
- *
- * Extends the base AgentMessage type with coding-agent specific message types,
- * and provides a transformer to convert them to LLM-compatible messages.
+ * 为 AgentMessage 增加代码智能体专用的消息类型，并提供将它们转换为模型兼容消息的函数。
  */
 
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
@@ -17,7 +14,7 @@ export const COMPACTION_SUMMARY_SUFFIX = `
 </summary>`;
 
 /**
- * Message type for bash executions via the ! command.
+ * 通过 ! 命令执行 Bash 时使用的消息类型。
  */
 export interface BashExecutionMessage {
 	role: "bashExecution";
@@ -27,16 +24,15 @@ export interface BashExecutionMessage {
 	cancelled: boolean;
 	truncated: boolean;
 	fullOutputPath?: string;
-	/** Why the full output could not be saved, when it was truncated. */
+	/** 输出被截断时，记录无法保存完整输出的原因。 */
 	fullOutputError?: string;
 	timestamp: number;
-	/** If true, this message is excluded from LLM context (!! prefix) */
+	/** 为 true 时，此消息不进入模型上下文，对应 !! 前缀。 */
 	excludeFromContext?: boolean;
 }
 
 /**
- * Message type for extension-injected messages via sendMessage().
- * These are custom messages that extensions can inject into the conversation.
+ * 扩展通过 sendMessage() 注入对话的自定义消息类型。
  */
 export interface CustomMessage<T = unknown> {
 	role: "custom";
@@ -54,7 +50,7 @@ export interface CompactionSummaryMessage {
 	timestamp: number;
 }
 
-// Extend CustomAgentMessages via declaration merging
+// 通过声明合并扩展 CustomAgentMessages。
 declare module "@earendil-works/pi-agent-core" {
 	interface CustomAgentMessages {
 		bashExecution: BashExecutionMessage;
@@ -64,7 +60,7 @@ declare module "@earendil-works/pi-agent-core" {
 }
 
 /**
- * Convert a BashExecutionMessage to user message text for LLM context.
+ * 将 BashExecutionMessage 转为模型上下文中的用户消息文本。
  */
 export function bashExecutionToText(msg: BashExecutionMessage): string {
 	let text = `Ran \`${msg.command}\`\n`;
@@ -84,7 +80,7 @@ export function bashExecutionToText(msg: BashExecutionMessage): string {
 	return text;
 }
 
-/** What a truncated bash execution says about its full output: where it is, or why it could not be saved. */
+/** Bash 输出截断时，说明完整输出的保存位置或保存失败的原因。 */
 export function bashTruncationNote(msg: Pick<BashExecutionMessage, "fullOutputPath" | "fullOutputError">): string {
 	if (msg.fullOutputPath) return `Output truncated. Full output: ${msg.fullOutputPath}`;
 	if (msg.fullOutputError) return `Output truncated. Could not save the full output: ${msg.fullOutputError}`;
@@ -104,7 +100,7 @@ export function createCompactionSummaryMessage(
 	};
 }
 
-/** Convert CustomMessageEntry to AgentMessage format */
+/** 将 CustomMessageEntry 转为 AgentMessage 格式。 */
 export function createCustomMessage(
 	customType: string,
 	content: string | (TextContent | ImageContent)[],
@@ -123,19 +119,15 @@ export function createCustomMessage(
 }
 
 /**
- * Transform AgentMessages (including custom types) to LLM-compatible Messages.
- *
- * This is used by:
- * - Agent's transormToLlm option (for prompt calls and queued messages)
- * - Compaction's generateSummary (for summarization)
- * - Custom extensions and tools
+ * 将 AgentMessage（包括自定义类型）转换为模型兼容的 Message。智能体处理提示和队列消息、压缩模块生成摘要，
+ * 以及自定义扩展和工具时都可复用此转换。
  */
 export function convertToLlm(messages: AgentMessage[]): Message[] {
 	return messages
 		.map((m): Message | undefined => {
 			switch (m.role) {
 				case "bashExecution":
-					// Skip messages excluded from context (!! prefix)
+					// 跳过明确排除在上下文之外的消息，对应 !! 前缀。
 					if (m.excludeFromContext) {
 						return undefined;
 					}
@@ -166,7 +158,7 @@ export function convertToLlm(messages: AgentMessage[]): Message[] {
 				case "toolResult":
 					return m;
 				default:
-					// biome-ignore lint/correctness/noSwitchDeclarations: fine
+					// biome-ignore lint/correctness/noSwitchDeclarations: 此分支中的声明不会与其他分支冲突
 					const _exhaustiveCheck: never = m;
 					return undefined;
 			}

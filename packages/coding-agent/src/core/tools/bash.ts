@@ -20,7 +20,7 @@ import type { BuiltInTool, ToolExecutionContext } from "./types.ts";
 
 const BASH_UPDATE_THROTTLE_MS = 100;
 const MAX_TIMEOUT_MS = 2_147_483_647;
-/** Output limit of `structuredContent.output`, which programmatic callers such as codemode scripts receive. */
+/** 程序化调用方（如 CodeMode 脚本）接收到的 `structuredContent.output` 输出上限。 */
 const STRUCTURED_OUTPUT_MAX_BYTES = 1024 * 1024;
 const MAX_TIMEOUT_SECONDS = MAX_TIMEOUT_MS / 1000;
 
@@ -50,8 +50,8 @@ export const bashToolSystemPromptContribution = {
 export type BashToolInput = Static<typeof bashSchema>;
 
 /**
- * Result for programmatic callers such as codemode scripts. A non-zero exit code is an error result for the model, but scripts still resolve to this value.
- * `output` is not limited like the model-facing output: callers decide how much of it reaches the model.
+ * 供程序化调用方（如 CodeMode 脚本）使用的结果。非零退出码会给模型返回错误，脚本仍可取得此值。
+ * `output` 不受模型端输出上限约束，调用方自行决定把多少内容发给模型。
  */
 const bashOutputSchema = Type.Object({
 	output: Type.String({ description: "Combined stdout and stderr, possibly truncated" }),
@@ -69,22 +69,20 @@ export type BashToolOutput = Static<typeof bashOutputSchema>;
 export interface BashToolDetails {
 	truncation?: TruncationResult;
 	fullOutputPath?: string;
-	/** Why the full output could not be saved to a temp file, when it could not. */
+	/** 完整输出无法写入临时文件时的失败原因。 */
 	fullOutputError?: string;
 }
 
 /**
- * Pluggable operations for the bash tool.
- * Override these to delegate command execution to remote systems (for example SSH).
+ * Bash 工具的可替换操作。覆盖这些操作可将命令交给远程系统执行，例如通过 SSH。
  */
 export interface BashOperations {
 	/**
-	 * Execute a command and stream output.
-	 * @param command The command to execute
-	 * @param cwd Working directory
-	 * @param options Execution options
-	 * @returns Promise resolving to the exit code. Report signal terminations as 128 + signal number;
-	 * a null exit code is treated as a failed command.
+	 * 执行命令并流式传回输出。
+	 * @param command 要执行的命令
+	 * @param cwd 工作目录
+	 * @param options 执行选项
+	 * @returns 返回退出码的 Promise。因信号终止时使用 128 加信号编号，退出码为 null 时按命令失败处理。
 	 */
 	exec: (
 		command: string,
@@ -99,9 +97,8 @@ export interface BashOperations {
 }
 
 /**
- * Timeout of the local shell backend. Its message keeps the `timeout:<seconds>` form custom operations throw.
- * `shellExit` is set when the shell itself exited before the deadline, so the tool was only still waiting
- * because background processes kept writing to the inherited stdout/stderr pipes (#11613).
+ * 本地 Shell 后端的超时错误。消息沿用自定义操作抛出的 `timeout:<seconds>` 格式。
+ * 若 Shell 在超时前已退出，则设置 `shellExit`，说明工具仍在等待持有标准输出或标准错误管道的后台进程（#11613）。
  */
 class ShellTimeoutError extends Error {
 	readonly shellExit: { exitCode: number; afterSeconds: number } | undefined;
@@ -112,7 +109,7 @@ class ShellTimeoutError extends Error {
 	}
 }
 
-/** Shared process execution used by the built-in shell tools. */
+/** 内置 Shell 工具共用的进程执行逻辑。 */
 export function createLocalShellOperations(shellName: string, resolveShellConfig: () => ShellConfig): BashOperations {
 	return {
 		exec: async (command, cwd, { onData, signal, timeout, env }) => {
@@ -159,32 +156,30 @@ export function createLocalShellOperations(shellName: string, resolveShellConfig
 			};
 
 			try {
-				// Set timeout if provided.
+				// 指定了超时时间才启动计时器。
 				if (timeoutMs !== undefined) {
 					timeoutHandle = setTimeout(() => {
 						timedOut = true;
 						exitedBeforeDeadlineAfterMs = shellExitedAfterMs;
-						// Also when the shell already exited: on Unix the group kill still reaches background
-						// processes holding the pipes. Windows cannot find them once the shell pid is gone.
+						// 即使 Shell 已退出也要终止进程组。Unix 上这样仍能结束持有管道的后台进程，
+						// Windows 在 Shell 的 PID 消失后就无法再找到它们。
 						if (child.pid) killProcessTree(child.pid);
 					}, timeoutMs);
 				}
-				// Stream stdout and stderr.
+				// 流式读取标准输出和标准错误。
 				child.stdout?.on("data", onData);
 				child.stderr?.on("data", onData);
-				// Handle abort signal by killing the entire process tree.
+				// 收到中止信号时终止整棵进程树。
 				if (signal) {
 					if (signal.aborted) onAbort();
 					else signal.addEventListener("abort", onAbort, { once: true });
 				}
-				// Handle shell spawn errors and wait for the process to terminate without hanging
-				// on inherited stdio handles held by detached descendants.
+				// 处理 Shell 启动错误并等待进程结束，避免因脱离的后代进程持有继承的标准输入输出句柄而一直阻塞。
 				const exitCode = await waitForChildProcess(child);
 				if (signal?.aborted) {
 					throw new Error("aborted");
 				}
-				// A signal-killed shell has no exit code. Use the standard shell convention so
-				// callers do not mistake the termination for a successful command.
+				// 被信号终止的 Shell 没有退出码。按 Shell 惯例转换为数值，防止调用方误判为执行成功。
 				const signalCode = child.signalCode;
 				const resolvedExitCode = exitCode ?? (signalCode ? 128 + (osConstants.signals[signalCode] ?? 0) : 1);
 				if (timedOut) {
@@ -206,10 +201,7 @@ export function createLocalShellOperations(shellName: string, resolveShellConfig
 }
 
 /**
- * Create bash operations using pi's built-in local shell execution backend.
- *
- * This is useful for extensions that intercept user_bash and still want pi's
- * standard local shell behavior while wrapping or rewriting commands.
+ * 使用 Pi 内置的本地 Shell 后端创建 Bash 操作，便于在包装或重写命令时复用标准的本地执行行为。
  */
 export function createLocalBashOperations(options?: { shellPath?: string }): BashOperations {
 	return createLocalShellOperations(
@@ -255,15 +247,15 @@ function resolveSpawnContext(
 }
 
 export interface BashToolOptions {
-	/** Custom operations for command execution. Default: local shell */
+	/** 自定义命令执行操作，默认使用本地 Shell。 */
 	operations?: BashOperations;
-	/** Command prefix prepended to every command (for example shell setup commands) */
+	/** 每条命令前追加的前缀，例如 Shell 环境初始化命令。 */
 	commandPrefix?: string;
-	/** Optional explicit shell path from settings */
+	/** 设置中显式指定的可选 Shell 路径。 */
 	shellPath?: string;
-	/** Expose current Pi session metadata as PI_* environment variables. Default: true */
+	/** 是否用 PI_* 环境变量公开当前 Pi 会话的元数据，默认为 true。 */
 	exposeSessionEnvironment?: boolean;
-	/** Hook to adjust command, cwd, or env before execution */
+	/** 在执行前调整命令、工作目录或环境变量的钩子。 */
 	spawnHook?: BashSpawnHook;
 }
 
@@ -276,6 +268,7 @@ export interface ShellToolConfig {
 	tempFilePrefix: string;
 }
 
+/** Bash 与 PowerShell 共用的工具封装。统一处理执行进度、输出上限、超时和错误报告。 */
 export function createShellTool(
 	cwd: string,
 	config: ShellToolConfig,
@@ -366,7 +359,7 @@ export function createShellTool(
 				output.finish();
 				clearUpdateTimer();
 				emitOutputUpdate();
-				// The file path is only final after closing: a write can still fail while the file flushes.
+				// 关闭文件时刷新缓冲区仍可能写入失败，必须等文件关闭后才能确定是否返回路径。
 				await output.closeTempFile();
 				return output.snapshot({ persistIfTruncated: true });
 			};
@@ -419,8 +412,7 @@ export function createShellTool(
 						const timeoutSecs = err.message.split(":")[1];
 						let status = `Command timed out after ${timeoutSecs} seconds`;
 						if (err instanceof ShellTimeoutError && err.shellExit) {
-							// Both facts matter: the command's real result, and that its background processes
-							// were still writing output when the timeout hit (#11613).
+							// 同时保留命令的真实结果和超时时后台进程仍在输出这一事实（#11613）。
 							status += `. The shell exited with code ${err.shellExit.exitCode} after ${err.shellExit.afterSeconds} seconds, but background processes it started kept writing output until the timeout.`;
 						}
 						throw new Error(appendStatus(text, status));
@@ -463,7 +455,7 @@ export function createShellTool(
 	};
 }
 
-/** Where a snapshot's full output went: its file, or why it could not be saved. */
+/** 快照完整输出的保存位置或无法保存的原因。 */
 function outputFileDetails(snapshot: OutputSnapshot): Pick<BashToolDetails, "fullOutputPath" | "fullOutputError"> {
 	const file = snapshot.fullOutputFile;
 	if (file === undefined) return {};

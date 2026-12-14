@@ -1,6 +1,6 @@
 /**
- * Agent loop that works with AgentMessage throughout.
- * Transforms to Message[] only at the LLM call boundary.
+ * 智能体循环负责调度模型请求、工具执行和后续输入。
+ * 循环内部始终保留 AgentMessage，仅在调用模型时转换为 Message[]。
  */
 
 import {
@@ -32,18 +32,16 @@ import type {
 	StreamFn,
 } from "./types.ts";
 
+/** 事件接收器可以返回 Promise。循环会等待它完成，再推进后续阶段。 */
 export type AgentEventSink = (event: AgentEvent) => Promise<void> | void;
 
 /**
- * Request identity of agent loops: pi-ai's defaults with provider attribution to pi. `AgentLoopConfig.identity`
- * overrides it field by field.
+ * 请求默认采用 pi-ai 的客户端标识，并将应用归属标为 pi。
+ * 可通过 `AgentLoopConfig.identity` 按字段覆盖。
  */
 export const DEFAULT_AGENT_IDENTITY: ClientIdentity = { attribution: PI_ATTRIBUTION };
 
-/**
- * Start an agent loop with a new prompt message.
- * The prompt is added to the context and events are emitted for it.
- */
+/** 用新输入启动智能体循环。将输入加入上下文，并为每条消息发出相应事件。 */
 export function agentLoop(
 	prompts: AgentMessage[],
 	context: AgentContext,
@@ -70,12 +68,10 @@ export function agentLoop(
 }
 
 /**
- * Continue an agent loop from the current context without adding a new message.
- * Used for retries - context already has user message or tool results.
+ * 直接从当前上下文继续，适合重试已经包含用户输入或工具结果的请求。
  *
- * **Important:** The last message in context must convert to a `user` or `toolResult` message
- * via `convertToLlm`. If it doesn't, the LLM provider will reject the request.
- * This cannot be validated here since `convertToLlm` is only called once per turn.
+ * 经 `convertToLlm` 转换后，最后一条消息必须是 `user` 或 `toolResult`，否则提供商会拒绝请求。
+ * 该转换每轮只执行一次，因此这里无法提前检查转换结果。
  */
 export function agentLoopContinue(
 	context: AgentContext,
@@ -108,6 +104,7 @@ export function agentLoopContinue(
 	return stream;
 }
 
+/** 从新输入开始运行。先同步工具声明，再依次通知订阅者并进入主循环。返回值只包含本次新增的消息。 */
 export async function runAgentLoop(
 	prompts: AgentMessage[],
 	context: AgentContext,
@@ -134,6 +131,7 @@ export async function runAgentLoop(
 	return newMessages;
 }
 
+/** 基于已有消息重试，避免为已在上下文中的用户输入或工具结果再次发出消息事件。 */
 export async function runAgentLoopContinue(
 	context: AgentContext,
 	config: AgentLoopConfig,
@@ -167,7 +165,8 @@ function createAgentStream(): EventStream<AgentEvent, AgentMessage[]> {
 }
 
 /**
- * Main loop logic shared by agentLoop and agentLoopContinue.
+ * 新任务与续跑共用的调度循环。内层处理当前任务需要的轮次，外层在任务即将结束时检查后续任务。
+ * currentContext 可被钩子替换，newMessages 则始终按本次运行的事件顺序累积。
  */
 async function runLoop(
 	initialContext: AgentContext,
@@ -181,14 +180,14 @@ async function runLoop(
 	let config = initialConfig;
 	let lastCompletedTurn: PrepareNextTurnContext | undefined;
 	let explicitContinuation = false;
-	// Check for steering messages at start (user may have typed while waiting)
+	// 启动时先取出等待期间收到的补充指令。
 	let pendingMessages: AgentMessage[] = (await config.getSteeringMessages?.()) || [];
 
-	// Outer loop: continues when queued follow-up messages arrive after agent would stop
+	// 当前任务即将结束时，外层循环检查是否还有排队的后续任务。
 	while (true) {
 		let hasMoreToolCalls = true;
 
-		// Inner loop: process tool calls and steering messages
+		// 只要工具结果需要模型处理，或还有待处理输入，就开始下一轮。
 		while (hasMoreToolCalls || pendingMessages.length > 0) {
 			let preparedMessages: AgentMessage[] = [];
 			if (lastCompletedTurn) {
@@ -207,16 +206,15 @@ async function runLoop(
 									: nextTurnSnapshot.thinkingLevel,
 					};
 				}
-				// Preparation can be long-running (for example, compaction). Pick up steering
-				// queued while it ran. Only poll again if the earlier poll returned nothing;
-				// otherwise one-at-a-time mode would deliver two messages in this turn.
+				// 准备下一轮（例如压缩上下文）可能耗时较长，此时用户仍可补充指令。
+				// 只有上次没取到消息才再次检查，避免逐条模式在同一轮送入两条指令。
 				if (pendingMessages.length === 0) {
 					pendingMessages = (await config.getSteeringMessages?.()) || [];
 				}
 				await emit({ type: "turn_start" });
 			}
 
-			// Process prepared and queued messages before the next assistant response.
+			// 先追加准备阶段生成的消息和队列输入，再请求助手回复。
 			for (const message of declareToolChanges(currentContext, [...preparedMessages, ...pendingMessages])) {
 				await emit({ type: "message_start", message });
 				await emit({ type: "message_end", message });
@@ -225,6 +223,7 @@ async function runLoop(
 			}
 			pendingMessages = [];
 
+			// 输入事件已处理完毕。此时会话层可以基于已持久化的历史压缩上下文，首轮也会经过此处。
 			const requestUpdate = await config.prepareRequest?.(
 				{
 					context: currentContext,
@@ -247,7 +246,7 @@ async function runLoop(
 				};
 			}
 
-			// Stream assistant response
+			// 接收本轮助手的流式响应。
 			const message = await streamAssistantResponse(currentContext, config, signal, emit, streamFunction);
 			newMessages.push(message);
 
@@ -264,15 +263,14 @@ async function runLoop(
 				return;
 			}
 
-			// Check for tool calls
+			// 从本轮回复中提取工具调用。
 			const toolCalls = message.content.filter((c) => c.type === "toolCall");
 
 			const toolResults: ToolResultMessage[] = [];
 			hasMoreToolCalls = false;
 			if (toolCalls.length > 0) {
-				// A "length" stop means the output was cut off by the token limit, so
-				// every tool call in the message may carry truncated arguments. Fail
-				// them all instead of executing potentially borked calls.
+				// 停止原因为 "length" 时，输出达到了令牌上限，所有调用的参数都可能被截断。
+				// 整批都返回错误，避免使用不完整的参数执行工具。
 				const executedToolBatch =
 					message.stopReason === "length"
 						? await failToolCallsFromTruncatedMessage(toolCalls, emit)
@@ -300,6 +298,7 @@ async function runLoop(
 				return;
 			}
 
+			// 工具或队列已经安排下一轮时，清除显式继续标记，避免同一决定多触发一次请求。
 			explicitContinuation = decision?.action === "continue";
 			pendingMessages = (await config.getSteeringMessages?.()) || [];
 			if (hasMoreToolCalls || pendingMessages.length > 0) {
@@ -307,22 +306,22 @@ async function runLoop(
 			}
 		}
 
-		// Agent would stop here. Check for follow-up messages.
+		// 当前任务可以结束了，此时才检查后续任务队列。
 		const followUpMessages = (await config.getFollowUpMessages?.()) || [];
 		if (followUpMessages.length > 0) {
-			// Set as pending so inner loop processes them
+			// 交给内层循环处理，这次请求也满足显式继续的要求。
 			explicitContinuation = false;
 			pendingMessages = followUpMessages;
 			continue;
 		}
 
-		// No natural request was selected, so fulfill the continuation decision with one context-only turn.
+		// 工具和队列都没有触发请求，按钩子的决定仅用当前上下文再执行一轮。
 		if (explicitContinuation) {
 			explicitContinuation = false;
 			continue;
 		}
 
-		// No more messages, exit
+		// 没有待处理消息，也没有要求继续的钩子，结束运行。
 		break;
 	}
 
@@ -330,14 +329,12 @@ async function runLoop(
 }
 
 /**
- * Declare tool loadout changes to the model.
+ * 向模型声明可用工具的变化。
  *
- * `context.tools` is what the runtime can execute; the transcript's system messages declare
- * what the model may call. Before each request the difference becomes `toolsAdded` and
- * `toolsRemoved` on a system message. When a pending system message exists, its tool fields
- * are treated as intent and replaced with the delta between the committed transcript and
- * the executable set, so replay always yields exactly `context.tools`. Otherwise a new
- * system message is inserted before the first non-system pending message.
+ * `context.tools` 决定实际能执行的工具，历史中的系统消息决定模型看到的工具。
+ * 每次请求前，将两者的差异写入系统消息的 `toolsAdded` 和 `toolsRemoved`。
+ * 若已有待处理的系统消息，先忽略其中最后一条的工具变更，再按历史与实际工具集合重新计算差异，
+ * 确保重放后得到的工具与 `context.tools` 一致。否则在首条待处理的非系统消息前插入新系统消息。
  */
 function declareToolChanges(context: AgentContext, pendingMessages: AgentMessage[]): AgentMessage[] {
 	let systemIndex = -1;
@@ -360,7 +357,7 @@ function declareToolChanges(context: AgentContext, pendingMessages: AgentMessage
 	const unchanged = changes.toolsAdded.length === 0 && changes.toolsRemoved.length === 0;
 
 	if (pending) {
-		// Keep the caller's message object when it already declares no tool changes.
+		// 无需变更工具且原消息也未声明变化时，保留调用方传入的对象。
 		if (unchanged && !pending.toolsAdded?.length && !pending.toolsRemoved?.length) return pendingMessages;
 		return baseline.map((message, index) => (index === systemIndex ? withToolChanges(pending, changes) : message));
 	}
@@ -373,7 +370,7 @@ function declareToolChanges(context: AgentContext, pendingMessages: AgentMessage
 
 const NO_CHANGES: ToolStateChanges = { toolsAdded: [], toolsRemoved: [] };
 
-/** Copy a system message with its tool fields replaced by `changes`; empty lists omit the field. */
+/** 复制系统消息并用 `changes` 替换工具变更字段，列表为空时省略相应字段。 */
 function withToolChanges(message: SystemMessage, { toolsAdded, toolsRemoved }: ToolStateChanges): SystemMessage {
 	const { toolsAdded: _added, toolsRemoved: _removed, ...rest } = message;
 	return {
@@ -384,8 +381,8 @@ function withToolChanges(message: SystemMessage, { toolsAdded, toolsRemoved }: T
 }
 
 /**
- * Stream an assistant response from the LLM.
- * This is where AgentMessage[] gets transformed to Message[] for the LLM.
+ * 将 AgentMessage[] 转换成模型需要的 Message[]，再接收流式响应。
+ * 每个增量都更新同一条临时消息，结束时用最终结果替换它，避免把增量重复写入历史。
  */
 async function streamAssistantResponse(
 	context: AgentContext,
@@ -394,18 +391,18 @@ async function streamAssistantResponse(
 	emit: AgentEventSink,
 	streamFunction: StreamFn,
 ): Promise<AssistantMessage> {
-	// Apply context transform if configured (AgentMessage[] → AgentMessage[])
+	// 如果配置了上下文变换，先在 AgentMessage 层处理。
 	let messages = context.messages;
 	if (config.transformContext) {
 		messages = await config.transformContext(messages, signal);
 	}
 
-	// Convert to LLM-compatible messages (AgentMessage[] → Message[])
+	// 转换为模型支持的消息类型（AgentMessage[] → Message[]）。
 	const llmMessages = await config.convertToLlm(messages);
 
 	const llmContext = normalizeContext({ messages: llmMessages });
 
-	// Resolve API key (important for expiring tokens)
+	// 每次请求重新解析 API 密钥，避免沿用过期凭据。
 	const resolvedApiKey =
 		(config.getApiKey ? await config.getApiKey(config.model.provider) : undefined) || config.apiKey;
 
@@ -415,7 +412,7 @@ async function streamAssistantResponse(
 		identity: mergeClientIdentity(DEFAULT_AGENT_IDENTITY, config.identity),
 		signal,
 	});
-	// Record the requested level, whichever stream function answered.
+	// 无论使用哪个流式请求函数，都记录本次请求的思考级别。
 	const result = async () => Object.assign(await response.result(), { thinkingLevel: config.reasoning ?? "off" });
 
 	let partialMessage: AssistantMessage | null = null;
@@ -479,11 +476,9 @@ async function streamAssistantResponse(
 }
 
 /**
- * Fail all tool calls from an assistant message that was truncated by the
- * output token limit. Streamed tool-call arguments are finalized with a
- * best-effort JSON salvage parser, so a truncated message can yield tool calls
- * whose arguments parse and validate but are silently incomplete. None of them
- * are safe to execute; report each as an error so the model can re-issue them.
+ * 输出达到令牌上限时，拒绝执行该回复中的所有工具调用。
+ * 流式参数解析器会尝试修复不完整的 JSON，截断后的参数可能仍能通过校验，实际内容却有缺失。
+ * 逐项返回错误，确保调用与结果可以配对，并让模型有机会重新发起完整调用。
  */
 async function failToolCallsFromTruncatedMessage(
 	toolCalls: AgentToolCall[],
@@ -512,9 +507,7 @@ async function failToolCallsFromTruncatedMessage(
 	return { messages, terminate: false };
 }
 
-/**
- * Execute tool calls from an assistant message.
- */
+/** 选择整批调用的执行方式。全局要求串行或批次中任一工具要求串行时，整批都按顺序执行。 */
 async function executeToolCalls(
 	currentContext: AgentContext,
 	assistantMessage: AssistantMessage,
@@ -537,6 +530,7 @@ type ExecutedToolCallBatch = {
 	terminate: boolean;
 };
 
+/** 每次只处理一个调用。发出该调用的完成事件和结果消息后，才开始下一个调用的预检。 */
 async function executeToolCallsSequential(
 	currentContext: AgentContext,
 	assistantMessage: AssistantMessage,
@@ -589,6 +583,10 @@ async function executeToolCallsSequential(
 	};
 }
 
+/**
+ * 先按调用顺序预检，获准的调用暂存为函数，待预检完成后一起启动。
+ * 工具结束事件按完成时间发出，Promise.all 保持输入顺序，保证写入历史的结果仍与模型调用顺序一致。
+ */
 async function executeToolCallsParallel(
 	currentContext: AgentContext,
 	assistantMessage: AssistantMessage,
@@ -680,13 +678,14 @@ type ExecutedToolCallOutcome = {
 
 type FinalizedToolCallOutcome = AgentToolCallOutcome;
 
-/** The `beforeToolCall` and `afterToolCall` hooks of {@link AgentLoopConfig}. */
+/** {@link AgentLoopConfig} 中的 `beforeToolCall` 和 `afterToolCall` 钩子。 */
 export type ToolCallHooks = Pick<AgentLoopConfig, "beforeToolCall" | "afterToolCall">;
 
 type ToolUpdateSink = (partialResult: AgentToolResult<any>) => Promise<void> | void;
 
 type FinalizedToolCallEntry = FinalizedToolCallOutcome | (() => Promise<FinalizedToolCallOutcome>);
 
+/** 空批次不触发提前结束。只要有一个结果仍需交给模型处理，就继续调度。 */
 function shouldTerminateToolBatch(finalizedCalls: FinalizedToolCallOutcome[]): boolean {
 	return finalizedCalls.length > 0 && finalizedCalls.every((finalized) => finalized.result.terminate === true);
 }
@@ -705,6 +704,7 @@ function prepareToolCallArguments(tool: AgentTool<any>, toolCall: AgentToolCall)
 	};
 }
 
+/** 查找工具、整理参数、校验模式并运行前置钩子。返回 immediate 时调用方直接记录结果，跳过工具执行与后置钩子。 */
 async function prepareToolCall(
 	currentContext: AgentContext,
 	assistantMessage: AssistantMessage,
@@ -713,8 +713,7 @@ async function prepareToolCall(
 	signal: AbortSignal | undefined,
 	tools: readonly AgentTool<any>[] = currentContext.tools ?? [],
 ): Promise<PreparedToolCall | ImmediateToolCallOutcome> {
-	// Once aborted, skip preparation and the hooks; callers still record this result, so no call
-	// is left without one (#9986).
+	// 取消后跳过参数准备和钩子。调用方仍记录错误结果，保证每次调用都有对应结果（#9986）。
 	if (signal?.aborted) {
 		return {
 			kind: "immediate",
@@ -789,27 +788,24 @@ function emitToolExecutionUpdate(toolCall: AgentToolCall, emit: AgentEventSink):
 		});
 }
 
-/** Options for {@link runToolCall}. */
+/** {@link runToolCall} 的执行选项。 */
 export interface RunToolCallOptions extends ToolCallHooks {
-	/** Tools the call resolves against. */
+	/** 按名称查找目标工具的范围。 */
 	tools: readonly AgentTool<any>[];
-	/** Passed to the hooks as the message that issued the call. */
+	/** 作为发起调用的助手消息传给钩子。 */
 	assistantMessage: AssistantMessage;
-	/** Passed to the hooks as the current agent context. */
+	/** 作为智能体当前上下文传给钩子。 */
 	context: AgentContext;
 	signal?: AbortSignal;
 	onUpdate?: ToolUpdateSink;
 }
 
 /**
- * Run one tool call through the same steps as a model-issued call: argument preparation, schema
- * validation, `beforeToolCall`, execution, and `afterToolCall`. Emits no events and adds no
- * messages. Tools that call other tools use this so the hooks (for example permission checks)
- * apply to those calls too.
+ * 单独执行一次工具调用，沿用模型发起调用时的参数准备、模式校验、`beforeToolCall`、实际执行和 `afterToolCall`。
+ * 此入口不发出循环事件，也不追加消息。工具嵌套调用其他工具时可用它复用权限检查等钩子。
  *
- * Never rejects for tool failures: an aborted `signal`, unknown tools, validation errors, blocked
- * calls, and thrown errors come back as `isError: true`. An aborted `signal` is checked first,
- * before the hooks run.
+ * 工具失败以 `isError: true` 返回，包括已取消、找不到工具、校验失败、调用被拦截或执行抛出异常。
+ * 运行钩子前先检查取消信号。
  */
 export async function runToolCall(toolCall: AgentToolCall, options: RunToolCallOptions): Promise<AgentToolCallOutcome> {
 	const { assistantMessage, context, signal } = options;
@@ -821,6 +817,7 @@ export async function runToolCall(toolCall: AgentToolCall, options: RunToolCallO
 	return finalizeExecutedToolCall(context, assistantMessage, preparation, executed, options, signal);
 }
 
+/** 用单调时钟记录工具本身的执行耗时。工具结束后停止接收更新，并等待已发出的进度通知处理完毕。 */
 async function executePreparedToolCall(
 	prepared: PreparedToolCall,
 	signal: AbortSignal | undefined,
@@ -859,6 +856,7 @@ async function executePreparedToolCall(
 	}
 }
 
+/** 合并后置钩子对结果的逐字段覆盖。钩子失败时生成工具错误，保留原调用标识与执行耗时。 */
 async function finalizeExecutedToolCall(
 	currentContext: AgentContext,
 	assistantMessage: AssistantMessage,
@@ -884,7 +882,7 @@ async function finalizeExecutedToolCall(
 				signal,
 			);
 			if (afterResult) {
-				// Structured content not replaced along with the content may no longer match it.
+				// 仅替换了可见内容时，原结构化结果可能已与之不符，需要丢弃。
 				const structuredContent =
 					afterResult.structuredContent ?? (afterResult.content ? undefined : result.structuredContent);
 				result = {
@@ -935,8 +933,8 @@ function createToolResultMessage(finalized: FinalizedToolCallOutcome): ToolResul
 		role: "toolResult",
 		toolCallId: finalized.toolCall.id,
 		toolName: finalized.toolCall.name,
-		// Untyped tools (JS extensions) can return results without content; normalize
-		// so the null never enters session history or provider payloads.
+		// 缺少类型约束的工具（如 JavaScript 扩展）可能省略 content。
+		// 统一补为空数组，避免将空值写入会话历史或提供商请求。
 		content: finalized.result.content ?? [],
 		details: finalized.result.details,
 		usage: finalized.result.usage,

@@ -1,15 +1,16 @@
+// 将存储的调用链快照转为便于终端阅读的文本，保留片段层级、事件时间和跨片段链接。
+
 import type { SpanAttributes, StoredSpan } from "./index.ts";
 
-// C0 and C1 control characters and DEL: a stored id, name or message may come from another process (a carrier), so
-// none reaches a terminal or a viewer raw.
+// 已存储的 ID、名称或消息可能通过载体来自其他进程。应先转义 C0、C1 控制字符和 DEL，避免将它们原样交给终端或查看器。
 const CONTROL = /[\u0000-\u001f\u007f-\u009f]/g;
 
-/** `text` with every control character written as a `\uXXXX` escape. */
+/** 将 `text` 中的控制字符逐一转义为 `\uXXXX`。 */
 function escaped(text: string): string {
 	return text.replace(CONTROL, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`);
 }
 
-/** `ms` rounded to the microsecond, as the adapters record span times. */
+/** 将 `ms` 四舍五入到微秒，与适配器记录片段时间的精度一致。 */
 function microseconds(ms: number): number {
 	return Math.round(ms * 1000) / 1000;
 }
@@ -21,9 +22,8 @@ function formatAttributes(attributes: Readonly<SpanAttributes> = {}): string {
 }
 
 /**
- * Render stored spans as a chronological forest, treating absent parents as roots. Lengths of time are milliseconds to
- * the microsecond. Control characters in ids, names, attribute keys and error messages are escaped (attribute values
- * are JSON).
+ * 按时间先后将已存储的片段渲染为一组树，找不到父片段的节点视为根。时长以毫秒表示，精确到微秒。转义 ID、名称、
+ * 属性键和错误消息中的控制字符，属性值按 JSON 输出。
  */
 export function renderTrace(spans: readonly StoredSpan[]): string {
 	const byId = new Map(spans.map((span) => [span.id, span]));
@@ -40,6 +40,7 @@ export function renderTrace(spans: readonly StoredSpan[]): string {
 	}
 
 	const lines: string[] = [];
+	// 逆序压栈使弹出顺序与开始时间一致，也避免深调用链耗尽递归栈。
 	const pending = roots.reverse().map((span) => ({ span, depth: 0 }));
 	while (pending.length > 0) {
 		const { span, depth } = pending.pop()!;

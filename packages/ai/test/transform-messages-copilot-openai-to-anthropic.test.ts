@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { transformMessages } from "../src/api/transform-messages.ts";
 import type { AssistantMessage, Message, Model, ToolCall } from "../src/types.ts";
 
-// Normalize function matching what anthropic.ts uses
+// 规范化函数应与 anthropic.ts 中使用的函数一致。
 function anthropicNormalizeToolCallId(
 	id: string,
 	_model: Model<"anthropic-messages">,

@@ -1,9 +1,6 @@
-// Unit tests for the shared provider error-body normalizer.
-//
-// See issues/provider-error-body-passthrough. These cover one synthesized error
-// object per SDK shape (Mistral, openai APIError, @google/genai ApiError, AWS
-// Bedrock ServiceException), plus the non-Error fallback, truncation, the empty
-// parsed-body edge case, and the formatProviderError compose helper.
+// 共用提供商错误正文规范化函数的单元测试，参见 issues/provider-error-body-passthrough。
+// 覆盖 Mistral、OpenAI APIError、@google/genai ApiError 和 AWS Bedrock ServiceException 各自的模拟错误结构，
+// 以及非 Error 值、截断、解析为空的正文和 formatProviderError 的拼接逻辑。
 
 import type { AddressInfo } from "node:net";
 import { createServer } from "node:net";
@@ -34,8 +31,8 @@ describe("normalizeProviderError", () => {
 	});
 
 	it("reads the parsed body off an openai APIError when the message is opaque", () => {
-		// makeMessage(status, error, message) yields "<status> status code (no body)"
-		// when the parsed body is unparsed, while the body stays on error.error.
+		// 正文未解析时，makeMessage(status, error, message) 只生成 “<status> status code (no body)”，
+		// 正文仍保留在 error.error。
 		const error = Object.assign(new Error("403 status code (no body)"), {
 			status: 403,
 			error: { error: "blocked by gateway WAF" },
@@ -97,9 +94,8 @@ describe("normalizeProviderError", () => {
 	});
 
 	it("ignores a class-instance response body without a pipe method instead of serializing it", () => {
-		// Not every SDK response wrapper is a node stream: web ReadableStreams
-		// and SDK-specific wrapper classes have no `pipe`, but serializing them
-		// still yields internals-noise that would replace the real message.
+		// SDK 响应包装器未必是 Node.js 流。Web ReadableStream 和 SDK 专用包装类不含 pipe，
+		// 序列化它们仍会产生无关内部数据并覆盖真实错误消息。
 		class SdkHttpResponseBody {
 			locked = false;
 			state = { storedError: undefined };
@@ -248,7 +244,7 @@ describe("truncateErrorText", () => {
 		await collectGarbage();
 		expect(kept.startsWith("<html><html>")).toBe(true);
 		expect(kept.endsWith(`[truncated ${6_000_000 - MAX_PROVIDER_ERROR_BODY_CHARS} chars]`)).toBe(true);
-		// A slice would keep the 6 MB body alive with the excerpt.
+		// 直接切片会在保留摘录的同时保留整份 6 MB 的正文。
 		expect(getHeapStatistics().used_heap_size - before).toBeLessThan(1_000_000);
 	});
 });

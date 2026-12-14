@@ -25,15 +25,14 @@ export interface LsToolDetails {
 }
 
 /**
- * Pluggable operations for the ls tool.
- * Override these to delegate directory listing to remote systems (for example SSH).
+ * ls 工具的可替换操作。可委托远程系统列出目录，例如通过 SSH。
  */
 export interface LsOperations {
-	/** Check if path exists */
+	/** 检查路径是否存在。 */
 	exists: (absolutePath: string) => Promise<boolean> | boolean;
-	/** Get file or directory stats. Throws if not found. */
+	/** 获取文件或目录状态，找不到时抛错。 */
 	stat: (absolutePath: string) => Promise<{ isDirectory: () => boolean }> | { isDirectory: () => boolean };
-	/** Read directory entries */
+	/** 读取目录条目。 */
 	readdir: (absolutePath: string) => Promise<string[]> | string[];
 }
 
@@ -44,7 +43,7 @@ const defaultLsOperations: LsOperations = {
 };
 
 export interface LsToolOptions {
-	/** Custom operations for directory listing. Default: local filesystem */
+	/** 列出目录的自定义操作，默认使用本地文件系统。 */
 	operations?: LsOperations;
 }
 
@@ -82,17 +81,17 @@ export function createLsTool(
 							options?.operations ? existing((candidate) => ops.exists(candidate)) : localEntry,
 							signal,
 						);
-						// The abort listener rejected already; nothing more is asked.
+						// 中止监听器已拒绝请求，不再查询。
 						if (signal?.aborted) return;
 						if (lookup.kind === "failed") {
 							reject(lookupFailure(lookup.candidate, lookup.error));
 							return;
 						}
 						const dirPath = lookup.candidate.absolutePath;
-						// A limit of 0 would list nothing and report "(empty directory)", so it means 1.
+						// 限制为 0 会使结果为空并误报 "(empty directory)"，因此最少列出一项。
 						const effectiveLimit = Math.max(1, Math.floor(limit ?? DEFAULT_LIMIT));
 
-						// Check if path exists, unless the lookup's probe was that check.
+						// 若前面的查找没有验证路径是否存在，在此补查。
 						const checked = lookup.kind === "found" && lookup.answer === "exists";
 						if (lookup.kind === "missing" || (!checked && !(await ops.exists(dirPath)))) {
 							reject(new Error(`Path not found: ${dirPath}`));
@@ -100,14 +99,14 @@ export function createLsTool(
 						}
 						if (signal?.aborted) return;
 
-						// Check if path is a directory.
+						// 检查路径是否指向目录。
 						const stat = await ops.stat(dirPath);
 						if (!stat.isDirectory()) {
 							reject(new Error(`Not a directory: ${dirPath}`));
 							return;
 						}
 
-						// Read directory entries.
+						// 读取目录条目。
 						let entries: string[];
 						try {
 							entries = await ops.readdir(dirPath);
@@ -116,10 +115,10 @@ export function createLsTool(
 							return;
 						}
 
-						// Sort alphabetically, case-insensitive.
+						// 按字母排序，忽略大小写。
 						entries.sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
 
-						// Format entries with directory indicators.
+						// 格式化条目并标明目录。
 						const results: string[] = [];
 						let entryLimitReached = false;
 						for (const entry of entries) {
@@ -134,7 +133,7 @@ export function createLsTool(
 								const entryStat = await ops.stat(fullPath);
 								if (entryStat.isDirectory()) suffix = "/";
 							} catch {
-								// Skip entries we cannot stat.
+								// 跳过无法获取状态的条目。
 								continue;
 							}
 							results.push(entry + suffix);
@@ -148,11 +147,11 @@ export function createLsTool(
 						}
 
 						const rawOutput = results.join("\n");
-						// Apply byte truncation. There is no separate line limit because entry count is already capped.
+						// 按字节数截断。条目数量已有上限，无需再单独限制行数。
 						const truncation = truncateHead(rawOutput, { maxLines: Number.MAX_SAFE_INTEGER });
 						let output = truncation.content;
 						const details: LsToolDetails = {};
-						// Build actionable notices for truncation and entry limits.
+						// 对输出截断或条目数超限的情况给出处理建议。
 						const notices: string[] = [];
 						if (entryLimitReached) {
 							notices.push(`${effectiveLimit} entries limit reached. Use limit=${effectiveLimit * 2} for more`);

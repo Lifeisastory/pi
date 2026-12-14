@@ -36,15 +36,12 @@ export function spawnProcessSync(
 }
 
 /**
- * Wait for a child process to terminate without hanging on inherited stdio handles.
+ * 等待子进程终止，避免被后代进程继承的标准输入输出句柄阻塞。
  *
- * A short-lived child can `exit` while a detached descendant keeps its stdout/stderr
- * pipe open. We must not resolve and destroy the streams on a fixed deadline measured
- * from `exit`, or output still being written past that deadline is silently lost
- * (earendil-works/pi#5303). Instead, after `exit` we wait for the pipes to fall idle:
- * the grace timer is re-armed on every chunk, so an actively writing descendant keeps
- * us reading, while a quiet inherited handle (e.g. a Windows daemonized descendant
- * that never lets `close` fire) still releases us after the grace elapses.
+ * 子进程发出 `exit` 时，脱离的后代可能仍持有输出管道。若从 `exit` 开始固定计时，
+ * 超时直接销毁流会丢失仍在写入的输出（earendil-works/pi#5303）。因此改为等待管道空闲，
+ * 每收到一块数据就重新计时。活跃的写入可以继续，
+ * 空闲句柄（例如 Windows 后台进程持有的句柄）即使不触发 `close` 也能在宽限期后释放等待。
  */
 export function waitForChildProcess(child: ChildProcess): Promise<number | null> {
 	return new Promise((resolve, reject) => {
@@ -91,8 +88,7 @@ export function waitForChildProcess(child: ChildProcess): Promise<number | null>
 		};
 
 		const onData = () => {
-			// Output is still arriving after exit; defer finalizing so we don't
-			// destroy the stream mid-write and truncate the tail.
+			// 退出后仍有输出到达，推迟收尾以免在写入期间销毁流并截掉尾部。
 			if (exited && !settled) armIdleTimer();
 		};
 

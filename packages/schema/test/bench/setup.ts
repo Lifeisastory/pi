@@ -1,6 +1,5 @@
-// Setup cost: compiling a schema the library has not seen, and the time of its first checks. Uses distinct
-// schemas from the corpus after warming each library's own code, so it measures a new schema, not a new process.
-// Run: node test/bench/setup.ts [--json <file>]
+// 测量首次编译新模式及前几次检查的耗时。先预热库本身，再使用样本集中互不相同的模式，以排除启动进程的开销。
+// 运行 node test/bench/setup.ts [--json <file>]。
 
 import { writeFileSync } from "node:fs";
 import { candidates } from "./candidates.ts";
@@ -8,7 +7,7 @@ import { corpus } from "./corpus.ts";
 
 const COUNT = Number(process.env.COUNT ?? 1000);
 
-/** Mean µs per schema: compile, then each of the first three checks and the mean of checks 4-10. */
+/** 每个模式的平均耗时（微秒），依次为编译、头三次检查各自的耗时和第 4 至第 10 次检查的平均耗时。 */
 export type SetupResults = Record<string, { compileUs: number; checkUs: [number, number, number, number] }>;
 
 const results: SetupResults = {};

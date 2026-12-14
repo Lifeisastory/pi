@@ -29,7 +29,7 @@ THE SOFTWARE.
 import * as Pattern from "../pattern/pattern.ts";
 
 // -------------------------------------------------------------------
-// Validates an ASCII LDH label per RFC 5891 §4.2.3.1
+// 根据 RFC 5891 第 4.2.3.1 节验证由 ASCII 字母、数字和连字符组成的 LDH 标签。
 // -------------------------------------------------------------------
 export function IsAsciiLabel(value: string): boolean {
 	return (

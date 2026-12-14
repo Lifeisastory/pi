@@ -1,35 +1,35 @@
-# The coding agent loop
+# 代码智能体的运行循环
 
-The [CLI](../src/cli/local.ts) selects the model, credentials, working directory and session. [createCodingAgent](../src/coding-session.ts) restores history, builds the system prompt, creates the local tools and connects the [Agent](../../agent/src/agent.ts) to a streaming model function.
+[命令行入口](../src/cli/local.ts)选择模型、凭据、工作目录和会话。[createCodingAgent](../src/coding-session.ts) 负责恢复历史、构建系统提示词、创建本地工具，并将 [Agent](../../agent/src/agent.ts) 连接到模型的流式请求函数。
 
-The [terminal controller](../src/cli/tui/index.ts) handles commands, resolves file references and forwards prompts to the same coding session as plain mode. The [transcript](../src/cli/tui/view.ts) renders message and tool events. Viewing a diff does not start an agent turn. Manual compaction uses the same summarizer as the automatic check.
+[终端控制器](../src/cli/tui/index.ts)处理命令、解析文件引用，再把提示词交给与纯文本模式相同的编程会话。[对话视图](../src/cli/tui/view.ts)根据消息和工具事件更新显示。查看差异不会启动新轮次。手动压缩与自动压缩共用摘要生成器。
 
-## One task
+## 一次任务如何执行
 
-For a request to fix a failing test, the [loop](../../agent/src/agent-loop.ts) might run these turns.
+用户要求修复失败的测试时，[智能体循环](../../agent/src/agent-loop.ts)可能经历以下轮次。
 
-| Turn | Assistant output | Result added to the conversation |
+| 轮次 | 模型输出 | 加入对话的结果 |
 | --- | --- | --- |
-| 1 | Calls `grep` and `read` | Matching lines and file contents |
-| 2 | Calls `edit` | The applied change or a tool error |
-| 3 | Calls the shell to run the test | Command output and status |
-| 4 | Explains the fix | Final text |
+| 1 | 调用 `grep` 和 `read` | 匹配的行和文件内容 |
+| 2 | 调用 `edit` | 已应用的修改或工具错误 |
+| 3 | 调用 Shell 运行测试 | 命令输出和退出状态 |
+| 4 | 解释修复内容 | 最终回复 |
 
-The model chooses the calls. The default loop does not require these stages or enforce verification. The repeated choice of an action based on earlier observations resembles ReAct. No particular text format for reasoning is required.
+调用哪些工具由模型决定。默认循环没有固定阶段，也不强制执行验证。模型根据前面观察到的结果反复选择下一步行动，这一点与 ReAct 相似。循环对推理文本没有特定格式要求。
 
-## Where to customize behavior
+## 如何定制循环
 
-Pass hooks through the `loop` option of [createCodingAgent](../README.md#sdk).
+通过 [createCodingAgent](../README.md#sdk) 的 `loop` 选项传入钩子。
 
-| Hook | Timing and use |
+| 钩子 | 调用时机与用途 |
 | --- | --- |
-| `prepareRequest` | Runs before each conversational request, after the coding session checks for [compaction](compaction.md). It can change context, model or thinking level. |
-| `transformContext` | Transforms messages before conversion for the provider. |
-| `beforeToolCall` | Receives validated arguments. It can block a call before execution. |
-| `afterToolCall` | Inspects or changes a result before the loop finalizes it. |
-| `finishTurn` | Runs after the assistant and tool results. It can end the run or request another turn. |
-| `prepareNextTurn` | Runs only when another turn has already been scheduled. It can supply the next context and messages. |
+| `prepareRequest` | 每次对话请求前，会话检查[压缩条件](compaction.md)后调用。可以修改上下文、模型或思考级别。 |
+| `transformContext` | 将消息转换成提供商所需格式之前，先对消息进行变换。 |
+| `beforeToolCall` | 接收通过校验的参数，可在执行前阻止工具调用。 |
+| `afterToolCall` | 在循环确定最终工具结果前检查或修改结果。 |
+| `finishTurn` | 助手消息和工具结果就绪后调用，可结束运行或请求再执行一轮。 |
+| `prepareNextTurn` | 仅在已确定继续运行时调用，可为下一轮提供上下文和消息。 |
 
-Tool results normally cause a follow-up request. Steering can add input while a task is running. The loop checks queued follow-ups when it would otherwise stop. An explicit continuation guarantees one next request on a normal turn. It does not add another request when one is already scheduled. An error or cancellation ends the run.
+工具返回结果后，循环通常会再次请求模型。任务执行期间可以提交补充指令。循环准备停止时会检查队列中是否有后续任务。正常轮次中，显式请求继续可以保证下一次请求发生。如果已经安排了下一次请求，循环不会重复安排。错误或取消会结束本次运行。
 
-The session records completed user, assistant and tool-result messages as [JSONL](session-format.md). For experiments, start with the [offline coding session tests](../test/suite/coding-session.test.ts) and [loop tests](../../agent/test/agent-loop.test.ts).
+会话会将已完成的用户消息、助手消息和工具结果记录为 [JSONL](session-format.md)。试验新行为时，可先参考[离线编程会话测试](../test/suite/coding-session.test.ts)和[循环测试](../../agent/test/agent-loop.test.ts)。

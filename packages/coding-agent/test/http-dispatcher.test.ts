@@ -148,7 +148,7 @@ describe("http dispatcher", () => {
 	});
 
 	it("allows two seconds for HTTPS connection attempts without changing the Node default", async () => {
-		// Preserve a deliberate host fetch override while testing the dispatcher itself.
+		// 测试调度器时保留宿主主动覆盖的 fetch。
 		globalThis.fetch = async () => {
 			throw new Error("Unexpected global fetch");
 		};

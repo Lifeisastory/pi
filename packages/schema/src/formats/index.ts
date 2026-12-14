@@ -1,5 +1,5 @@
-// The format checks of JSON Schema 2020-12, for compile()'s `formats` option. An optional entry point: schemas
-// compiled without it treat `format` as an annotation and do not bundle these checks.
+// JSON Schema 2020-12 的格式检查函数，供 compile() 的 `formats` 选项使用。
+// 这个入口可按需导入。未启用时 `format` 只作注解，打包时不会引入这些检查函数。
 
 import type { FormatCheck } from "../types.ts";
 import { IsDate } from "./typebox/date.ts";
@@ -25,8 +25,9 @@ import { IsUrl } from "./typebox/url.ts";
 import { IsUuid } from "./typebox/uuid.ts";
 
 /**
- * Every format JSON Schema 2020-12 defines, by name, plus `url` and `json-pointer-uri-fragment`, which TypeBox and
- * ajv-formats also check. The checks are adapted from TypeBox 1.3.27 (MIT).
+ * 按名称收录 JSON Schema 2020-12 定义的全部格式，以及 TypeBox 和 ajv-formats
+ * 也支持的 `url` 与 `json-pointer-uri-fragment`。检查函数改编自 TypeBox
+ * 1.3.27（MIT）。
  */
 export const formats: Readonly<Record<string, FormatCheck>> = Object.freeze({
 	date: IsDate,

@@ -23,10 +23,8 @@ export const readToolSystemPromptContribution = {
 export type ReadToolInput = Static<typeof readSchema>;
 
 /**
- * Result for programmatic callers such as codemode scripts: the text for text files, and an image
- * block for images that codemode's `image()` accepts. `note` is the text that goes with the image,
- * such as resize hints. Property descriptions are left out so the type stays on one line in tool
- * descriptions.
+ * 供程序化调用方使用的结果。文本文件返回文本，图片返回可供 `image()` 使用的图片块。`note` 保存图片附带的文字，
+ * 例如尺寸调整提示。省略属性描述，使工具说明中的类型能放在一行。
  */
 const readOutputSchema = Type.Union([
 	Type.String(),
@@ -38,30 +36,28 @@ export type ReadToolOutput = Static<typeof readOutputSchema>;
 export interface ReadToolDetails {
 	truncation?: TruncationResult;
 	/**
-	 * Id of the model that was selected when the image was read, if it has no image input. Shown to the user only:
-	 * the model gets pi-ai's placeholder per request, so the stored result stays right after a model switch.
+	 * 读取图片时，若当时选中的模型不支持图片输入，则记录其 ID。只向用户显示此信息。pi-ai 会按每次请求的模型生成占位符，
+	 * 因此切换模型后存储的结果仍然有效。
 	 */
 	imageUnsupportedByModel?: string;
 }
 
 /**
- * Pluggable operations for the read tool.
- * Override these to delegate file reading to remote systems (for example SSH).
+ * read 工具的可替换操作。覆盖这些操作可委托远程系统读取文件，例如通过 SSH。
  */
 export interface ReadOperations {
-	/** Read file contents as a Buffer */
+	/** 读取文件并以 Buffer 返回内容。 */
 	readFile: (absolutePath: string) => Promise<Buffer>;
 	/**
-	 * Check if file is readable (throw if not). Reject with an error whose `code` is `ENOENT` for a path that names
-	 * nothing: only then does the tool try the path's other spellings (Unicode spaces, macOS screenshot names).
+	 * 检查文件是否可读，不可读时抛错。路径不存在时错误的 `code` 必须为 `ENOENT`，
+	 * 只有此时工具才会尝试 Unicode 空格、macOS 截图文件名等其他拼写。
 	 */
 	access: (absolutePath: string) => Promise<void>;
-	/** Detect image MIME type, return null or undefined for non-images */
+	/** 检测图片 MIME 类型，非图片返回 null 或 undefined。 */
 	detectImageMimeType?: (absolutePath: string) => Promise<string | null | undefined>;
 	/**
-	 * Stream file contents in chunks. When present, text files are read through it and only the lines
-	 * that will be shown are kept in memory; otherwise readFile loads the whole file. Stop reading when
-	 * the signal aborts; the read tool also stops consuming the stream then.
+	 * 分块读取文件内容。若提供此操作，文本文件会按流读取，内存只保留待显示的行。否则由 readFile 加载整个文件。
+	 * 收到中止信号时应停止读取，read 工具也会停止消费该流。
 	 */
 	createReadStream?: (absolutePath: string, options: { signal?: AbortSignal }) => AsyncIterable<Uint8Array>;
 }
@@ -74,18 +70,16 @@ const defaultReadOperations: ReadOperations = {
 };
 
 /**
- * Stream a local file the way fs.readFile reads it: a regular file up to its size when opened, so text
- * appended during the read is not counted and a growing file still ends; a file reporting size 0 (such
- * as /proc files) and other file types until EOF. Abort is left to the read tool, which stops consuming
- * the stream when its signal aborts; leaving its loop closes the stream.
+ * 按 fs.readFile 的语义流式读取本地文件。普通文件只读到打开时的大小，避免计入后来追加的文字，
+ * 也保证持续增长的文件能够读完。报告大小为 0 的文件（如 /proc 文件）和其他类型的文件读到 EOF。
+ * read 工具收到中止信号后退出消费循环，随即关闭流。
  */
 async function* readLocalFileChunks(path: string): AsyncIterable<Uint8Array> {
 	const handle = await fsOpen(path, "r");
 	try {
 		const stats = await handle.stat();
 		const end = stats.isFile() && stats.size > 0 ? stats.size - 1 : undefined;
-		// No signal for the stream: one that aborts before the stream's iterator attaches makes the stream
-		// emit an 'error' no listener handles, which crashes the process (#11956).
+		// 不直接给流传入信号。如果在挂载迭代器之前中止，流会发出无人处理的 'error' 事件，导致进程崩溃（#11956）。
 		yield* handle.createReadStream({ end, autoClose: false });
 	} finally {
 		await handle.close();
@@ -93,32 +87,31 @@ async function* readLocalFileChunks(path: string): AsyncIterable<Uint8Array> {
 }
 
 export interface ReadToolOptions {
-	/** Whether to auto-resize images. Default: true */
+	/** 是否自动调整图片大小，默认为 true。 */
 	autoResizeImages?: boolean;
-	/** Fallback resize profile when the execution context has no model metadata. */
+	/** 执行上下文缺少模型元数据时使用的默认缩放配置。 */
 	resizeOptions?: ModelImageResizeOptions;
-	/** Custom operations for file reading. Default: local filesystem */
+	/** 自定义文件读取操作，默认使用本地文件系统。 */
 	operations?: ReadOperations;
 }
 
-/** The image block and its note, or the text for text files and images that could not be processed. */
+/** 图片块及其附注。文本文件和处理失败的图片则返回文本。 */
 function toReadOutput(content: (TextContent | ImageContent)[]): ReadToolOutput {
 	const text = content.find((block) => block.type === "text")?.text ?? "";
 	const image = content.find((block) => block.type === "image");
 	return image ? { type: "image", data: image.data, mimeType: image.mimeType, note: text } : text;
 }
 
-/** The lines a read shows, with the file's line count; line counts follow `text.split("\n")`. */
+/** 本次读取要显示的行及文件总行数。计数规则与 `text.split("\n")` 一致。 */
 interface SelectedLines {
 	totalFileLines: number;
 	truncation: TruncationResult;
-	/** Bytes of the first selected line, for the notice when it alone exceeds the byte limit. */
+	/** 所选首行的字节数，用于提示首行本身就超过字节上限的情况。 */
 	firstLineBytes: number;
 }
 
 /**
- * Whether a range can be streamed. Other values (fractional, negative limit) keep the whole-file path,
- * whose array slicing defines what they select, for example limit -1 as all lines but the last.
+ * 判断指定范围是否支持流式读取。小数、负数 limit 等特殊值仍通过整文件数组切片处理。例如 limit 为 -1 表示排除最后一行。
  */
 function isStreamableRange(offset: number | undefined, limit: number | undefined): boolean {
 	return (
@@ -127,7 +120,7 @@ function isStreamableRange(offset: number | undefined, limit: number | undefined
 	);
 }
 
-/** Select lines from a whole file in memory: for operations without createReadStream and unusual ranges. */
+/** 从内存中的完整文件选择行，适用于未实现 createReadStream 的后端或特殊的行范围。 */
 function selectLinesFromBuffer(buffer: Buffer, startLine: number, limit: number | undefined): SelectedLines {
 	const allLines = buffer.toString("utf-8").split("\n");
 	const endLine = limit === undefined ? undefined : Math.min(startLine + limit, allLines.length);
@@ -137,8 +130,7 @@ function selectLinesFromBuffer(buffer: Buffer, startLine: number, limit: number 
 }
 
 /**
- * Select lines from a file read in chunks. Only lines truncateHead can show are stored; the rest are
- * counted, so memory does not grow with the file. Stops reading when the signal aborts.
+ * 从分块读取的文件中选择行。只存储 truncateHead 能显示的行，其余行只计数，避免内存随文件增长。收到中止信号时停止读取。
  */
 async function selectLinesFromStream(
 	chunks: AsyncIterable<Uint8Array>,
@@ -147,7 +139,7 @@ async function selectLinesFromStream(
 	signal: AbortSignal | undefined,
 ): Promise<SelectedLines> {
 	const endLine = limit === undefined ? Number.POSITIVE_INFINITY : startLine + limit;
-	// Non-fatal UTF-8 that keeps a byte order mark decodes like Buffer.toString("utf-8").
+	// UTF-8 解码保留字节顺序标记，遇到无效序列也不中止，与 Buffer.toString("utf-8") 一致。
 	const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
 	const storedLines: string[] = [];
 	let storedBytes = 0;
@@ -157,7 +149,7 @@ async function selectLinesFromStream(
 	let selectedBytes = 0;
 	let firstLineBytes = 0;
 	let lastLineEmpty = true;
-	// The selected line being read: its text, while it is stored, and its size.
+	// 正在读取的选中行的大小，以及尚需保留时的文本。
 	let pieces: string[] | undefined = [];
 	let lineBytes = 0;
 	let lineHasText = false;
@@ -166,16 +158,14 @@ async function selectLinesFromStream(
 		lineHasText = true;
 		if (!pieces) return;
 		const piece = text.slice(start, end);
-		// A line over the byte cap is never shown, and a first line over it is only measured: never store
-		// all of a 1 GB line.
+		// 超过字节上限的行一定不会显示。首行超限时也只统计大小，避免把 1 GB 的单行完整存入内存。
 		if (lineBytes <= DEFAULT_MAX_BYTES) pieces.push(piece);
 		lineBytes += Buffer.byteLength(piece, "utf-8");
 	};
 	const finishLine = () => {
 		if (pieces) {
 			if (selectedLines === 0) firstLineBytes = lineBytes;
-			// Storing continues one line past the caps: truncateHead ignores a trailing empty line, so the
-			// line after the cap must be there for it to decide truncation as for the full text.
+			// 超过上限后再多保留一行。truncateHead 会忽略末尾空行，需要下一行来判断截断，才能与处理完整文本时的结果一致。
 			if (storedLines.length > DEFAULT_MAX_LINES || storedBytes > DEFAULT_MAX_BYTES) storedPastCaps = true;
 			const text = pieces.join("");
 			storedBytes += Buffer.byteLength(text, "utf-8") + (storedLines.length > 0 ? 1 : 0);
@@ -189,7 +179,7 @@ async function selectLinesFromStream(
 	};
 	const select = (text: string) => {
 		let position = 0;
-		// Start of the selected text in this piece, measured as a whole: the joined lines' size.
+		// 当前片段中所选文本的起始位置。按各行连接后的整体大小计量。
 		let selectionStart = -1;
 		while (true) {
 			const selected = line >= startLine && line < endLine;
@@ -212,7 +202,7 @@ async function selectLinesFromStream(
 	};
 
 	for await (const chunk of chunks) {
-		// Leaving the loop closes the stream.
+		// 退出循环时关闭流。
 		if (signal?.aborted) throw new Error("Operation aborted");
 		select(decoder.decode(chunk, { stream: true }));
 	}
@@ -220,13 +210,14 @@ async function selectLinesFromStream(
 	if (line >= startLine && line < endLine) finishLine();
 	const truncation: TruncationResult = {
 		...truncateHead(storedLines.join("\n")),
-		// truncateHead's counts for the joined selected lines, which drop a trailing empty line.
+		// 按 truncateHead 的规则统计所选行拼接后的行数和字节数，忽略末尾的空行。
 		totalLines: selectedBytes === 0 ? 0 : selectedLines - (lastLineEmpty ? 1 : 0),
 		totalBytes: selectedBytes,
 	};
 	return { totalFileLines: line + 1, truncation, firstLineBytes };
 }
 
+/** 识别文件类型后分别处理图片与文本。文本按请求的行范围读取，并在返回时应用输出限制。 */
 export function createReadTool(
 	cwd: string,
 	options?: ReadToolOptions,
@@ -265,7 +256,7 @@ export function createReadTool(
 
 					(async () => {
 						try {
-							// Find the file and check it exists and is readable.
+							// 定位文件并检查是否存在且可读。
 							const lookup = await findFile(
 								readCandidates(path, ctx?.cwd || cwd),
 								(candidate) => ops.access(candidate),
@@ -279,7 +270,7 @@ export function createReadTool(
 							let content: (TextContent | ImageContent)[];
 							let details: ReadToolDetails | undefined;
 							if (mimeType) {
-								// Read image as binary.
+								// 以二进制形式读取图片。
 								const buffer = await ops.readFile(absolutePath);
 								const processed = await processImage(buffer, mimeType, {
 									autoResizeImages,
@@ -300,7 +291,7 @@ export function createReadTool(
 									}
 								}
 							} else {
-								// Read text content. Convert offset from 1-indexed input to 0-indexed line access.
+								// 读取文本。将从 1 开始的输入 offset 转成从 0 开始的行下标。
 								const startLine = offset ? Math.max(0, offset - 1) : 0;
 								const startLineDisplay = startLine + 1;
 								const { totalFileLines, truncation, firstLineBytes } =
@@ -313,21 +304,21 @@ export function createReadTool(
 											)
 										: selectLinesFromBuffer(await ops.readFile(absolutePath), startLine, limit);
 								if (aborted) return;
-								// Check if offset is out of bounds.
+								// 检查 offset 是否越界。
 								if (startLine >= totalFileLines) {
 									throw new Error(`Offset ${offset} is beyond end of file (${totalFileLines} lines total)`);
 								}
-								// A user-specified limit is honored before truncation.
+								// 先应用用户指定的 limit，再执行截断。
 								const userLimitedLines =
 									limit === undefined ? undefined : Math.min(startLine + limit, totalFileLines) - startLine;
 								let outputText: string;
 								if (truncation.firstLineExceedsLimit) {
-									// First line alone exceeds the byte limit. Point the model at a bash fallback.
+									// 首行本身已超过字节上限，提示模型改用 Bash 读取。
 									const firstLineSize = formatSize(firstLineBytes);
 									outputText = `[Line ${startLineDisplay} is ${firstLineSize}, exceeds ${formatSize(DEFAULT_MAX_BYTES)} limit. Use bash: sed -n '${startLineDisplay}p' ${lookup.candidate.spelling} | head -c ${DEFAULT_MAX_BYTES}]`;
 									details = { truncation };
 								} else if (truncation.truncated) {
-									// Truncation occurred. Build an actionable continuation notice.
+									// 输出已截断，提供继续读取的具体方法。
 									const endLineDisplay = startLineDisplay + truncation.outputLines - 1;
 									const nextOffset = endLineDisplay + 1;
 									outputText = truncation.content;
@@ -338,12 +329,12 @@ export function createReadTool(
 									}
 									details = { truncation };
 								} else if (userLimitedLines !== undefined && startLine + userLimitedLines < totalFileLines) {
-									// User-specified limit stopped early, but the file still has more content.
+									// 达到用户指定的 limit，文件中仍有后续内容。
 									const remaining = totalFileLines - (startLine + userLimitedLines);
 									const nextOffset = startLine + userLimitedLines + 1;
 									outputText = `${truncation.content}\n\n[${remaining} more lines in file. Use offset=${nextOffset} to continue.]`;
 								} else {
-									// No truncation and no remaining user-limited content.
+									// 未发生截断，用户指定的读取范围也已覆盖文件末尾。
 									outputText = truncation.content;
 								}
 								content = [{ type: "text", text: outputText }];

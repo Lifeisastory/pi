@@ -29,7 +29,7 @@ THE SOFTWARE.
 import * as Idna from "./idna/index.ts";
 
 /**
- * Returns true if the value is a valid hostname.
+ * 判断值是否为有效的主机名。
  * @specification https://tools.ietf.org/html/rfc1123
  * @specification https://tools.ietf.org/html/rfc5891
  * @specification https://tools.ietf.org/html/rfc5892

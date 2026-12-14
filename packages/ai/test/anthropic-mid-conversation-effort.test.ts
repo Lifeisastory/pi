@@ -151,8 +151,7 @@ describe("Anthropic mid-conversation effort", () => {
 	it("sends plain disabled thinking without effort when off is supported", async () => {
 		const model = managedModel();
 		model.thinkingLevelMap = { minimal: null, low: "low", medium: "medium", high: "high", max: "max" };
-		// Anthropic rejects block_binding with disabled thinking, and rejects effort markers
-		// that change level (here low, then medium) while thinking is disabled.
+		// 禁用思考时 Anthropic 拒绝 block_binding，也拒绝在标记间改变推理强度（此处从 low 变为 medium）。
 		const { payload, message } = await capture(
 			model,
 			{
@@ -234,7 +233,7 @@ describe("Anthropic mid-conversation effort", () => {
 		expect(direct.compat?.supportsMidConvoEffort).toBe(true);
 		expect(direct.thinkingLevelMap?.off).toBeNull();
 		expect(unsupported.compat?.supportsMidConvoEffort).toBeUndefined();
-		// OpenRouter rejects configuration_update on Opus 5 but accepts it on Fable 5.1.
+		// OpenRouter 对 Opus 5 拒绝 configuration_update，对 Fable 5.1 则接受。
 		expect(getModel("anthropic", "claude-opus-5").compat?.allowedFallbackModels).toBeUndefined();
 	});
 
@@ -254,7 +253,7 @@ describe("Anthropic mid-conversation effort", () => {
 		expect(direct.compat?.supportsMidConvoEffort).toBe(true);
 		expect(direct.compat?.supportsMidConvoSystemMessages).toBe(true);
 		expect(direct.thinkingLevelMap).toMatchObject({ xhigh: "xhigh", max: "max" });
-		// Opus 4.8 cannot take per-message effort, so it is dropped from Fable 5.2's fallbacks.
+		// Opus 4.8 不支持逐条消息调整推理强度，因此需从 Fable 5.2 的回退模型中移除。
 		expect(direct.compat?.allowedFallbackModels?.map((fallback) => fallback.model)).toEqual(["claude-opus-5"]);
 	});
 });

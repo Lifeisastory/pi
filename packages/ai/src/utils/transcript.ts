@@ -1,12 +1,11 @@
+// 规范化和回放会话记录中的系统指令与工具变更，再按目标 API 的能力决定哪些变更可以留在原位置。
+
 import type { Context, Message, SystemMessage, Tool, ToolReference, TranscriptContext } from "../types.ts";
 import { contentText, getSystemMessageText } from "./text.ts";
 
 export type { TranscriptContext } from "../types.ts";
 
-/**
- * Build the leading system message for a prompt and tool set. Returns undefined when
- * both are empty, so an empty transcript stays empty.
- */
+/** 根据提示词和工具集构建首条系统消息。二者均为空时返回 undefined，使空会话记录保持为空。 */
 export function createInitialSystemMessage(
 	systemPrompt: string | undefined,
 	tools: Tool[] | undefined,
@@ -23,9 +22,8 @@ export function createInitialSystemMessage(
 }
 
 /**
- * Fold `Context.systemPrompt` and `Context.tools` into a leading system message.
- * This is the only entry point that produces a {@link TranscriptContext}; every
- * provider-facing function expects the result.
+ * 将 `Context.systemPrompt` 和 `Context.tools` 合并到首条系统消息中。
+ * 这是生成 {@link TranscriptContext} 的唯一入口，所有面向提供商的函数都接收其结果。
  */
 export function normalizeContext(context: Context): TranscriptContext {
 	const initialMessage = createInitialSystemMessage(context.systemPrompt, context.tools);
@@ -33,28 +31,25 @@ export function normalizeContext(context: Context): TranscriptContext {
 	return { messages } as TranscriptContext;
 }
 
-/**
- * Any message list. The replay helpers only read entries whose role is `"system"`, so
- * agent transcripts that carry custom message roles can be passed without filtering.
- */
+/** 允许传入任何消息列表。回放函数只读取角色为 system 的记录，含自定义消息角色的智能体会话记录无需预先过滤。 */
 export type TranscriptMessages = readonly { role: string }[];
 
 function isSystemMessage(message: { role: string }): message is SystemMessage {
 	return message.role === "system";
 }
 
-/** Return the leading system message, if the transcript starts with one. */
+/** 会话记录以系统消息开头时，返回该消息。 */
 export function getInitialSystemMessage(messages: TranscriptMessages): SystemMessage | undefined {
 	const first = messages[0];
 	return first && isSystemMessage(first) ? first : undefined;
 }
 
-/** Drop the leading system message for APIs that carry the prompt outside the message list. */
+/** 对于在消息列表外传递提示词的 API，移除首条系统消息。 */
 export function withoutInitialSystemMessage(messages: Message[]): Message[] {
 	return getInitialSystemMessage(messages) ? messages.slice(1) : messages;
 }
 
-/** Resolve the tools available after applying every transcript delta in order. */
+/** 依次应用会话记录中的各次变更，得到当前可用工具。 */
 export function getCurrentTools(messages: TranscriptMessages): Tool[] {
 	const tools = new Map<string, Tool>();
 	for (const message of messages) {
@@ -66,9 +61,8 @@ export function getCurrentTools(messages: TranscriptMessages): Tool[] {
 }
 
 /**
- * Replay every system message into one leading system message holding the current
- * prompt and tools. Later `content` is appended to the base prompt, `sections` are
- * patched by name, and tools are resolved with {@link getCurrentTools}.
+ * 将全部系统消息按序回放并合并到开头，得到当前提示词和工具。
+ * 将后续 `content` 追加至基础提示词，按名称更新 `sections`，用 {@link getCurrentTools} 计算工具集。
  */
 export function getCurrentSystemMessage(messages: TranscriptMessages): SystemMessage | undefined {
 	const content: string[] = [];
@@ -95,23 +89,20 @@ export function getCurrentSystemMessage(messages: TranscriptMessages): SystemMes
 	};
 }
 
-/** Render the current system prompt text after replaying every system message. */
+/** 回放全部系统消息后渲染当前系统提示词文本。 */
 export function getCurrentSystemPrompt(messages: TranscriptMessages): string {
 	const message = getCurrentSystemMessage(messages);
 	return message ? getSystemMessageText(message) : "";
 }
 
-/**
- * Rebuild the transcript for APIs without mid-conversation system messages: the replayed
- * system message leads, and every later system message is dropped.
- */
+/** 为不支持对话中途插入系统消息的 API 重建会话记录，将回放生成的系统消息置于开头并移除后续系统消息。 */
 export function collapseSystemMessages(context: TranscriptContext): TranscriptContext {
 	const head = getCurrentSystemMessage(context.messages);
 	const messages = context.messages.filter((message) => message.role !== "system");
 	return { messages: head ? [head, ...messages] : messages } as TranscriptContext;
 }
 
-/** Keep later system messages in place when the model accepts them; otherwise collapse them. */
+/** 模型支持时保留后续系统消息的原始位置，否则合并。 */
 export function resolveTranscript(
 	context: TranscriptContext,
 	supportsMidConvoSystemMessages: boolean | undefined,
@@ -119,7 +110,7 @@ export function resolveTranscript(
 	return supportsMidConvoSystemMessages ? context : collapseSystemMessages(context);
 }
 
-/** Strip executable and display-only fields from a tool before transcript comparison or persistence. */
+/** 比较或持久化工具声明前，去除可执行字段和仅用于展示的字段。 */
 export function toToolDeclaration(tool: Tool): Tool {
 	return {
 		name: tool.name,
@@ -130,12 +121,11 @@ export function toToolDeclaration(tool: Tool): Tool {
 }
 
 /**
- * Whether two tools declare the same interface to the model.
- *
- * Both sides go through {@link toToolDeclaration} first: its JSON round-trip drops the
- * schema metadata keys (TypeBox's non-enumerable kind marks) and `undefined` fields that a structural comparison would see, and
- * builds both objects with the same key order, so comparing the serialized declarations
- * is exact. This avoids a deep-equal dependency in a browser-safe package.
+ * 判断两个工具向模型声明的接口是否相同。
+ * 先用 {@link toToolDeclaration} 规范化双方。
+ * JSON 往返转换会丢弃 TypeBox 不可枚举的类型标记等模式元数据及 `undefined` 字段，并按相同键顺序构造对象，
+ * 因而可直接比较序列化后的声明。
+ * 这样在兼容浏览器的包中无需引入深度比较依赖。
  */
 export function declarationsEqual(left: Tool, right: Tool): boolean {
 	return JSON.stringify(toToolDeclaration(left)) === JSON.stringify(toToolDeclaration(right));
@@ -146,7 +136,7 @@ export interface ToolStateChanges {
 	toolsRemoved: ToolReference[];
 }
 
-/** Compare two complete tool states. A changed definition is a removal followed by an addition. */
+/** 比较两个完整工具集。定义变更视作先移除再添加。 */
 export function getToolStateChanges(previous: readonly Tool[], current: readonly Tool[]): ToolStateChanges {
 	const previousTools = new Map(previous.map((tool) => [tool.name, tool]));
 	const currentTools = new Map(current.map((tool) => [tool.name, tool]));
@@ -166,7 +156,7 @@ export function getToolStateChanges(previous: readonly Tool[], current: readonly
 	};
 }
 
-/** Every definition referenced by transcript tool state, in first-declaration order. */
+/** 按首次声明顺序列出会话记录中工具状态引用过的全部定义。 */
 export function getDeclaredTools(messages: TranscriptMessages): Tool[] {
 	const definitions = new Map<string, Tool>();
 	for (const message of messages) {
@@ -177,11 +167,8 @@ export function getDeclaredTools(messages: TranscriptMessages): Tool[] {
 }
 
 /**
- * Whether a tool name was declared twice with different definitions. A transport that can
- * only reference previously declared tools by name cannot replay such a history.
- *
- * @deprecated No built-in transport needs this anymore: Anthropic expresses redefinitions with
- * inline `tool_definition` blocks. Kept for API compatibility and will be removed in a future release.
+ * 检查同名工具是否曾声明不同定义。若传输层只能按名称引用已声明的工具，就无法回放此类历史。
+ * @deprecated 内置传输方式均不再需要它，Anthropic 已可通过内联 `tool_definition` 块表达重定义。暂时保留以兼容原 API，后续版本将移除。
  */
 export function hasToolRedefinitions(messages: TranscriptMessages): boolean {
 	const declared = new Map<string, Tool>();
@@ -196,15 +183,14 @@ export function hasToolRedefinitions(messages: TranscriptMessages): boolean {
 	return false;
 }
 
-/** Whether tool history contains a removal or same-name redeclaration that an addition-only transport cannot replay. */
+/** 判断工具历史中是否有移除或同名重声明，只有添加能力的传输层无法回放这类操作。 */
 export function hasNonAdditiveToolChanges(messages: TranscriptMessages): boolean {
 	return findLastNonAdditiveToolChange(messages.filter(isSystemMessage)) >= 0;
 }
 
-/** Index of the last system message with a removal or same-name redeclaration, or -1. */
+/** 最后一条包含移除或同名重声明的系统消息的索引，没有则为 -1。 */
 function findLastNonAdditiveToolChange(systemMessages: readonly SystemMessage[]): number {
-	// A name declared before counts as a redeclaration even after its removal: Kimi K3 ignores a
-	// removed tool that a later tool message declares again (verified October 2026).
+	// 曾经声明过的名称即使已被移除，再次声明时也算重声明。实测 Kimi K3 会忽略后来重新声明的已移除工具（2026 年 10 月验证）。
 	const declared = new Set<string>();
 	let last = -1;
 	for (let index = 0; index < systemMessages.length; index++) {
@@ -219,35 +205,25 @@ function findLastNonAdditiveToolChange(systemMessages: readonly SystemMessage[])
 }
 
 /**
- * How a transport can express tool changes after the first request.
- *
- * - `"none"`: only the top-level tool list exists; it always holds the current tools.
- * - `"additions"`: tools can be added at a later message, but not removed or redefined.
- * - `"changes"`: every tool, including the initial ones, is declared in place, and a later
- *   declaration under the same name replaces the earlier one. Removals are not expressible on
- *   the wire, so the transport announces them as text and the removed tools stay declared.
+ * 传输层在首次请求之后表达工具变更的方式。
+ * - none：只使用顶层工具列表，始终包含当前工具。
+ * - additions：后续消息仅允许新增，不允许移除或重定义。
+ * - changes：所有工具（包括初始工具）均在对应消息中声明。同名新定义替换旧定义。协议无法直接表示移除，传输层用文本告知移除，原工具声明仍保留。
  */
 export type TranscriptToolSupport = "none" | "additions" | "changes";
 
 export interface TranscriptTools {
-	/** Tools sent in the top-level request field. */
+	/** 在请求顶层字段中发送的工具。 */
 	requestTools: Tool[];
-	/**
-	 * Number of leading system messages whose tool changes `requestTools` already holds. Every
-	 * later system message carries its own tool changes in place.
-	 */
+	/** `requestTools` 已涵盖工具变更的开头连续系统消息数。其后的系统消息在各自位置声明工具变更。 */
 	foldedSystemMessages: number;
 }
 
 /**
- * Split tool declarations between the top-level request field and in-place changes.
- *
- * With `"changes"`, the top-level list stays empty and every system message, including the
- * leading one, declares its tools in place: an in-place declaration can replace an earlier
- * in-place one, but not a top-level one. With `"additions"`, a removal or redefinition cannot be
- * expressed in place, so the top-level list becomes the tool state after the last such change;
- * later additions stay anchored, and the cached prefix is invalidated once per removal instead
- * of on every later addition. With `"none"`, the top-level list is the current tool set.
+ * 在请求顶层字段和会话原位置之间分配工具声明。
+ * - changes：顶层列表留空，含首条消息在内的每条系统消息均原地声明工具。原地声明只能替换之前的原地声明，不能覆盖顶层声明。
+ * - additions：原位置无法表达移除或重定义。顶层列表使用最后一次此类操作后的工具集，保留后续添加的位置。这样只在移除时使缓存前缀失效，之后每次添加都可复用前缀。
+ * - none：顶层列表即当前工具集。
  */
 export function resolveTranscriptTools(messages: TranscriptMessages, support: TranscriptToolSupport): TranscriptTools {
 	const systemMessages = messages.filter(isSystemMessage);

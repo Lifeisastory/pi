@@ -5,12 +5,12 @@ function abortReason(signal: AbortSignal): unknown {
 	return error;
 }
 
-/** Normalize an optional public signal without imposing a deadline. */
+/** 将公共接口传入的可选中止信号统一为可用信号，不额外设置超时。 */
 export function operationSignal(signal?: AbortSignal): AbortSignal {
 	return signal ?? new AbortController().signal;
 }
 
-/** Stop waiting on abort while observing the abandoned operation through settlement. */
+/** 中止时停止等待，但继续监听原操作直至结束，避免遗漏后续错误。 */
 export function raceWithAbortSignal<T>(operation: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
 	if (!signal) return operation;
 	if (signal.aborted) {

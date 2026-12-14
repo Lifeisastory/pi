@@ -118,7 +118,7 @@ describe("client identity", () => {
 			"HTTP-Referer": "https://acme.example",
 			"X-OpenRouter-Title": "acme",
 		});
-		// Custom providers routed through OpenRouter, including legacy base URLs that are not valid URLs.
+		// 通过 OpenRouter 路由的自定义提供商，包括旧版不合法的基础 URL。
 		expect(
 			getAttributionHeaders(target("custom", "not-a-url-openrouter.ai"), { attribution: PI_ATTRIBUTION }),
 		).toMatchObject({ "X-OpenRouter-Title": "pi" });
@@ -215,7 +215,7 @@ describe("client identity in requests", () => {
 		expect(fromWrapper.get("user-agent")).toBe("pi");
 		expect(fromWrapper.get("x-openrouter-title")).toBe("wrapper");
 		expect(wrapped.getModel("openrouter", "test-model")).toBe(model);
-		// A MutableModels stays mutable.
+		// MutableModels 应保持可变。
 		wrapped.deleteProvider("openrouter");
 		expect(models.getProvider("openrouter")).toBeUndefined();
 		models.setProvider(

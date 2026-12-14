@@ -1,3 +1,5 @@
+// 为适配器提供可复用的一致性检查，每个用例通过独立的测试环境观察回调和快照。
+
 import { deepStrictEqual, fail, ok, strictEqual } from "node:assert/strict";
 import { NOOP_TELEMETRY_CONTEXT, type TelemetryCarrier, type TelemetryContext, type TelemetrySpan } from "../index.ts";
 import type { RecordedTelemetrySpan } from "../memory.ts";
@@ -40,7 +42,7 @@ async function rejectsWithSameValue(operation: Promise<unknown>, expected: unkno
 	}
 }
 
-/** Creates runner-independent cases for the callback telemetry adapter contract. */
+/** 为基于回调的遥测适配器接口生成不依赖测试运行器的一致性用例。 */
 export function createTelemetryAdapterConformance(
 	factory: TelemetryAdapterFixtureFactory,
 ): readonly TelemetryAdapterConformanceCase[] {

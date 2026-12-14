@@ -30,7 +30,7 @@ import { IsDate } from "./date.ts";
 import { IsTime } from "./time.ts";
 
 /**
- * Returns true if the value is a ISO8601 DateTime string
+ * 判断值是否为 ISO 8601 日期时间字符串。
  * @specification https://datatracker.ietf.org/doc/html/rfc3339
  * @example `2020-12-12T20:20:40+00:00`
  */

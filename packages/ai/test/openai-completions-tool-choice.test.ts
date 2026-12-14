@@ -240,7 +240,7 @@ describe("openai-completions tool_choice", () => {
 	});
 
 	it("defaults unknown OpenAI-compatible endpoints to non-strict tools", async () => {
-		// Regression test for #9816.
+		// #9816 回归测试。
 		const model = {
 			...localOpenAICompletionsModel,
 			id: "local-model",
@@ -990,7 +990,7 @@ describe("openai-completions tool_choice", () => {
 			{ apiKey: "test" },
 		).result();
 
-		// cached_tokens is documented as cache reads; cache_write_tokens is separate.
+		// 文档规定 cached_tokens 表示缓存读取量，cache_write_tokens 单独计数。
 		expect(response.usage.input).toBe(20);
 		expect(response.usage.cacheRead).toBe(50);
 		expect(response.usage.cacheWrite).toBe(30);
@@ -1036,7 +1036,7 @@ describe("openai-completions tool_choice", () => {
 			{ apiKey: "test" },
 		).result();
 
-		// cached_tokens is documented as cache reads; cache_write_tokens is separate.
+		// 文档规定 cached_tokens 表示缓存读取量，cache_write_tokens 单独计数。
 		expect(response.usage.input).toBe(20);
 		expect(response.usage.cacheRead).toBe(50);
 		expect(response.usage.cacheWrite).toBe(30);

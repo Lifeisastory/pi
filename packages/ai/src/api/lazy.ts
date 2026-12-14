@@ -33,7 +33,7 @@ function hasResult(
 	return typeof (source as { result?: unknown }).result === "function";
 }
 
-/** Synchronous, read-only observation of the stream's existing forwarding path. */
+/** 同步只读地观察现有的流转发过程。 */
 export interface LazyStreamObserver {
 	onEvent?(event: AssistantMessageEvent): void;
 	onResult?(result: AssistantMessage | undefined): void;
@@ -57,11 +57,7 @@ async function forwardStream(
 	observeResult(result);
 }
 
-/**
- * Returns a stream synchronously while running async setup (auth resolution,
- * lazy module loading) behind it. Setup failures terminate the stream with an
- * error event.
- */
+/** 同步返回流，后台异步解析认证或按需加载模块。准备失败时以错误事件结束流。 */
 export function lazyStream(
 	model: Model<Api>,
 	setup: () => Promise<AsyncIterable<AssistantMessageEvent>>,
@@ -93,9 +89,8 @@ export function lazyStream(
 }
 
 /**
- * Wraps a dynamically imported API implementation module as `ProviderStreams`.
- * The module loads on first stream call; the host's import cache deduplicates
- * loads. Load failures terminate the returned stream with an error event.
+ * 将动态导入的 API 实现封装为 `ProviderStreams`。首次调用流方法时加载，运行环境的导入缓存会避免重复加载。
+ * 失败时以错误事件结束返回的流。
  */
 export interface LazyApiCapabilities {
 	fetchDeferred?: boolean;

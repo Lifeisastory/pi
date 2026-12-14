@@ -5,15 +5,12 @@ function abortReason(signal: AbortSignal): unknown {
 	return error;
 }
 
-/** Create an operation-local signal for public APIs whose signal is optional. */
+/** 公开 API 未提供可选取消信号时，为当前操作创建独立信号。 */
 export function operationSignal(signal?: AbortSignal): AbortSignal {
 	return signal ?? new AbortController().signal;
 }
 
-/**
- * Stop waiting for an operation when its signal aborts while continuing to
- * observe the abandoned promise so a later rejection is always handled.
- */
+/** 收到取消信号后停止等待操作，但继续监听其 Promise，确保后续拒绝仍有处理器。 */
 export function raceWithAbortSignal<T>(operation: Promise<T>, signal: AbortSignal): Promise<T> {
 	if (signal.aborted) {
 		void operation.catch(() => {});

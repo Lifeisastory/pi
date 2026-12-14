@@ -1,34 +1,32 @@
-// Reference resolution of one compile: schema resources, anchors and JSON Pointers over the root schema and the
-// registered documents. A Resolver lives only while a schema compiles (or while its errors are explained).
+// 在一次编译期间解析根模式和已注册文档中的模式资源、锚点和 JSON 指针。Resolver 只在编译模式或解释错误时使用。
 
 import type { CompileOptions, JsonSchema, SchemaObject } from "./types.ts";
 
-/** A schema and the base URI its references resolve against. */
+/** 模式及其解析引用时所用的基准 URI。 */
 export interface Resolved {
 	readonly node: unknown;
 	readonly base: string;
 }
 
-/** The base URI of a root schema without `$id`; relative references resolve against it. */
+/** 未声明 `$id` 的根模式使用此基准 URI 解析相对引用。 */
 export const DEFAULT_BASE = "https://json-schema.invalid/root.json";
 
 /**
- * Resolves references in the root schema and the registered documents. The schema is indexed on the first
- * reference or the first `$id` a walker meets, so a schema with neither is never walked for identifiers.
+ * 解析根模式和已注册文档中的引用。首次遇到引用或 `$id` 才建立索引。两者均不存在时无需遍历模式查找标识符。
  */
 export class Resolver {
 	readonly draft: "2020-12" | "7";
-	/** The base URI the root schema is walked from; walkers apply the root's own `$id` through `baseFor`. */
+	/** 开始遍历根模式时使用的基准 URI。遍历器通过 `baseFor` 应用根模式自己的 `$id`。 */
 	readonly rootBase = DEFAULT_BASE;
-	/** Schema object to the base URI it was indexed under. */
+	/** 从模式对象映射到建立索引时使用的基准 URI。 */
 	readonly baseOf = new Map<object, string>();
-	/** URI (with a `#name` fragment) of every `$dynamicAnchor`, to its schema. */
+	/** 从各 `$dynamicAnchor` 的 URI（含 `#name` 片段）映射到对应模式。 */
 	readonly dynamicAnchors = new Map<string, SchemaObject>();
 	private readonly root: JsonSchema;
 	private readonly options: CompileOptions;
 	private readonly registry = new Map<string, JsonSchema>();
 	private readonly rejectUnresolved: boolean;
-	/** The references that named nothing and resolved to `false` (with `unresolvedRefs: "reject"`). */
+	/** 启用 `unresolvedRefs: "reject"` 后，记录未找到目标而解析为 `false` 的引用。 */
 	private readonly unresolved = new Set<string>();
 	private readonly resources = new Map<string, unknown>();
 	private readonly anchors = new Map<string, SchemaObject>();
@@ -42,15 +40,15 @@ export class Resolver {
 	}
 
 	/**
-	 * The base URI of `node`, whose parent has `base`: its `$id` changes it, unless draft 7 makes the `$id` inert. Once
-	 * the schema is indexed, the indexed base (a resolved reference target already has its own).
+	 * 计算父级基准为 `base` 的 `node` 的基准 URI。除非草案 7 使 `$id` 失效，否则节点的 `$id`
+	 * 会改变基准。已有索引时直接查表，已解析的引用目标自带基准。
 	 */
 	baseFor(node: SchemaObject, base: string): string {
 		let indexed = this.baseOf.get(node);
 		if (indexed !== undefined) return indexed;
 		const id = node.$id;
 		if (typeof id !== "string") return base;
-		// Index before applying an `$id`: a caller's `base` may already include it, and the index applies it once.
+		// 应用 `$id` 前先建立索引，避免调用方的 `base` 已包含它时重复应用。
 		if (!this.indexed) {
 			this.ensureIndexed();
 			indexed = this.baseOf.get(node);
@@ -60,7 +58,7 @@ export class Resolver {
 		return documentOf(resolveUri(id, base));
 	}
 
-	/** Indexes the root schema and the registered documents' URIs (once). */
+	/** 为根模式和已注册文档的 URI 建立一次索引。 */
 	ensureIndexed(): void {
 		if (this.indexed) return;
 		this.indexed = true;
@@ -72,8 +70,8 @@ export class Resolver {
 	}
 
 	/**
-	 * The schema a reference names, with the base URI it compiles under. Throws if it names nothing, or, with
-	 * `unresolvedRefs: "reject"`, resolves to `false`, the schema no value passes.
+	 * 返回引用指向的模式及编译该模式时的基准 URI。引用无目标时默认抛错，若指定
+	 * `unresolvedRefs: "reject"` 则解析为拒绝所有值的模式 `false`。
 	 */
 	resolve(ref: string, base: string): Resolved {
 		this.ensureIndexed();
@@ -86,7 +84,7 @@ export class Resolver {
 		}
 	}
 
-	/** Whether `ref`, from `base`, named nothing and resolved to `false`. */
+	/** 判断以 `base` 为基准的 `ref` 是否因找不到目标而解析为 `false`。 */
 	isUnresolved(ref: string, base: string): boolean {
 		return this.unresolved.has(resolveUri(ref, base));
 	}
@@ -104,17 +102,17 @@ export class Resolver {
 		return { node: target, base: this.baseOf.get(target) ?? doc };
 	}
 
-	/** Whether `node` is the root of the schema resource at `base`. */
+	/** 判断 `node` 是否为 `base` 对应的模式资源的根节点。 */
 	isResource(node: object, base: string): boolean {
 		this.ensureIndexed();
 		return this.resources.get(base) === node;
 	}
 
-	// Walks only keywords that hold subschemas: an `$id` inside `enum`, `const` or an unknown keyword names nothing.
+	// 只遍历包含子模式的关键字。`enum`、`const` 和未知关键字里的 `$id` 不定义资源。
 	private index(node: unknown, base: string): void {
 		if (!isSchemaObject(node) || this.baseOf.has(node)) return;
 		let b = base;
-		// In draft 7 a `$ref` makes every sibling keyword, `$id` included, inert.
+		// 草案 7 中只要有 `$ref`，包括 `$id` 在内的所有同级关键字都失效。
 		const refOnly = this.draft === "7" && typeof node.$ref === "string";
 		if (!refOnly && typeof node.$id === "string") {
 			if (this.draft === "7" && node.$id.startsWith("#")) this.anchors.set(documentOf(b) + node.$id, node);
@@ -153,6 +151,7 @@ export class Resolver {
 		return schema;
 	}
 
+	/** 按 JSON 指针逐段解码，只访问自有属性。经过含 $id 的子模式时更新后续引用的基准。 */
 	private pointer(root: unknown, base: string, fragment: string): Resolved {
 		let node = root;
 		let b = base;
@@ -188,12 +187,12 @@ const MAP_KEYWORDS = ["properties", "patternProperties", "$defs", "definitions",
 
 const ARRAY_KEYWORDS = ["allOf", "anyOf", "oneOf", "prefixItems", "items"];
 
-/** Whether `value` is a schema object (not `true`/`false`, an array or a primitive). */
+/** 判断 `value` 是否为模式对象，排除布尔模式、数组和基本类型值。 */
 export function isSchemaObject(value: unknown): value is SchemaObject {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** `ref` resolved against `base`. URNs and other bases a URL parser rejects take fragment-only references. */
+/** 相对于 `base` 解析 `ref`。URN 等 URL 解析器不接受的基准仍支持纯片段引用。 */
 export function resolveUri(ref: string, base: string): string {
 	try {
 		return new URL(ref, base).href;
@@ -202,7 +201,7 @@ export function resolveUri(ref: string, base: string): string {
 	}
 }
 
-/** `uri` without its fragment. */
+/** 移除 `uri` 的片段部分。 */
 export function documentOf(uri: string): string {
 	const hash = uri.indexOf("#");
 	return hash < 0 ? uri : uri.slice(0, hash);

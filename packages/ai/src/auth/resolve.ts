@@ -21,10 +21,8 @@ export interface AuthResolutionOverrides {
 }
 
 /**
- * Auth resolution shared by all operations in a `Models` collection.
- * A stored credential owns the provider: ambient/env is consulted only when
- * nothing is stored. No silent env fallback after a failed refresh or for a
- * credential type without a matching handler.
+ * `Models` 集合的所有操作共用此认证解析流程。仅在没有已保存凭据时才查询当前环境。
+ * 刷新失败或凭据类型缺少处理器时，不会自动改用环境变量。
  */
 export function resolveProviderAuth(
 	provider: { id: string; auth: ProviderAuth },
@@ -72,7 +70,7 @@ async function resolveProviderAuthWithSignal(
 		return undefined;
 	}
 
-	// Environment variables.
+	// 环境变量。
 	return provider.auth.apiKey
 		? resolveApiKey(requestAuthContext, provider.auth.apiKey, provider.id, undefined, signal)
 		: undefined;

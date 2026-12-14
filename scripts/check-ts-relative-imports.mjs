@@ -1,3 +1,4 @@
+// 检查非声明 TypeScript 文件中的相对导入，避免源码直跑时引用仅在构建后才存在的 .js 路径。
 import { readdirSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { SyntaxKind } from "typescript/unstable/ast";
@@ -48,7 +49,7 @@ const failures = [];
 
 collectTypescriptFiles(".");
 
-// Parse every file through one synthetic project. noResolve keeps the program to exactly these files.
+// 使用同一个临时项目解析全部文件。noResolve 确保只包含指定文件。
 const configPath = resolve("tsconfig.check-ts-relative-imports.json");
 const config = JSON.stringify({
 	compilerOptions: { noResolve: true, noLib: true, types: [] },

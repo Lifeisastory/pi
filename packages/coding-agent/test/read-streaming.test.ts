@@ -9,7 +9,7 @@ import { afterAll, describe, expect, it, vi } from "vitest";
 import { createReadTool, type ReadOperations } from "../src/core/tools/read.ts";
 import { DEFAULT_MAX_BYTES, formatSize, type TruncationResult, truncateHead } from "../src/core/tools/truncate.ts";
 
-// Runs when the read tool decodes a chunk: the file is open and partly read, so a test can change it mid-read.
+// read 工具解码数据块时触发。此时文件已打开并读取了一部分，测试可以在读取中途修改它。
 const decodeHook = vi.hoisted(() => ({ run: undefined as (() => void) | undefined }));
 vi.mock("util", async (importOriginal) => {
 	const actual = await importOriginal<typeof util>();
@@ -22,7 +22,7 @@ vi.mock("util", async (importOriginal) => {
 	return { ...actual, TextDecoder: HookedTextDecoder };
 });
 
-// Runs when a file is opened, so a test can abort while the read tool opens the file.
+// 打开文件时触发，便于测试在 read 工具打开文件期间中止。
 const openHook = vi.hoisted(() => ({ run: undefined as (() => void) | undefined }));
 vi.mock("fs/promises", async (importOriginal) => {
 	const actual = await importOriginal<typeof fsPromises>();
@@ -33,7 +33,7 @@ vi.mock("fs/promises", async (importOriginal) => {
 	return { ...actual, open };
 });
 
-// The read tool's text path before it streamed (#9654), kept as the reference the new path must match.
+// 保留 read 工具改为流式读取前的文本读取逻辑（#9654），作为新实现的对照基准。
 function referenceRead(
 	textContent: string,
 	path: string,
@@ -106,7 +106,7 @@ async function outcome(
 	}
 }
 
-/** Splits bytes into chunks of `size`, so characters and lines split at chunk ends. */
+/** 按 `size` 将字节划分成块，使字符和行可能跨越块边界。 */
 async function* chunked(bytes: Buffer, size: number): AsyncIterable<Uint8Array> {
 	for (let position = 0; position < bytes.length; position += size) {
 		yield bytes.subarray(position, position + size);
@@ -136,7 +136,7 @@ function lines(count: number, make: (i: number) => string): string {
 
 const FIFTY_KB_OF_LINES = `${lines(512, () => "y".repeat(99))}y`;
 
-// Inputs around the boundaries the notices and truncation depend on.
+// 覆盖读取提示和截断逻辑所依赖的边界值附近的输入。
 const TEXT_CASES: Record<string, string> = {
 	empty: "",
 	"no trailing newline": "alpha\nbeta\ngamma",
@@ -144,11 +144,12 @@ const TEXT_CASES: Record<string, string> = {
 	CRLF: "alpha\r\nbeta\r\n\r\ngamma\r\n",
 	"multi-byte characters and UTF-8 byte order mark": "\uFEFFé€😀\nñ\u{10348}字\n😀😀😀",
 	"2001 lines": lines(2001, (i) => `line ${i}`),
-	// truncateHead drops a trailing empty line: the empty line at the line cap must not end the stored lines.
+	// truncateHead 忽略末尾空行。若行数上限处恰好是空行，存储内容不能止于该行。
 	"2001 lines, an empty line and more": `${lines(2001, (i) => `line ${i}`)}\n\nmore`,
 	"first line over 50KB": `${"é".repeat(DEFAULT_MAX_BYTES / 2 + 1)}\nsecond`,
 	"line over 50KB after short lines": `a\nb\n${"z".repeat(60 * 1024)}\nc`,
-	// 50KB + 1 byte: truncated, yet every line fits, so truncateHead reports truncatedBy "lines".
+	// 50 KiB 再加 1 字节。输出被截断，但每行单独看都未超限，
+	// 因此 truncateHead 将 truncatedBy 记为 "lines"。
 	"exactly 50KB and a trailing newline": `${FIFTY_KB_OF_LINES}\n`,
 	"exactly 50KB, an empty line and more": `${FIFTY_KB_OF_LINES}\n\nmore`,
 	"multi-byte characters over 50KB": lines(700, (i) => `${i} ${"€😀".repeat(13)}`),
@@ -204,7 +205,7 @@ describe("read tool streaming", () => {
 		] as const) {
 			expect(await readWith(ops, offset, limit)).toEqual(referenceOutcome(text, offset, limit));
 		}
-		// Array slicing defines these: limit -1 selects all lines but the last.
+		// 沿用数组切片语义，例如 limit 为 -1 时选取除最后一行外的所有行。
 		for (const [offset, limit] of [
 			[2.5, 1],
 			[undefined, -1],
@@ -235,7 +236,7 @@ describe("read tool streaming", () => {
 
 	it("reads a local file up to its size when opened, like fs.readFile", async () => {
 		const path = join(tempDir, "growing.txt");
-		// Larger than one 64 KB stream chunk, so the append lands before the stream reaches the end.
+		// 文件大于单个 64 KiB 数据块，确保在流到达文件末尾前完成追加。
 		writeFileSync(path, `head\n${"x".repeat(200_000)}`);
 		decodeHook.run = () => {
 			decodeHook.run = undefined;
@@ -266,7 +267,7 @@ describe("read tool streaming", () => {
 			await expect(tool.execute("call", { path }, controller.signal, undefined, undefined as never)).rejects.toThrow(
 				"Operation aborted",
 			);
-			// The stream's 'error' would be emitted on a later tick.
+			// 流的 'error' 事件会在之后的事件循环中发出。
 			await new Promise((resolve) => setTimeout(resolve, 20));
 		} finally {
 			process.off("uncaughtException", onUncaught);
@@ -277,7 +278,7 @@ describe("read tool streaming", () => {
 
 	it("stops reading a local file when aborted mid-read", async () => {
 		const path = join(tempDir, "abort-mid-read.txt");
-		// Many 64 KB stream chunks, so the abort lands with most of the file unread.
+		// 构造多个 64 KiB 数据块，让中止发生时大部分文件仍未读取。
 		writeFileSync(path, "x".repeat(1024 * 1024));
 		const controller = new AbortController();
 		let decodedChunks = 0;
@@ -298,7 +299,7 @@ describe("read tool streaming", () => {
 	});
 
 	it("reads a 200 MB line with a 64 MB heap", () => {
-		// A child process, so a regression that stores the whole line runs out of memory instead of passing.
+		// 在子进程中运行，使退化为存储整行的实现因内存耗尽而失败。
 		const sourceResolverUrl = pathToFileURL(resolve(__dirname, "../src/experimental/source-resolver.ts")).href;
 		const readToolUrl = pathToFileURL(resolve(__dirname, "../src/core/tools/read.ts")).href;
 		const script = `

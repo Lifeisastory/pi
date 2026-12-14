@@ -181,7 +181,7 @@ P3 重跑 P0 基线，Agent 核心 81 项通过，Coding Agent 242 项通过、8
 ### P5 裁剪模型和认证
 
 - 以 P4 提交 `db761ca32` 为基线。内置目录生成了 57 个聊天模型，Anthropic 16 个、DeepSeek 2 个、OpenAI 39 个。保留自定义兼容端点、图片输入、Faux Provider、错误处理和用量统计。删除其他内置提供商、OAuth 和订阅登录、图片生成、分类器、独立 `pi-ai` 命令及相关依赖。未修改 Agent 循环。
-- `models.json` 可以只覆盖内置提供商的 `api` 和 `baseUrl`。切换协议时丢弃原协议的兼容参数。内置 DeepSeek 的 ID 为 `deepseek-flash` 和 `deepseek-v4-pro`，本机的 `deepseek-v4-flash` 通过自定义模型配置提供。见 [模型与认证配置](../packages/coding-agent/README.md#models-and-api-keys)。
+- `models.json` 可以只覆盖内置提供商的 `api` 和 `baseUrl`。切换协议时丢弃原协议的兼容参数。内置 DeepSeek 的 ID 为 `deepseek-flash` 和 `deepseek-v4-pro`，本机的 `deepseek-v4-flash` 通过自定义模型配置提供。见 [模型与认证配置](../packages/coding-agent/README.md#模型与-api-密钥)。
 - 模型目录只接收支持的聊天协议。CLI 默认关闭远程目录请求。API Key 可从环境变量、全局 `models.json` 或 `auth.json` 读取。空凭据文件按未保存凭据处理，旧 OAuth 条目不参与认证，保存其他密钥时不删除这些条目。
 - 按 P4 的静态导入统计口径，CLI 可达的工作区文件从 277 个降到 165 个，SDK 从 265 个降到 155 个。会话和工具入口仍分别为 120 和 32 个。运行时安装锁由 109 个包减至 35 个。
 - [协议回归](../packages/coding-agent/test/chat-protocols.test.ts) 用模拟 HTTP 响应检查请求路径、认证头、流式文本、分片工具参数、用量、HTTP 错误和请求取消，覆盖自定义 DeepSeek、OpenAI 两种协议和 Anthropic Messages。另验证拒绝不支持的协议。

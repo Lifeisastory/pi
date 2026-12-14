@@ -1,14 +1,16 @@
+// 估算当前上下文的 token 数。优先使用仍与历史前缀匹配的实际用量，再估算后续消息的增量。
+
 import type { AssistantMessage, ImageContent, Message, TextContent, TranscriptContext, Usage } from "../types.ts";
 import { getSystemMessageText } from "./text.ts";
 
 export interface ContextUsageEstimate {
-	/** Estimated total context tokens. */
+	/** 估算的上下文 token 总数。 */
 	tokens: number;
-	/** Tokens reported by the most recent applicable assistant usage block. */
+	/** 最近一次适用的助手用量记录所报告的 token 数。 */
 	usageTokens: number;
-	/** Estimated tokens after the most recent applicable assistant usage block. */
+	/** 最近一次适用的助手用量记录之后新增的估算 token 数。 */
 	trailingTokens: number;
-	/** Index of the applicable message that provided usage, or null when none exists. */
+	/** 提供有效用量的消息索引，没有时为 null。 */
 	lastUsageIndex: number | null;
 }
 
@@ -76,8 +78,7 @@ function getLastAssistantUsageInfo(messages: readonly Message[]): { usage: Usage
 		const message = messages[i];
 		if (message.role === "assistant") {
 			const assistant = message as AssistantMessage;
-			// A newer prefix message was inserted after this response (for example, a
-			// compaction summary), so its usage cannot describe the current prefix.
+			// 此回复之后插入了较新的前缀消息（如压缩摘要），因此其用量不能代表当前前缀。
 			const usageAppliesToPrefix = assistant.timestamp >= latestPrefixTimestamp;
 			if (
 				usageAppliesToPrefix &&
@@ -94,6 +95,7 @@ function getLastAssistantUsageInfo(messages: readonly Message[]): { usage: Usage
 	return usageInfo;
 }
 
+/** 从最近一次有效回复的实际用量开始累加。没有可用记录时，估算全部消息。 */
 export function estimateContextTokens(context: TranscriptContext | readonly Message[]): ContextUsageEstimate {
 	const messages = "messages" in context ? context.messages : context;
 	const usageInfo = getLastAssistantUsageInfo(messages);

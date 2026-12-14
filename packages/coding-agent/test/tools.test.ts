@@ -26,8 +26,7 @@ import {
 import type { ToolExecutionContext } from "../src/tools.ts";
 import * as shellModule from "../src/utils/shell.ts";
 
-// Windows chmod only controls the read-only attribute. Inject a denial at the
-// filesystem boundary there, while testing real mode bits on POSIX.
+// Windows 上 chmod 只能控制只读属性，因此在文件系统调用处模拟拒绝访问。POSIX 上仍使用真实权限位。
 vi.mock("fs/promises", async (importOriginal) => ({ ...(await importOriginal<typeof fsPromises>()) }));
 
 function restrictAccess(path: string, mode: number) {
@@ -57,7 +56,7 @@ const grepTool = createGrepTool(process.cwd());
 const findTool = createFindTool(process.cwd());
 const lsTool = createLsTool(process.cwd());
 
-// Helper to extract text from content blocks
+// 从内容块中提取文本的辅助函数。
 function getTextOutput(result: any): string {
 	return (
 		result.content
@@ -87,14 +86,14 @@ describe("Coding Agent Tools", () => {
 	let testDir: string;
 
 	beforeEach(() => {
-		// Create a unique temporary directory for each test
+		// 为每个用例创建独立的临时目录。
 		testDir = join(tmpdir(), `coding-agent-test-${Date.now()}`);
 		mkdirSync(testDir, { recursive: true });
 	});
 
 	afterEach(() => {
 		vi.restoreAllMocks();
-		// Clean up test directory
+		// 清理测试目录。
 		rmSync(testDir, { recursive: true, force: true });
 	});
 
@@ -107,7 +106,7 @@ describe("Coding Agent Tools", () => {
 			const result = await readTool.execute("test-call-1", { path: testFile });
 
 			expect(getTextOutput(result)).toBe(content);
-			// No truncation message since file fits within limits
+			// 文件未超限，不应出现截断提示。
 			expect(getTextOutput(result)).not.toContain("Use offset=");
 			expect(result.details).toBeUndefined();
 			expect(result.structuredContent).toBe(content);
@@ -135,7 +134,7 @@ describe("Coding Agent Tools", () => {
 
 		it("should truncate when byte limit exceeded", async () => {
 			const testFile = join(testDir, "large-bytes.txt");
-			// Create file that exceeds 50KB byte limit but has fewer than 2000 lines
+			// 创建超过 50 KiB 但不足 2000 行的文件。
 			const lines = Array.from({ length: 500 }, (_, i) => `Line ${i + 1}: ${"x".repeat(200)}`);
 			writeFileSync(testFile, lines.join("\n"));
 
@@ -143,7 +142,7 @@ describe("Coding Agent Tools", () => {
 			const output = getTextOutput(result);
 
 			expect(output).toContain("Line 1:");
-			// Should show byte limit message
+			// 应显示超出字节上限的提示。
 			expect(output).toMatch(/\[Showing lines 1-\d+ of 500 \(.* limit\)\. Use offset=\d+ to continue\.\]/);
 		});
 
@@ -158,7 +157,7 @@ describe("Coding Agent Tools", () => {
 			expect(output).not.toContain("Line 50");
 			expect(output).toContain("Line 51");
 			expect(output).toContain("Line 100");
-			// No truncation message since file fits within limits
+			// 文件未超限，不应出现截断提示。
 			expect(output).not.toContain("Use offset=");
 		});
 
@@ -239,7 +238,8 @@ describe("Coding Agent Tools", () => {
 			expect(imageBlock?.mimeType).toBe("image/png");
 			expect(typeof imageBlock?.data).toBe("string");
 			expect((imageBlock?.data ?? "").length).toBeGreaterThan(0);
-			// Programmatic callers get the same image as a block. https://github.com/earendil-works/pi/issues/10251
+			// 程序化调用方也能以图片块的形式取得同一张图片。
+			// 详见 https://github.com/earendil-works/pi/issues/10251
 			expect(result.structuredContent).toEqual({
 				type: "image",
 				data: imageBlock?.data,
@@ -266,8 +266,7 @@ describe("Coding Agent Tools", () => {
 				ctx,
 			);
 
-			// The result is replayed after a switch to a vision model, so it keeps the image and no
-			// note saying the model cannot see it; pi-ai replaces the image per request instead.
+			// 切换到视觉模型后会回放此结果，因此要保留图片，不写入模型无法查看的提示。由 pi-ai 根据每次请求使用的模型替换图片。
 			expect(getTextOutput(result)).toBe("Read image file [image/png]");
 			expect(result.content.some((c) => c.type === "image")).toBe(true);
 
@@ -566,7 +565,7 @@ describe("Coding Agent Tools", () => {
 		});
 
 		it("should return up to 1 MiB of output in structured content", async () => {
-			// 3000 lines exceed the model-facing 2000 line limit but not 1 MiB.
+			// 3000 行超过发给模型的 2000 行上限，但未超过 1 MiB。
 			const medium = await bashTool.execute("test-call-9d", { command: "seq 1 3000" });
 			expect(getTextOutput(medium)).not.toContain("\n1\n2\n");
 			expect(medium.details?.truncation?.truncated).toBe(true);
@@ -574,7 +573,7 @@ describe("Coding Agent Tools", () => {
 			expect(mediumOutput.truncated).toBe(false);
 			expect(mediumOutput.output).toBe(`${Array.from({ length: 3000 }, (_, i) => i + 1).join("\n")}\n`);
 
-			// About 2 MB: keeps the first and last 512 KiB around an omission marker.
+			// 约 2 MB。保留首尾各 512 KiB，中间插入省略标记。
 			const large = await bashTool.execute("test-call-9e", { command: "seq 1 300000" });
 			const largeOutput = large.structuredContent as {
 				output: string;
@@ -590,7 +589,7 @@ describe("Coding Agent Tools", () => {
 			expect(readFileSync(largeOutput.full_output_path!, "utf-8").endsWith("300000\n")).toBe(true);
 		});
 
-		// Regression tests for https://github.com/earendil-works/pi/issues/9577
+		// 回归测试，详见 https://github.com/earendil-works/pi/issues/9577
 		it.skipIf(process.platform === "win32")(
 			"should map signal-killed commands to 128 plus the signal number",
 			async () => {
@@ -721,7 +720,7 @@ describe("Coding Agent Tools", () => {
 			expect(getShellConfigSpy).toHaveBeenCalledWith("/custom/bash");
 		});
 
-		// On Windows only: there a lookup may start where.exe and git; on Unix it stays an access() call per command.
+		// 仅 Windows 的查找可能启动 where.exe 和 git。Unix 上每条命令仍只调用一次 access()。
 		it("should look the shell up once per operations instance on Windows, per command elsewhere", async () => {
 			const getShellConfigSpy = vi
 				.spyOn(shellModule, "getShellConfig")
@@ -849,7 +848,7 @@ describe("Coding Agent Tools", () => {
 			expect(output).not.toContain("4001");
 		});
 
-		// #12062: a short line followed by one line far past the limit returned no output at all.
+		// #12062：一条短行后跟一条远超上限的长行时，之前完全没有返回输出。
 		it("should show the end of an over-long last line after a short line", async () => {
 			const longLine = `${"y".repeat(219_000)}END`;
 			const operations: BashOperations = {
@@ -869,7 +868,7 @@ describe("Coding Agent Tools", () => {
 			expect(output).toMatch(/\[Showing last 50\.0KB of line 2 /);
 		});
 
-		// #12350: an over-long line followed by a blank line returned "(no output)".
+		// #12350：一条超长行后跟空行时，之前会返回 "(no output)"。
 		it.each([
 			[60_000, "\n"],
 			[219_000, "\n"],
@@ -1006,7 +1005,7 @@ describe("Coding Agent Tools", () => {
 			expect(output).toContain("context.txt:2: match one");
 			expect(output).toContain("context.txt-3- after");
 			expect(output).toContain("[1 matches limit reached. Use limit=2 for more, or refine pattern]");
-			// Ensure second match is not present
+			// 确认结果不包含第二个匹配。
 			expect(output).not.toContain("match two");
 		});
 
@@ -1022,7 +1021,7 @@ describe("Coding Agent Tools", () => {
 			});
 
 			const output = getTextOutput(result);
-			// A lone CR inside a line is kept, as the read tool shows it, so the text can be copied into edit.
+			// 保留行内单独的 CR，与 read 工具的显示一致，便于直接复制给 edit。
 			expect(output).toContain("lone-cr.txt-1- before\rprogress");
 			expect(output).toContain("lone-cr.txt:2: needle");
 			expect(output).toContain("lone-cr.txt-3- after");
@@ -1045,7 +1044,7 @@ describe("Coding Agent Tools", () => {
 					"rg-context.txt:2: match one",
 					"rg-context.txt-3- b",
 					"rg-context.txt:4: match two",
-					// A match inside the last allowed match's trailing context is shown as context.
+					// 若最后一个允许的匹配之后的上下文中还有匹配，按上下文行显示。
 					"rg-context.txt-5- match three",
 				].join("\n"),
 			);
@@ -1073,7 +1072,7 @@ describe("Coding Agent Tools", () => {
 		// https://github.com/earendil-works/pi/issues/9276
 		it("should report truncation when stored output ends exactly at the byte cap", async () => {
 			const testFile = join(testDir, "x");
-			// 103 rows of 500 bytes plus one of 12 bytes, with newlines, join to exactly 50KB; one more match follows.
+			// 103 行各 500 字节，再加一行 12 字节，算上行间换行符恰好为 50 KiB。其后还有一处匹配。
 			writeFileSync(testFile, [...Array(103).fill("x".repeat(490)), "x".repeat(7), "extra x"].join("\n"));
 
 			const result = await grepTool.execute("test-call-byte-cap-boundary", {
@@ -1102,7 +1101,7 @@ describe("Coding Agent Tools", () => {
 			);
 		});
 
-		// Context lines come from ripgrep, which decodes UTF-16; rereading the file as UTF-8 corrupted them (#11423).
+		// 上下文行应来自能解码 UTF-16 的 ripgrep。用 UTF-8 重新读取文件曾导致乱码（#11423）。
 		it("should decode UTF-16 files with context", async () => {
 			const testFile = join(testDir, "utf16.txt");
 			writeFileSync(testFile, Buffer.from("\uFEFFbefore\nneedle 中文\nafter\n", "utf16le"));
@@ -1201,7 +1200,7 @@ describe("Coding Agent Tools", () => {
 			mkdirSync(join(repo, "nested", "migrations", "main"), { recursive: true });
 			writeFileSync(join(repo, "migrations", "main", "a.js"), "hello\n");
 			writeFileSync(join(repo, "nested", "migrations", "main", "b.js"), "hello\n");
-			// rg canonicalizes its cwd, so a symlinked path must still anchor the glob.
+			// rg 会将 cwd 转为真实路径。搜索路径为符号链接时，通配模式仍须从搜索目录开始匹配。
 			const link = join(testDir, "repo-link");
 			symlinkSync(repo, link);
 
@@ -1211,7 +1210,7 @@ describe("Coding Agent Tools", () => {
 					path: searchPath,
 					glob: "migrations/main/*.js",
 				});
-				// The decoy under nested/ stays out: the glob is anchored at path.
+				// 模式以 path 为起点，因此不能匹配 nested/ 下的干扰文件。
 				expect(getTextOutput(anchored)).toBe("migrations/main/a.js:1: hello");
 
 				const anyDepth = await grepTool.execute("test-call-glob-any-depth", {
@@ -1224,7 +1223,7 @@ describe("Coding Agent Tools", () => {
 					"nested/migrations/main/b.js:1: hello",
 				]);
 
-				// rg matches nothing for a leading "./", so the tool drops it.
+				// rg 无法匹配以 "./" 开头的模式，工具会先去掉此前缀。
 				const dotSlash = await grepTool.execute("test-call-glob-dot-slash", {
 					pattern: "hello",
 					path: searchPath,
@@ -1314,7 +1313,7 @@ describe("Coding Agent Tools", () => {
 			expect(getTextOutput(result)).toContain("No files found matching pattern");
 		});
 
-		// #12020: fd matches nothing for a leading "./", so the tool drops it.
+		// #12020：fd 无法匹配以 "./" 开头的模式，工具会先去掉此前缀。
 		it("should ignore a leading ./ in the pattern", async () => {
 			mkdirSync(join(testDir, "src"));
 			writeFileSync(join(testDir, "src", "a.ts"), "a");
@@ -1324,13 +1323,13 @@ describe("Coding Agent Tools", () => {
 				const result = await findTool.execute("test-call-find-dot-slash", { pattern, path: testDir });
 				expect(getTextOutput(result)).toBe("src/a.ts");
 			}
-			// Without a "/" left, "./*.json" matches basenames at any depth, like "*.json".
+			// 去掉前缀后不再含 "/"，因此 "./*.json" 和 "*.json" 一样匹配任意深度的文件名。
 			writeFileSync(join(testDir, "src", "b.json"), "{}");
 			const json = await findTool.execute("test-call-find-dot-slash-json", { pattern: "./*.json", path: testDir });
 			expect(getTextOutput(json).split("\n").sort()).toEqual(["package.json", "src/b.json"]);
 		});
 
-		// #7121: exactly `limit` matches must not report that the limit was reached.
+		// #7121：刚好匹配 `limit` 项时，不能误报结果被截断。
 		it("should report the result limit only when more results exist", async () => {
 			for (const name of ["a.txt", "b.txt", "c.txt"]) writeFileSync(join(testDir, name), name);
 
@@ -1370,7 +1369,7 @@ describe("Coding Agent Tools", () => {
 		});
 
 		it("should report full output totals past the byte cap", async () => {
-			// 300 names of 200 bytes join to about 60KB; equal lengths make the kept prefix independent of fd's order.
+			// 300 个长度为 200 字节的文件名连接后约为 60 KB。长度相同可使保留的条数不受 fd 返回顺序影响。
 			const names = Array.from({ length: 300 }, (_, i) => `${String(i).padStart(3, "0")}${"x".repeat(193)}.txt`);
 			for (const name of names) writeFileSync(join(testDir, name), "");
 
@@ -1450,8 +1449,7 @@ describe("Coding Agent Tools", () => {
 	});
 });
 
-// A name holding a Unicode space is read, edited and written as written; a plain space typed for a macOS
-// screenshot's U+202F still finds the file
+// 文件名含 Unicode 空格时，应按原始拼写读、改、写。若将 macOS 截图名中的 U+202F 输入成普通空格，仍应找到文件。
 describe("tool paths with Unicode spaces", () => {
 	const cjk = "会議\u3000メモ.md";
 	const screenshot = "Screenshot 2024-01-01 at 10.00.00\u202FAM.txt";
@@ -1569,7 +1567,7 @@ describe("tool paths with Unicode spaces", () => {
 		expect(asked).toEqual([join(testDir, "my\u00A0notes.md"), plain]);
 	});
 
-	// An entry named as written wins even when it can't be opened: the tool reports why, never touches a sibling.
+	// 即使无法打开原始拼写指向的条目，也必须使用该条目并报告失败原因，不能碰同目录下的其他文件。
 	describe("an existing entry named as written wins over other spellings", () => {
 		const written = "my 10.00 AM.md";
 		const sibling = "my 10.00\u202FAM.md";
@@ -1627,7 +1625,7 @@ describe("tool paths with Unicode spaces", () => {
 		});
 	});
 
-	// ls, find and grep find their path by the same rule: a dangling link or a denied path named as written wins.
+	// ls、find 和 grep 使用同一路径查找规则。原始拼写指向悬空链接或无权限访问的条目时，仍然优先采用它。
 	describe("a search path named as written wins over other spellings", () => {
 		const searches: [string, (path: string) => Promise<unknown>][] = [
 			["ls", (path) => createLsTool(testDir).execute("x", { path }, undefined, undefined, fakeCtx(testDir))],
@@ -1736,7 +1734,7 @@ describe("tool paths with Unicode spaces", () => {
 		).rejects.toThrow(`Could not check ${join(testDir, "meeting notes.md")}: disk offline`);
 	});
 
-	// A file URL's forms are written back name by name, percent-encoded: a `%`, `\`, tab or `#` in a name stays in it.
+	// 文件 URL 的变体按路径段逐个编码写回，确保文件名中的 `%`、`\`、制表符和 `#` 不会被误解析。
 	describe("a file URL's spellings round-trip", () => {
 		const edits = [{ oldText: "before", newText: "after" }];
 		const edit = (path: string) =>
@@ -2190,10 +2188,10 @@ describe("edit tool fuzzy matching", () => {
 
 	it("should match text with trailing whitespace stripped", async () => {
 		const testFile = join(testDir, "trailing-ws.txt");
-		// File has trailing spaces on lines
+		// 文件各行末尾含空格。
 		writeFileSync(testFile, "line one   \nline two  \nline three\n");
 
-		// oldText without trailing whitespace should still match
+		// oldText 即使省略行尾空白也应匹配。
 		const result = await editTool.execute("test-fuzzy-1", {
 			path: testFile,
 			edits: [{ oldText: "line one\nline two\n", newText: "replaced\n" }],
@@ -2234,10 +2232,10 @@ describe("edit tool fuzzy matching", () => {
 
 	it("should match smart single quotes to ASCII quotes", async () => {
 		const testFile = join(testDir, "smart-quotes.txt");
-		// File has smart/curly single quotes (U+2018, U+2019)
+		// 文件含弯单引号（U+2018、U+2019）。
 		writeFileSync(testFile, "console.log(\u2018hello\u2019);\n");
 
-		// oldText with ASCII quotes should match
+		// oldText 使用 ASCII 引号也应匹配。
 		const result = await editTool.execute("test-fuzzy-2", {
 			path: testFile,
 			edits: [{ oldText: "console.log('hello');", newText: "console.log('world');" }],
@@ -2250,10 +2248,10 @@ describe("edit tool fuzzy matching", () => {
 
 	it("should match smart double quotes to ASCII quotes", async () => {
 		const testFile = join(testDir, "smart-double-quotes.txt");
-		// File has smart/curly double quotes (U+201C, U+201D)
+		// 文件含弯双引号（U+201C、U+201D）。
 		writeFileSync(testFile, "const msg = \u201CHello World\u201D;\n");
 
-		// oldText with ASCII quotes should match
+		// oldText 使用 ASCII 引号也应匹配。
 		const result = await editTool.execute("test-fuzzy-3", {
 			path: testFile,
 			edits: [{ oldText: 'const msg = "Hello World";', newText: 'const msg = "Goodbye";' }],
@@ -2266,10 +2264,10 @@ describe("edit tool fuzzy matching", () => {
 
 	it("should match Unicode dashes to ASCII hyphen", async () => {
 		const testFile = join(testDir, "unicode-dashes.txt");
-		// File has en-dash (U+2013) and em-dash (U+2014)
+		// 文件含短破折号（U+2013）和长破折号（U+2014）。
 		writeFileSync(testFile, "range: 1\u20135\nbreak\u2014here\n");
 
-		// oldText with ASCII hyphens should match
+		// oldText 使用 ASCII 连字符也应匹配。
 		const result = await editTool.execute("test-fuzzy-4", {
 			path: testFile,
 			edits: [{ oldText: "range: 1-5\nbreak-here", newText: "range: 10-50\nbreak--here" }],
@@ -2282,10 +2280,10 @@ describe("edit tool fuzzy matching", () => {
 
 	it("should match non-breaking space to regular space", async () => {
 		const testFile = join(testDir, "nbsp.txt");
-		// File has non-breaking space (U+00A0)
+		// 文件含不换行空格（U+00A0）。
 		writeFileSync(testFile, "hello\u00A0world\n");
 
-		// oldText with regular space should match
+		// oldText 使用普通空格也应匹配。
 		const result = await editTool.execute("test-fuzzy-5", {
 			path: testFile,
 			edits: [{ oldText: "hello world", newText: "hello universe" }],
@@ -2298,7 +2296,7 @@ describe("edit tool fuzzy matching", () => {
 
 	it("should prefer exact match over fuzzy match", async () => {
 		const testFile = join(testDir, "exact-preferred.txt");
-		// File has both exact and fuzzy-matchable content
+		// 文件中同时存在可精确匹配和可模糊匹配的内容。
 		writeFileSync(testFile, "const x = 'exact';\nconst y = 'other';\n");
 
 		const result = await editTool.execute("test-fuzzy-6", {
@@ -2325,7 +2323,7 @@ describe("edit tool fuzzy matching", () => {
 
 	it("should detect duplicates after fuzzy normalization", async () => {
 		const testFile = join(testDir, "fuzzy-dups.txt");
-		// Two lines that are identical after trailing whitespace is stripped
+		// 两行在去掉行尾空白后内容相同。
 		writeFileSync(testFile, "hello world   \nhello world\n");
 
 		await expect(
@@ -2579,12 +2577,12 @@ describe("edit tool CRLF handling", () => {
 		expect(readFileSync(testFile).equals(Buffer.from("a\r\nFOO\r\nb\n"))).toBe(true);
 	});
 
-	// A kept CR and an LF meeting at a splice seam must not merge into one CRLF line break.
+	// 拼接处相遇的 CR 和 LF 原本是两个换行，不能合成一个 CRLF。
 	it("should not merge a kept lone CR with a line feed after it", async () => {
 		const cases = [
-			// Inserted text starting with LF after a kept lone CR.
+			// 在保留的单独 CR 之后插入以 LF 开头的文本。
 			{ edit: { oldText: "b", newText: "\nB" }, written: "a\r\n\nB\nc", diffed: "a\n\nB\nc" },
-			// Deleted text between a kept lone CR and a kept LF.
+			// 删除保留的单独 CR 与 LF 之间的文本。
 			{ edit: { oldText: "b", newText: "" }, written: "a\r\n\nc", diffed: "a\n\nc" },
 		];
 		for (const [index, { edit, written, diffed }] of cases.entries()) {
@@ -2599,7 +2597,7 @@ describe("edit tool CRLF handling", () => {
 	});
 
 	it("should not merge an inserted CR line ending with a kept line feed after it", () => {
-		// Only files without LF give inserted text CR line endings, so check the seam directly.
+		// 只有不含 LF 的文件才会为插入文本使用 CR 换行，因此直接检查拼接边界。
 		const written = applyReplacementsToOriginal("a\rb\nc", [{ matchIndex: 2, matchLength: 1, newText: "\r" }]);
 
 		expect(normalizeToLF(written)).toBe("a\n\n\nc");
@@ -2609,7 +2607,7 @@ describe("edit tool CRLF handling", () => {
 		let seed = 1;
 		const random = (n: number): number => {
 			seed = (seed * 1103515245 + 12345) & 0x7fffffff;
-			// The high bits: the low bits of this generator repeat with a short period.
+			// 取高位，因为该生成器的低位重复周期很短。
 			return Math.floor((seed / 0x80000000) * n);
 		};
 		const endings = ["\n", "\r\n", "\r", ""];
@@ -2626,7 +2624,7 @@ describe("edit tool CRLF handling", () => {
 			try {
 				applied = applyEditsToNormalizedContent(normalized, [{ oldText, newText }], "f.txt");
 			} catch {
-				continue; // duplicate, not found or no change
+				continue; // 重复匹配、找不到匹配或内容未改变。
 			}
 
 			expect(normalizeToLF(applyReplacementsToOriginal(original, applied.replacements))).toBe(applied.newContent);

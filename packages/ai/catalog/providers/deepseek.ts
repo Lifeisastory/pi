@@ -6,9 +6,8 @@ import {
 	DEEPSEEK_V4_THINKING_LEVEL_MAP,
 } from "../families/deepseek.ts";
 
-// models.dev's DeepSeek entries lag the API; pricing from
-// https://api-docs.deepseek.com/quick_start/pricing. DeepSeek also offers
-// time-based off-peak rates, which the cost schema cannot represent yet.
+// models.dev 上的 DeepSeek 条目滞后于 API。价格见官方文档，当前费用结构尚无法表达分时优惠。
+// https://api-docs.deepseek.com/quick_start/pricing
 const MODELS: Model<"openai-completions">[] = [
 	{
 		id: "deepseek-flash",
@@ -53,9 +52,8 @@ export default defineProvider({
 		},
 	},
 	finalize: (model) => {
-		// DeepSeek's /models reports system_prompt_update "in-history" for Flash and
-		// "leading-only" for V4 Pro. Live probes agree: Flash keeps a later system message
-		// in place with its cached prefix, while V4 Pro moves it into the leading prompt.
+		// DeepSeek 的 /models 为 Flash 返回 system_prompt_update = "in-history"，为 V4 Pro 返回 "leading-only"。
+		// 实测 Flash 保留后续系统消息的位置和已缓存前缀，V4 Pro 将它移入开头的提示词。
 		if (model.id === "deepseek-flash") {
 			mergeCompat(model as Model<"openai-completions">, { supportsMidConvoSystemMessages: true });
 		}

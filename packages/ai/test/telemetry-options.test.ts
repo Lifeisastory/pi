@@ -57,7 +57,7 @@ describe("ProviderRequestOptions.telemetry", () => {
 		expect(buildBaseOptions(model, context, { telemetry }).telemetry).toBe(telemetry);
 		const compileTimeFailures = () => {
 			const removed: ProviderRequestOptions = {
-				// @ts-expect-error telemetryContext was renamed, with no compatibility alias
+				// @ts-expect-error telemetryContext 已更名，不提供兼容别名。
 				telemetryContext: telemetry,
 			};
 			return removed;

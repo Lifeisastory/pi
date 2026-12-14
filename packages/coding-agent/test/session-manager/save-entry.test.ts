@@ -5,13 +5,13 @@ describe("SessionManager.saveCustomEntry", () => {
 	it("saves custom entries in chronological order", () => {
 		const session = SessionManager.inMemory();
 
-		// Save a message
+		// 保存一条消息。
 		const msgId = session.appendMessage({ role: "user", content: "hello", timestamp: 1 });
 
-		// Save a custom entry
+		// 保存自定义记录。
 		const customId = session.appendCustomEntry("my_data", { foo: "bar" });
 
-		// Save another message
+		// 再保存一条消息。
 		const msg2Id = session.appendMessage({
 			role: "assistant",
 			content: [{ type: "text", text: "hi" }],
@@ -30,7 +30,7 @@ describe("SessionManager.saveCustomEntry", () => {
 			timestamp: 2,
 		});
 
-		// Custom entry should be in entries
+		// 记录列表中应包含自定义记录。
 		const entries = session.getEntries();
 		expect(entries).toHaveLength(3);
 
@@ -41,15 +41,15 @@ describe("SessionManager.saveCustomEntry", () => {
 		expect(customEntry.id).toBe(customId);
 		expect(customEntry.parentId).toBe(msgId);
 
-		// All messages and metadata share the same sequence.
+		// 消息和元数据共用同一个序列。
 		const path = session.getEntries();
 		expect(path).toHaveLength(3);
 		expect(path[0].id).toBe(msgId);
 		expect(path[1].id).toBe(customId);
 		expect(path[2].id).toBe(msg2Id);
 
-		// buildSessionContext should work (custom entries skipped in messages)
+		// buildSessionContext 应能正常工作，生成消息列表时跳过自定义元数据记录。
 		const ctx = session.buildSessionContext();
-		expect(ctx.messages).toHaveLength(2); // only message entries
+		expect(ctx.messages).toHaveLength(2); // 只保留消息记录。
 	});
 });

@@ -1,38 +1,38 @@
-# Pi coding agent
+# Pi 代码智能体
 
-The `pi` command runs a local coding session. It reads project instructions, searches files with `grep`, `find` and `ls`, edits with `read`, `write` and `edit`, and runs PowerShell on Windows or Bash on other platforms. The shell runs with your permissions. Use a trusted working directory.
+`pi` 在当前工作目录中启动编程会话。它会读取项目指令，用 `grep`、`find` 和 `ls` 搜索文件，用 `read`、`write` 和 `edit` 读写代码。默认在 Windows 上使用 PowerShell，在其他系统上使用 Bash。Shell 以当前用户的权限运行，请选择可信的工作目录。
 
-See the [documentation index](docs/index.md) for settings, session storage and the agent loop.
+有关配置、会话存储和智能体循环的说明，请参阅[文档索引](docs/index.md)。
 
 ## CLI
 
-For a source checkout, use `./pi-test.sh` or `.\pi-test.ps1` from the repository root in place of `pi`.
+从源码运行时，在仓库根目录用 `./pi-test.sh` 或 `.\pi-test.ps1` 替换示例中的 `pi`。
 
 ```sh
 pi
 pi --plain
 pi auth --help
 pi --list-models
-pi --model provider/id -p "Explain how tests are organized"
+pi --model provider/id -p "说明测试是如何组织的"
 pi --continue
 pi --no-session --shell bash
 ```
 
-Replace `provider/id` with an available model. User settings and credentials live under `~/.pi/agent` or `PI_CODING_AGENT_DIR`. The CLI reads global settings and project instructions. It ignores project-level settings.
+请将 `provider/id` 换成可用模型的完整标识。用户设置和凭据存放在 `~/.pi/agent`，也可通过 `PI_CODING_AGENT_DIR` 指定目录。CLI 会读取全局设置和项目指令，忽略项目级设置。
 
-With no prompt in a terminal, Pi opens the [interactive editor](docs/terminal.md). Type `/help` to list commands. Use `@path` to attach a file, `/model` to switch models and `/diff` to inspect local changes. Submit text during a turn to steer, press Ctrl+C to interrupt and use `/exit` to quit.
+在终端中启动时，如果没有传入提示词，Pi 会打开[交互编辑器](docs/terminal.md)。输入 `/help` 查看命令，使用 `@路径` 引用文件，通过 `/model` 切换模型，通过 `/diff` 查看本地改动。任务进行中可以提交补充指令，按 Ctrl+C 中断，输入 `/exit` 退出。
 
-Use `--plain` for one instruction per line. Piped lines run in sequence. In plain mode and single requests, replies go to stdout and tool progress goes to stderr. Only the interactive editor expands file references and supports the command menu. The line prompt also understands `/exit`.
+使用 `--plain` 可逐行输入指令。管道输入会按行依次执行。在纯文本模式和单次请求中，回复写入标准输出，工具进度写入标准错误。文件引用和命令菜单仅在交互编辑器中生效，逐行模式也支持 `/exit`。
 
-Use `--session file.jsonl` to open or create a specific session. Resume it from its original working directory. [Session recovery](docs/sessions.md) supports linear v3 histories from P4 and P5. Files containing branches are rejected.
+用 `--session file.jsonl` 打开或创建指定会话，并在原工作目录中恢复。[会话恢复](docs/sessions.md)兼容 P4 和 P5 生成的线性 v3 历史，拒绝包含分支的文件。
 
-The CLI loads `AGENTS.md` and an optional `customPrompt` from global `settings.json`. It does not load Skills. [Automatic compaction](docs/compaction.md) can make additional model requests to summarize older messages. To disable it, set `"compaction": { "enabled": false }` in the same file.
+CLI 会加载 `AGENTS.md`，还可从全局 `settings.json` 读取 `customPrompt`。当前版本不加载 Skills。[自动压缩](docs/compaction.md)会额外调用模型总结早期消息。可在同一个配置文件中设置 `"compaction": { "enabled": false }` 关闭自动压缩。
 
-## Models and API keys
+## 模型与 API 密钥
 
-Run `pi auth login deepseek`, `pi auth login openai` or `pi auth login anthropic` to enter an API key privately. The CLI stores it in `auth.json`. You can also set `DEEPSEEK_API_KEY`, `OPENAI_API_KEY` or `ANTHROPIC_API_KEY`. Use `pi auth check --provider deepseek --json` to check local configuration. This does not test access to the remote service. `pi auth logout deepseek` removes the stored key. Legacy OAuth credentials are ignored.
+运行 `pi auth login deepseek`、`pi auth login openai` 或 `pi auth login anthropic`，按提示输入 API 密钥。CLI 将密钥保存到 `auth.json`。也可以设置环境变量 `DEEPSEEK_API_KEY`、`OPENAI_API_KEY` 或 `ANTHROPIC_API_KEY`。用 `pi auth check --provider deepseek --json` 可以检查本地配置，此命令不会访问远程服务。`pi auth logout deepseek` 删除已保存的密钥。旧版 OAuth 凭据会被忽略。
 
-The runtime uses the bundled catalog and local configuration. It does not fetch a remote catalog or read the old catalog cache. Use `models.json` in the agent directory for compatible endpoints. The following example switches the built-in OpenAI models from Responses to Chat Completions and adds a custom DeepSeek model ID. Replace the example host with your trusted endpoint before use.
+运行时使用内置模型目录和本地配置，不会获取远程目录或读取旧目录缓存。如需接入兼容端点，请编辑智能体目录下的 `models.json`。下例将内置 OpenAI 模型的协议从 Responses 切换到 Chat Completions，并添加一个自定义 DeepSeek 模型 ID。请先将示例主机替换成可信端点。
 
 ```json
 {
@@ -52,17 +52,17 @@ The runtime uses the bundled catalog and local configuration. It does not fetch 
 }
 ```
 
-| API | Example base URL | Request path |
+| API | 基础地址示例 | 请求路径 |
 | --- | --- | --- |
 | `openai-completions` | `https://example.test/v1` | `/v1/chat/completions` |
 | `openai-responses` | `https://example.test/v1` | `/v1/responses` |
 | `anthropic-messages` | `https://example.test` | `/v1/messages` |
 
-The Anthropic SDK adds `/v1/messages` to the base URL. Check the [configuration schema](schemas/models.schema.json) for per-model options.
+Anthropic SDK 会在基础地址后拼接 `/v1/messages`。各模型可配置的字段见[配置模式](schemas/models.schema.json)。
 
 ## SDK
 
-The package root exports `createCodingAgent`, `CodingSession`, `SessionManager`, `ModelRuntime`, `AuthStorage`, tools and compaction utilities. The narrower entry points are `./coding-session` and `./tools`.
+包的主入口导出 `createCodingAgent`、`CodingSession`、`SessionManager`、`ModelRuntime`、`AuthStorage`、工具和压缩相关函数。按需导入时可使用 `./coding-session` 和 `./tools`。
 
 ```ts
 import { createCodingAgent, ModelRuntime, SessionManager } from "@earendil-works/pi-coding-agent";
@@ -70,14 +70,14 @@ import { createCodingAgent, ModelRuntime, SessionManager } from "@earendil-works
 const runtime = await ModelRuntime.create();
 try {
     const [model] = await runtime.getAvailable();
-    if (!model) throw new Error("Configure a provider first");
+    if (!model) throw new Error("请先配置模型提供商");
     const session = createCodingAgent({
         model,
         sessionManager: SessionManager.inMemory(process.cwd()),
         streamFn: (model, context, options) => runtime.streamSimple(model, context, options),
     });
     try {
-        await session.prompt("Describe this project");
+        await session.prompt("介绍这个项目");
         console.log(session.agent.state.messages.at(-1));
     } finally {
         await session.dispose();
@@ -87,8 +87,8 @@ try {
 }
 ```
 
-Use `session.agent.subscribe` to observe events and the `loop` option to supply Agent hooks. Pass `customPrompt` and `compaction` to `createCodingAgent` to configure the session. The `prepareRequest` hook receives the context after automatic compaction. The lightweight terminal is a CLI client of this SDK. The old `AgentSession` SDK, extension host, RPC, MCP and CodeMode APIs remain removed.
+使用 `session.agent.subscribe` 订阅事件，通过 `loop` 选项提供 Agent 钩子。向 `createCodingAgent` 传入 `customPrompt` 和 `compaction` 可配置会话。`prepareRequest` 钩子接收自动压缩后的上下文。轻量终端基于这套 SDK 实现。旧版 `AgentSession` SDK、扩展宿主、RPC、MCP 和 CodeMode 接口已移除。
 
-## License
+## 许可证
 
 MIT

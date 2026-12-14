@@ -2,15 +2,14 @@ import { operationSignal, raceWithAbortSignal } from "../utils/abort.ts";
 import type { AuthOperationOptions, Credential, CredentialInfo, CredentialStore } from "./types.ts";
 
 /**
- * Default in-memory credential store. Apps inject persistent stores.
- * Keyed by `Provider.id`, one credential per provider; see `CredentialStore`.
- * Writes are serialized per provider through a promise chain.
+ * 默认在内存中按 `Provider.id` 保存凭据，每个提供商一份。应用可注入持久化存储，参见 `CredentialStore`。
+ * 同一提供商的写操作通过 Promise 链串行执行。
  */
 export class InMemoryCredentialStore implements CredentialStore {
 	private credentials = new Map<string, Credential>();
 	private chains = new Map<string, Promise<unknown>>();
 
-	/** Serialize tasks per provider id without releasing the chain before active work settles. */
+	/** 同一提供商的任务串行执行，当前操作结束后才释放队列。 */
 	private enqueue<T>(providerId: string, task: () => Promise<T>, options?: AuthOperationOptions): Promise<T> {
 		const signal = operationSignal(options?.signal);
 		const previous = this.chains.get(providerId) ?? Promise.resolve();

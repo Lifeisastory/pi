@@ -29,7 +29,7 @@ THE SOFTWARE.
 const JsonPointer = /^(?:\/(?:[^~/]|~0|~1)*)*$/;
 
 /**
- * Returns true if the value is a json pointer
+ * 判断值是否为 JSON 指针。
  * @specification https://datatracker.ietf.org/doc/html/rfc6901
  * @source https://github.com/ajv-validator/ajv-formats
  */

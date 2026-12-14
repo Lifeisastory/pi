@@ -1,3 +1,5 @@
+/** 认证子命令入口。登录、退出、检查和输出密钥各自管理所需的运行时，不创建对话会话。 */
+
 import { AuthStorage, ReadOnlyAuthStorage } from "../core/auth-storage.ts";
 import { applyHttpProxySettings, configureHttpDispatcher, parseHttpIdleTimeoutMs } from "../core/http-dispatcher.ts";
 import { ModelRuntime } from "../core/model-runtime.ts";
@@ -24,6 +26,7 @@ export async function runAuthCommand(args: string[], controller: AbortController
 	const logout = args[1] === "logout";
 	const command = login || logout ? undefined : parseAuthCommand(args);
 	try {
+		// 检查命令默认仅输出状态。只有用户显式指定 --credentials 时，输出才可能包含密钥。
 		if (command?.kind === "check") {
 			const parsed = parseArgs(command.args);
 			const requestedAuth = validateAuthCommandArgs(parsed, command.kind);

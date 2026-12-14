@@ -1,5 +1,5 @@
 /**
- * Compaction and summarization utilities.
+ * 上下文压缩与摘要生成工具。
  */
 
 export * from "./compaction.ts";

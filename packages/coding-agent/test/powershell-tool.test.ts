@@ -40,7 +40,7 @@ function findPowerShell(fileName: "powershell.exe" | "pwsh.exe"): string | undef
 	return candidates.find((candidate) => existsSync(candidate));
 }
 
-// Collecting the tests below already looks PowerShell up (findPowerShell), so each test counts from zero.
+// 收集下方测试时，findPowerShell 已经查找过 PowerShell，因此每个测试都要从零开始计数。
 beforeEach(() => {
 	shellOverride.lookups = 0;
 });
@@ -58,7 +58,7 @@ describe("powershell resolution", () => {
 	it.runIf(process.platform === "win32")(
 		"looks PowerShell up once per operations instance while it exists",
 		async () => {
-			// Any existing file works: the command fails, the lookup count is what matters.
+			// 任何现有文件都可以。命令执行会失败，此处只关心查找次数。
 			shellOverride.path = process.execPath;
 			const operations = createLocalPowerShellOperations();
 			await execIgnoringFailure(operations);
@@ -116,8 +116,8 @@ describe("powershell tool", () => {
 	});
 });
 
-// #8842: Windows PowerShell 5.1 turned redirected native stderr into a failed command although the native
-// command exited 0. Both shells must report the exit codes PowerShell 7 reports.
+// #8842：在 Windows PowerShell 5.1 中，重定向原生命令的标准错误会让退出码为 0 的命令也被判为失败。
+// 两种 Shell 都应返回与 PowerShell 7 一致的退出码。
 describe("powershell exit codes", () => {
 	const stderrExit0 = 'cmd /c "echo progress 1>&2 & exit 0"';
 	const stderrExit7 = 'cmd /c "echo progress 1>&2 & exit 7"';
@@ -140,7 +140,7 @@ describe("powershell exit codes", () => {
 		[`Set-StrictMode -Version Latest; ${stderrExit0} 2>&1`, 0],
 		["exit 5", 5],
 	];
-	// Unfinished commands are parse errors: nothing runs, not even the first statement.
+	// 不完整的命令应引起语法错误，所有语句包括第一条都不得执行。
 	const unfinished = [
 		"Write-Output done `",
 		"Get-ChildItem |",

@@ -1,9 +1,9 @@
-// Speed cases: realistic schemas with a valid and an invalid value each. Argument checks shaped like Chord's
-// contracts (closed objects, tagged unions), pi's built-in tool schemas, and MCP tool schemas with $ref and anyOf.
+// 速度测试为每种实际模式各配一个合法值和一个非法值。用例包括类似 Chord 接口的参数检查（封闭对象、带标签的联合类型）、
+// Pi 内置工具和使用 $ref、anyOf 的 MCP 工具。
 
 import type { JsonSchema } from "../../src/index.ts";
 
-/** A schema, the draft it is written in, and one valid and one invalid value. */
+/** 一个模式、所用的草案版本、一个合法值和一个非法值。 */
 export interface Case {
 	readonly name: string;
 	readonly schema: JsonSchema;
@@ -186,7 +186,7 @@ const pageValue = {
 const pageInvalid = structuredClone(pageValue);
 pageInvalid.children[1].children = [{ type: "to_do", rich_text: [rt("sub")], checked: "yes" as unknown as boolean }];
 
-/** The speed cases. */
+/** 速度测试用例。 */
 export const cases: readonly Case[] = [
 	{ name: "small closed object", schema: closed({ text: str() }), valid: { text: "hello" }, invalid: { text: 1 } },
 	{

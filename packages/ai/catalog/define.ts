@@ -5,35 +5,32 @@ import { type ModelsDevModel, modelsDevCost, modelsDevModelsOfType } from "./sou
 export type ChatModel = Model<Api>;
 export type ModelCompat<TApi extends Api> = NonNullable<Model<TApi>["compat"]>;
 
-/**
- * Compat defaults per API. They sit under each model's own compat, so model
- * values win. A function receives the model to vary defaults by model.
- */
+/** 各 API 的默认兼容配置。模型自身的 compat 优先；也可传入函数，根据模型选择默认值。 */
 export type ApiCompatDefaults = {
 	[TApi in KnownApi]?: ModelCompat<TApi> | ((model: Model<TApi>) => ModelCompat<TApi>);
 };
 
-/** Passed to every provider hook. */
+/** 传给每个提供商钩子的参数。 */
 export interface ProviderContext {
-	/** The provider being built. */
+	/** 正在构建目录的提供商。 */
 	readonly providerId: string;
 	readonly sources: CatalogSources;
-	/** Fail instead of degrading when upstream data is unexpected. */
+	/** 上游数据异常时直接报错，不降级处理。 */
 	readonly strict: boolean;
-	/** Copies of another provider's chat models before shared rules run. */
+	/** 另一提供商的对话模型副本，尚未应用共享规则。 */
 	providerModels(providerId: string): ChatModel[];
-	/** The models.dev entry a model was built from, if it was recorded. */
+	/** 构建模型时记录的 models.dev 原始条目，可能不存在。 */
 	modelsDevSource(model: ChatModel): ModelsDevModel | undefined;
-	/** Record the models.dev entry so shared rules can use its reasoning metadata. */
+	/** 保存 models.dev 条目，供共享规则读取推理元数据。 */
 	recordModelsDevSource(model: ChatModel, source: ModelsDevModel): void;
 }
 
 /**
- * One built-in provider's catalog. The build runs, in order:
- * 1. `models()`: upstream models plus authored ones, with data corrections.
- * 2. `compat` defaults and the shared model-family rules in `families/`.
- * 3. `finalize()`: provider-specific behavior that must win over shared rules.
- * 4. Shared normalization (image input limits), then `finalizeAll()`.
+ * 内置提供商的模型目录。按以下顺序构建。
+ * 1. `models()` 合并上游模型和手动定义的模型，并修正数据。
+ * 2. 应用 `compat` 默认值和 `families/` 下的模型系列共享规则。
+ * 3. `finalize()` 应用提供商特有的规则，覆盖共享设定。
+ * 4. 统一规范图片输入限制，再调用 `finalizeAll()`。
  */
 export interface ProviderDefinition {
 	id: string;
@@ -47,17 +44,17 @@ export function defineProvider(definition: ProviderDefinition): ProviderDefiniti
 	return definition;
 }
 
-/** Shallow-merge compat flags into a model. */
+/** 将兼容选项浅合并到模型中。 */
 export function mergeCompat<TApi extends Api>(model: Model<TApi>, compat: ModelCompat<TApi>): void {
 	model.compat = { ...model.compat, ...compat } as ModelCompat<TApi>;
 }
 
-/** Shallow-merge thinking level mappings into a model. Later values win. */
+/** 浅合并思考级别映射，后写入的值优先。 */
 export function mergeThinking(model: ChatModel, map: ThinkingLevelMap): void {
 	model.thinkingLevelMap = { ...model.thinkingLevelMap, ...map };
 }
 
-/** Provider input limits for image-capable models. Limits the model already carries take precedence. */
+/** 支持图片的模型使用提供商的输入限制，模型已有的限制优先。 */
 export function withInputLimits(model: ChatModel, limits: ModelInputLimits): void {
 	if (!model.input.includes("image")) return;
 	model.inputLimits = {
@@ -67,7 +64,7 @@ export function withInputLimits(model: ChatModel, limits: ModelInputLimits): voi
 	};
 }
 
-/** Add models only when upstream has not listed them (yet). */
+/** 只补充上游尚未列出的模型。 */
 export function addMissing(models: ChatModel[], additions: readonly ChatModel[]): ChatModel[] {
 	for (const addition of additions) {
 		if (!models.some((model) => model.id === addition.id)) models.push(addition);
@@ -80,22 +77,22 @@ export interface ModelsDevOptions<TApi extends Api> {
 	baseUrl: string;
 	compat?: ModelCompat<TApi>;
 	headers?: Record<string, string>;
-	/** Only models models.dev lists on this API protocol (e.g. "responses"). */
+	/** 仅选择 models.dev 列在此 API 协议下的模型，如 responses。 */
 	protocol?: string;
-	/** Skip models models.dev marks deprecated. */
+	/** 跳过 models.dev 标为已弃用的模型。 */
 	skipDeprecated?: boolean;
-	/** Expose models.dev effort levels through the shared rules. Defaults to true. */
+	/** 通过共享规则提供 models.dev 的推理强度，默认为 true。 */
 	recordReasoning?: boolean;
-	/** Fallback limits when models.dev has none. Defaults to 4096 each. */
+	/** models.dev 缺少限制时使用的默认值，各为 4096。 */
 	defaultContextWindow?: number;
 	defaultMaxTokens?: number;
-	/** Extra filter. Models without tool support are always skipped. */
+	/** 额外过滤条件。始终跳过不支持工具调用的模型。 */
 	include?(source: ModelsDevModel): boolean;
-	/** Adjust or replace the mapped model. Return undefined to skip it. */
+	/** 调整或替换映射后的模型，返回 undefined 表示跳过。 */
 	map?(model: Model<TApi>, source: ModelsDevModel): ChatModel | undefined;
 }
 
-/** Map one models.dev provider's tool-capable chat models onto pi models. */
+/** 将 models.dev 中某个提供商支持工具调用的对话模型映射为 Pi 模型。 */
 export function modelsDevModels<TApi extends Api>(
 	ctx: ProviderContext,
 	sourceProvider: string,

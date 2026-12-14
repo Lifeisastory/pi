@@ -2,41 +2,42 @@ import type { Models, MutableModels } from "../models.ts";
 import { PI_AI_VERSION } from "./version.ts";
 
 /**
- * The `User-Agent` sent to providers:
- * - `"detailed"`: `pi/<version> (<platform>; <runtime>/<runtime version>; <arch>)`, or `pi/<version> (browser)`
- *   outside Node.js and Bun.
- * - `"short"`: `pi`.
- * - `{ custom }`: the given value.
+ * 向提供商发送的 `User-Agent`。
+ * - detailed：`pi`/<版本> (<平台>; <运行时>/<运行时版本>; <架构>)，Node.js 和 Bun 之外使用 `pi`/<版本> (browser)。
+ * - short：`pi`。
+ * - `{ custom }`：指定的值。
  */
 export type UserAgentMode = "short" | "detailed" | { custom: string };
 
-/** Who requests are attributed to. `getAttributionHeaders()` maps the fields to each provider's headers. */
+/** 请求归属信息。`getAttributionHeaders()` 将字段映射到各提供商的请求头。 */
 export interface ClientAttribution {
-	/** App name: OpenRouter app title, NVIDIA invoke origin (first letter upper-cased), OpenCode client. */
+	/** 应用名称，对应 OpenRouter 标题、NVIDIA 调用来源（首字母大写）和 OpenCode 客户端。 */
 	name: string;
-	/** App URL: OpenRouter `HTTP-Referer`, the app's identity in OpenRouter's rankings, grouped by origin. */
+	/** 应用 URL，对应 OpenRouter 的 `HTTP-Referer`，也是其排行榜中按源地址分组的应用标识。 */
 	url: string;
-	/** App categories, e.g. `["cli-agent"]`: OpenRouter `X-OpenRouter-Categories`, comma-separated. */
+	/**
+	 * 应用类别，如 `["cli-agent"]`，以逗号分隔写入 OpenRouter 的 `X-OpenRouter-Categories`。
+	 */
 	categories?: string[];
 }
 
-/** pi's attribution, used by pi-agent-core and the coding agent. */
+/** pi-agent-core 和代码智能体共用的 Pi 请求归属信息。 */
 export const PI_ATTRIBUTION: ClientAttribution = { name: "pi", url: "https://pi.dev", categories: ["cli-agent"] };
 
 /**
- * How pi-ai identifies the calling app to providers. Every field is optional; absent fields use pi-ai's defaults:
- * a detailed `User-Agent` with pi-ai's version and no attribution headers. Plain JSON, so it can be persisted.
+ * pi-ai 向提供商标识调用应用的方式。所有字段都可省略。默认发送含 pi-ai 版本的详细 `User-Agent`，
+ * 不附加归属请求头。使用纯 JSON，支持持久化。
  */
 export interface ClientIdentity {
-	/** Default: `"detailed"`. */
+	/** 默认为 detailed。 */
 	userAgent?: UserAgentMode;
-	/** Provider attribution headers. Absent or `null`: none; `null` also turns off attribution set by a merged identity. */
+	/** 提供商归属请求头。省略或设为 `null` 时不发送；`null` 还会关闭合并其他身份时继承的归属信息。 */
 	attribution?: ClientAttribution | null;
-	/** Version in the detailed `User-Agent`. Default: the pi-ai version. */
+	/** 详细 `User-Agent` 中的版本号，默认为 pi-ai 的版本。 */
 	version?: string;
 }
 
-/** The provider and endpoint a request goes to. */
+/** 请求的目标提供商和端点。 */
 export interface ClientIdentityTarget {
 	readonly provider: string;
 	readonly baseUrl: string;
@@ -45,7 +46,7 @@ export interface ClientIdentityTarget {
 const NVIDIA_NIM_HOST = "integrate.api.nvidia.com";
 const OPENCODE_HOST = "opencode.ai";
 
-/** Merge identities field by field; later sources win and undefined fields are skipped. */
+/** 逐字段合并身份信息，后者优先，忽略 undefined。 */
 export function mergeClientIdentity(...sources: (ClientIdentity | undefined)[]): ClientIdentity | undefined {
 	let merged: ClientIdentity | undefined;
 	for (const source of sources) {
@@ -58,7 +59,7 @@ export function mergeClientIdentity(...sources: (ClientIdentity | undefined)[]):
 	return merged;
 }
 
-/** The version in the detailed `User-Agent`. */
+/** 详细 `User-Agent` 中的版本号。 */
 export function getClientVersion(identity?: ClientIdentity): string {
 	return identity?.version ?? PI_AI_VERSION;
 }
@@ -71,7 +72,7 @@ function runtimeDescription(): string | undefined {
 	return undefined;
 }
 
-/** The `User-Agent` value of an identity. */
+/** 当前身份对应的 `User-Agent` 值。 */
 export function formatUserAgent(identity?: ClientIdentity): string {
 	const mode = identity?.userAgent ?? "detailed";
 	if (typeof mode === "object") return mode.custom;
@@ -103,7 +104,7 @@ function isOpenCode(target: ClientIdentityTarget): boolean {
 	);
 }
 
-/** Provider attribution headers of an identity for a request target. Empty when attribution is off. */
+/** 根据身份及请求目标构造提供商归属请求头，关闭归属标注时为空。 */
 export function getAttributionHeaders(target: ClientIdentityTarget, identity?: ClientIdentity): Record<string, string> {
 	const attribution = identity?.attribution;
 	if (!attribution) return {};
@@ -117,15 +118,15 @@ export function getAttributionHeaders(target: ClientIdentityTarget, identity?: C
 				: { "X-OpenRouter-Categories": categories.join(",") }),
 		};
 	}
-	// NVIDIA expects a capitalized origin, such as `Pi`.
+	// NVIDIA 要求来源名称首字母大写，如 Pi。
 	if (isNvidiaNim(target)) return { "X-BILLING-INVOKE-ORIGIN": name.charAt(0).toUpperCase() + name.slice(1) };
 	if (isOpenCode(target)) return { "x-opencode-client": name };
 	return {};
 }
 
 /**
- * Default headers an identity adds to a request: `User-Agent` and provider attribution. APIs apply them below model,
- * provider, and request headers, so configured headers override them and `null` request headers remove them.
+ * 请求身份提供的默认请求头，包括 `User-Agent` 和提供商归属。模型、提供商及单次请求配置的同名头优先，
+ * 单次请求设为 `null` 可移除同名头。
  */
 export function getIdentityHeaders(target: ClientIdentityTarget, identity?: ClientIdentity): Record<string, string> {
 	return { "User-Agent": formatUserAgent(identity), ...getAttributionHeaders(target, identity) };
@@ -136,9 +137,8 @@ function isMutableModels(models: Models): models is MutableModels {
 }
 
 /**
- * `models` with `identity` as the default identity of its requests: a request's `identity` overrides it field by
- * field, and it overrides the identity `models` was created with. Everything else is delegated unchanged; a
- * `MutableModels` stays mutable.
+ * 为 `models` 指定默认请求身份 `identity`，按字段覆盖创建集合时的身份，再由单次请求的 `identity` 逐字段覆盖。
+ * 其他操作原样委托，`MutableModels` 保持可变。
  */
 export function withClientIdentity(models: MutableModels, identity: ClientIdentity): MutableModels;
 export function withClientIdentity(models: Models, identity: ClientIdentity): Models;

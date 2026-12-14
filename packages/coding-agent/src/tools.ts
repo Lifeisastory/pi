@@ -1,3 +1,5 @@
+/** 工具创建入口。按调用场景选择工具集合，并将工作目录及后端选项交给各工具的工厂函数。 */
+
 export {
 	type BashOperations,
 	type BashSpawnContext,
@@ -110,7 +112,7 @@ export interface ToolsOptions {
 	ls?: LsToolOptions;
 }
 
-/** Local code agent defaults. Expose a single shell and all file and search tools. */
+/** 本地代码智能体的默认工具集，提供一种 Shell 以及全部文件与搜索工具。 */
 export function createLocalTools(
 	cwd: string,
 	options?: ToolsOptions,
@@ -134,6 +136,7 @@ export function createCodingTools(cwd: string, options?: ToolsOptions): Tool[] {
 	];
 }
 
+/** 仅提供文件读取和搜索能力，不包含写入、编辑或执行 Shell 命令的工具。 */
 export function createReadOnlyTools(cwd: string, options?: ToolsOptions): Tool[] {
 	return [
 		factories.read(cwd, options),

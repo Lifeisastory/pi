@@ -8,7 +8,7 @@ import { existing, findExisting, localEntry, lookupFailure, pathExists, readCand
 import { DEFAULT_MAX_BYTES, formatSize, type TruncationResult, truncateHead } from "./truncate.ts";
 import type { BuiltInTool } from "./types.ts";
 
-/** Relativize a find result against the search root and normalize it to posix separators. */
+/** 将 find 的结果转换为相对搜索根目录的路径，并统一使用 POSIX 分隔符。 */
 export function relativizeFindResultPath(
 	resultPath: string,
 	searchPath: string,
@@ -45,24 +45,23 @@ export interface FindToolDetails {
 }
 
 /**
- * Pluggable operations for the find tool.
- * Override these to delegate file search to remote systems (for example SSH).
+ * find 工具的可替换操作。可委托远程系统搜索文件，例如通过 SSH。
  */
 export interface FindOperations {
-	/** Check if path exists */
+	/** 检查路径是否存在。 */
 	exists: (absolutePath: string) => Promise<boolean> | boolean;
-	/** Find files matching glob pattern. Returns relative or absolute paths. */
+	/** 查找匹配通配模式的文件，返回相对路径或绝对路径。 */
 	glob: (pattern: string, cwd: string, options: { ignore: string[]; limit: number }) => Promise<string[]> | string[];
 }
 
 const defaultFindOperations: FindOperations = {
 	exists: pathExists,
-	// This is a placeholder. Actual fd execution happens in execute() when no custom glob is provided.
+	// 这里只是占位。没有自定义 glob 时，execute() 才会实际运行 fd。
 	glob: () => [],
 };
 
 export interface FindToolOptions {
-	/** Custom operations for find. Default: local filesystem plus fd */
+	/** find 的自定义操作，默认使用本地文件系统和 fd。 */
 	operations?: FindOperations;
 }
 
@@ -122,10 +121,10 @@ export function createFindTool(
 							return;
 						}
 						const searchPath = lookup.candidate.absolutePath;
-						// fd treats --max-results 0 as unlimited, so a limit below 1 means 1.
+						// fd 将 --max-results 0 解释为不设上限，因此小于 1 的限制统一按 1 处理。
 						const effectiveLimit = Math.max(1, Math.floor(limit ?? DEFAULT_LIMIT));
 
-						// If custom operations provide glob(), use that instead of fd.
+						// 自定义操作提供 glob() 时，优先使用它而不运行 fd。
 						if (customOps?.glob) {
 							const checked = lookup.kind === "found" && lookup.answer === "exists";
 							if (lookup.kind === "missing" || (!checked && !(await ops.exists(searchPath)))) {
@@ -136,7 +135,7 @@ export function createFindTool(
 								settle(() => reject(new Error("Operation aborted")));
 								return;
 							}
-							// One result past the limit tells "exactly N matches" apart from "more than N".
+							// 多取一项才能区分刚好匹配 N 项与超过 N 项。
 							const results = await ops.glob(pattern, searchPath, {
 								ignore: ["**/node_modules/**", "**/.git/**"],
 								limit: effectiveLimit + 1,
@@ -156,7 +155,7 @@ export function createFindTool(
 							}
 
 							const resultLimitReached = results.length > effectiveLimit;
-							// Relativize paths against the search root for stable output.
+							// 统一输出相对搜索根目录的路径。
 							const relativized = results
 								.slice(0, effectiveLimit)
 								.map((p) => relativizeFindResultPath(p, searchPath));
@@ -185,7 +184,7 @@ export function createFindTool(
 							return;
 						}
 
-						// Default implementation uses fd.
+						// 默认使用 fd 搜索。
 						const fdPath = await ensureTool("fd");
 						if (signal?.aborted) {
 							settle(() => reject(new Error("Operation aborted")));
@@ -198,10 +197,9 @@ export function createFindTool(
 
 						const args: string[] = ["--color=never", "--hidden"];
 
-						// fd normally ignores .gitignore outside git repos, so keep --no-require-git
-						// there. Inside repos, use fd's default git-aware behavior so parent
-						// .gitignore rules stop at nested repo boundaries:
-						// https://github.com/earendil-works/pi/issues/5960
+						// fd 在 Git 仓库外通常忽略 .gitignore，因此在仓库外保留 --no-require-git。
+						// 仓库内沿用 fd 默认的 Git 规则，让上级 .gitignore 的作用范围止于嵌套仓库边界。
+						// 详见 https://github.com/earendil-works/pi/issues/5960
 						let insideGitRepo = false;
 						for (let current = searchPath; ; ) {
 							if (await pathExists(path.join(current, ".git"))) {
@@ -214,27 +212,24 @@ export function createFindTool(
 						}
 						if (!insideGitRepo) args.push("--no-require-git");
 
-						// fd --glob matches against the basename unless --full-path is set; in --full-path
-						// mode it matches against the absolute candidate path.
-						// On Windows `\` is a path separator, so native patterns like 'src\**\*.ts' are
-						// normalized to '/' (#9262). On POSIX `\` stays a glob escape character.
+						// fd --glob 默认只匹配文件名，启用 --full-path 才匹配完整绝对路径。
+						// 在 Windows 上将 'src\**\*.ts' 等模式的路径分隔符 `\` 转成 '/'（#9262）。
+						// 在 POSIX 上保留 `\` 的转义作用。
 						let effectivePattern = process.platform === "win32" ? pattern.replaceAll("\\", "/") : pattern;
-						// fd's full paths never contain "/./", so "./src/*.ts" would find nothing; drop the "./".
+						// fd 的完整路径不会包含 "/./"，因此必须去掉 "./src/*.ts" 等模式开头的 "./"。
 						effectivePattern = effectivePattern.replace(/^(?:\.\/)+/, "");
 						const isPathPattern = effectivePattern.includes("/");
-						// fd's smart case: an all-lowercase pattern matches case-insensitively.
+						// 沿用 fd 的智能大小写规则。全小写模式忽略大小写。
 						const ignoreCase = effectivePattern === effectivePattern.toLowerCase();
-						// A relative path pattern is anchored at the search path, like grep's glob (#12066):
-						// 'src/*.ts' finds 'src/a.ts' but not 'pkg/src/b.ts'; '**/src/*.ts' finds both.
-						// Absolute patterns are matched as given.
+						// 相对路径模式从搜索目录开始匹配，与 grep 的 glob 一致（#12066）。
+						// 'src/*.ts' 能找到 'src/a.ts'，找不到 'pkg/src/b.ts'。
+						// '**/src/*.ts' 两者都能找到。绝对路径模式按原样匹配。
 						const isRelativePathPattern = isPathPattern && !path.isAbsolute(effectivePattern);
-						// fd before 10.5.1 never matches --full-path globs on Windows, and workarounds for that
-						// break on fd 10.5.1 (sharkdp/fd#2067). pi cannot rely on either fd version, so on
-						// Windows fd lists every entry and minimatch matches path patterns against the path
-						// relative to the search path, or the absolute path for absolute patterns. The options
-						// keep fd's glob behavior: `*` matches dotfiles, `+(a|b)` is literal, and smart case.
-						// A trailing '/**' becomes '/**/*' because minimatch's 'src/**' also matches 'src'
-						// itself and fd's does not.
+						// Windows 上，10.5.1 之前的 fd 无法匹配 --full-path 通配模式，
+						// 而旧版的规避方法在 10.5.1 上失效（sharkdp/fd#2067）。为兼容两者，先用 fd 列举全部条目，
+						// 再让 minimatch 对相对搜索目录的路径做匹配。绝对模式则匹配绝对路径。选项与 fd 对齐，包括 `*` 匹配点文件、
+						// `+(a|b)` 按字面量匹配以及智能大小写。minimatch 的 'src/**' 还会匹配 'src' 本身，fd 则不会，
+						// 因此将末尾的 '/**' 改为 '/**/*'。
 						const windowsPathMatcher =
 							process.platform === "win32" && isPathPattern
 								? new Minimatch(effectivePattern.replace(/\/\*\*$/, "/**/*"), {
@@ -246,13 +241,11 @@ export function createFindTool(
 						if (windowsPathMatcher) {
 							args.push("--", "", searchPath);
 						} else {
-							// One result past the limit tells "exactly N matches" apart from "more than N" (#7121).
+							// 多取一项才能区分刚好匹配 N 项与超过 N 项（#7121）。
 							args.push("--glob", "--max-results", String(effectiveLimit + 1));
 							if (isPathPattern) args.push("--full-path");
 							if (isRelativePathPattern) {
-								// fd matches the absolute path, so the pattern is prefixed with the glob-escaped
-								// search path. Smart case is decided by the user's pattern, not by the search
-								// path's letters, so it is set explicitly.
+								// fd 匹配绝对路径，因此将转义过通配符的搜索目录加到模式前。大小写规则应仅取决于用户模式，不能受搜索目录中的字母影响，所以要显式指定。
 								const escapedRoot = searchPath.replace(/\/+$/, "").replace(/[\\*?[\]{}]/g, "\\$&");
 								effectivePattern = `${escapedRoot}/${effectivePattern}`;
 								if (ignoreCase) args.push("--ignore-case");
@@ -260,17 +253,15 @@ export function createFindTool(
 							args.push("--", effectivePattern, searchPath);
 						}
 
-						// An abort during the .git lookup above already rejected the call, but there was no
-						// child to stop yet. Do not start fd.
+						// 如果在前面查找 .git 时收到中止信号，调用已被拒绝，但当时还没有可停止的子进程。此时不要再启动 fd。
 						if (signal?.aborted) return;
 						const child = spawn(fdPath, args, { stdio: ["ignore", "pipe", "pipe"] });
 						const rl = createInterface({ input: child.stdout });
 						let stderr = "";
-						// Results within the limit, stored only up to the first one past the byte cap:
-						// truncateHead drops the rest anyway, so they are counted but not kept.
+						// 在条数上限内，只存到首个超过字节上限的结果。后续结果会被 truncateHead 丢弃，只计数，不存储。
 						const storedResults: string[] = [];
 						let resultCount = 0;
-						// Byte size of all results within the limit, each counted with a trailing newline.
+						// 统计条数上限内全部结果的字节数，每项末尾计入一个换行符。
 						let outputBytes = 0;
 						let resultLimitReached = false;
 
@@ -295,7 +286,7 @@ export function createFindTool(
 							if (windowsPathMatcher && !windowsPathMatcher.match(isRelativePathPattern ? result : line)) return;
 							if (resultCount === effectiveLimit) {
 								resultLimitReached = true;
-								// Without --max-results, fd keeps listing after the limit.
+								// 没有 --max-results 时，即使已达到上限，fd 也会继续列举。
 								if (windowsPathMatcher) stopChild?.();
 								return;
 							}
@@ -330,8 +321,7 @@ export function createFindTool(
 								return;
 							}
 
-							// Stored results extend past the byte cap when more exist, so truncateHead decides
-							// truncation as for the full output; only the totals need the unstored rest.
+							// 若还有结果，保留到超出字节上限为止，使 truncateHead 的截断判断与处理完整输出时一致。未储存的部分只影响总数。
 							const truncation = {
 								...truncateHead(storedResults.join("\n"), { maxLines: Number.MAX_SAFE_INTEGER }),
 								totalLines: resultCount,

@@ -22,7 +22,7 @@ class FifoQueue<T> {
 	}
 }
 
-// Generic event stream class for async iteration
+// 支持异步迭代的通用事件流。
 export class EventStream<T, R = T> implements AsyncIterable<T> {
 	private queue = new FifoQueue<T>();
 	private waiting = new FifoQueue<(value: IteratorResult<T>) => void>();
@@ -48,7 +48,7 @@ export class EventStream<T, R = T> implements AsyncIterable<T> {
 			this.resolveFinalResult(this.extractResult(event));
 		}
 
-		// Deliver to waiting consumer or queue it
+		// 有等待中的消费者时直接交付，否则放入队列。
 		const waiter = this.waiting.dequeue();
 		if (waiter) {
 			waiter({ value: event, done: false });
@@ -62,7 +62,7 @@ export class EventStream<T, R = T> implements AsyncIterable<T> {
 		if (result !== undefined) {
 			this.resolveFinalResult(result);
 		}
-		// Notify all waiting consumers that we're done
+		// 通知所有等待中的消费者，流已结束。
 		while (this.waiting.length > 0) {
 			const waiter = this.waiting.dequeue()!;
 			waiter({ value: undefined as any, done: true });
@@ -89,10 +89,9 @@ export class EventStream<T, R = T> implements AsyncIterable<T> {
 }
 
 /**
- * Event stream of one assistant response. It also times the response: the final message (`done` or `error` event, or
- * the result passed to `end()`) gets `durationMs`, measured with a monotonic clock from the stream's creation, unless
- * the message already has one or its `timestamp` predates the stream. A stream that forwards a response which started
- * elsewhere, such as a deferred result fetched later, therefore leaves it untimed.
+ * 单条助手回复的事件流。使用单调时钟从流创建时开始计时，
+ * 将 `durationMs` 写入最终消息（`done`、`error` 或传给 `end()` 的结果）。
+ * 已有耗时或 `timestamp` 早于流的创建时间时跳过。转发在别处开始的响应（如稍后查询的延迟结果）因此不会产生错误的耗时记录。
  */
 export class AssistantMessageEventStream extends EventStream<AssistantMessageEvent, AssistantMessage> {
 	readonly #startedAt = Date.now();
@@ -129,7 +128,7 @@ export class AssistantMessageEventStream extends EventStream<AssistantMessageEve
 	}
 }
 
-/** Factory function for AssistantMessageEventStream (for use in extensions) */
+/** 创建 AssistantMessageEventStream，供扩展调用。 */
 export function createAssistantMessageEventStream(): AssistantMessageEventStream {
 	return new AssistantMessageEventStream();
 }

@@ -1,7 +1,6 @@
-// The validators the benchmarks compare, each behind the same interface: compile a schema, then check values.
-// Every library is used through its fastest boolean path and keeps the object it returns, as an application would.
-// Run the benchmarks through `npm run bench`, which sets ATA_NO_NATIVE=1: ata-validator's optional native addon only
-// serves its buffer APIs, and the verdicts measured here are JavaScript either way.
+// 各验证库共用相同的基准测试接口，先编译模式再检查值。测试使用每个库最快的布尔检查路径，并像实际应用一样保留返回的对象。
+// 通过 `npm run bench` 运行时会设置 ATA_NO_NATIVE=1。ata-validator
+// 的可选原生插件仅服务于缓冲区 API，本测试的判定过程始终由 JavaScript 执行。
 
 import { Validator as CfValidator } from "@cfworker/json-schema";
 import { fromJsonSchema } from "@oh-my-pi/omptype";
@@ -16,28 +15,28 @@ import { Settings } from "typebox/system";
 import { compile, type FormatCheck, type JsonSchema } from "../../src/index.ts";
 import { nativeCases, nativeZod, zodFromJsonSchema } from "./zod.ts";
 
-/** How a benchmark compiles a schema. */
+/** 基准测试编译模式时使用的选项。 */
 export interface PrepareOptions {
 	readonly draft: "2020-12" | "7";
 	readonly schemas?: Readonly<Record<string, JsonSchema>>;
 	readonly formats?: Readonly<Record<string, FormatCheck>>;
-	/** The schema is a JSON-Schema-Test-Suite schema (for libraries that take native schemas otherwise). */
+	/** 模式来自 JSON-Schema-Test-Suite，供平时接收原生模式的库切换处理方式。 */
 	readonly suite?: boolean;
 }
 
-/** A compiled schema: its boolean check and the object the library returned (kept alive by the caller). */
+/** 编译后的模式，包括布尔检查函数和库返回的对象（由调用方保持引用）。 */
 export interface Prepared {
 	readonly check: (value: unknown) => boolean;
 	readonly validator: unknown;
 }
 
-/** A library under comparison. */
+/** 参与对比的验证库。 */
 export interface Candidate {
 	readonly name: string;
 	readonly prepare: (schema: JsonSchema, options: PrepareOptions) => Prepared;
 }
 
-/** Whether this process runs with code generation from strings disabled, as under a strict CSP. */
+/** 当前进程是否像严格 CSP 环境一样禁止从字符串生成代码。 */
 export const noEval = process.execArgv.includes("--disallow-code-generation-from-strings");
 
 const piSchema: Candidate = {
@@ -48,7 +47,7 @@ const piSchema: Candidate = {
 	},
 };
 
-// TypeBox keeps its last build in module-level accumulators; reset them so no build state is retained between schemas.
+// TypeBox 在模块级累加器中保留上一次构建结果。重置累加器以免不同模式共享构建状态。
 function typeboxCompile(schema: JsonSchema, options: PrepareOptions, accelerate: boolean) {
 	Settings.Set({ useAcceleration: accelerate });
 	try {
@@ -85,8 +84,8 @@ const cfworker: Candidate = {
 	},
 };
 
-// omptype compiles with new Function on the first allows() call. Without eval that call throws EvalError once per
-// schema; omptype then keeps validating through its interpreter, so the benchmark absorbs that one throw.
+// omptype 首次调用 allows() 时用 new Function 编译。禁用 eval 后，
+// 每个模式首次调用都会抛出 EvalError，后续改用解释器验证，因此基准测试会捕获这一次异常。
 const omptype: Candidate = {
 	name: noEval ? "omptype (no eval: interpreter)" : "omptype",
 	prepare(schema) {
@@ -102,15 +101,16 @@ const omptype: Candidate = {
 	},
 };
 
-// Ajv's CommonJS modules export the class as module.exports and as `default`; the latter is what its types describe.
+// Ajv 的 CommonJS 模块通过 module.exports 和 `default` 两种方式导出类。
+// 类型声明描述的是后者。
 const Ajv2020 = Ajv2020Module.default;
 const Ajv7 = Ajv7Module.default;
 const addFormats = addFormatsModule.default;
 type AjvInstance = InstanceType<typeof Ajv2020>;
 
-// One Ajv per draft, as an application keeps it. Ajv2020 also gets the draft-07 meta-schema, so tool schemas that
-// declare draft-07 compile. strict: false so schemas written for other tools compile; logger: false keeps Ajv from
-// printing generated code when compiling fails without eval.
+// 和实际应用一样，每个草案各用一个 Ajv 实例。为 Ajv2020 补充 draft-07
+// 元模式以便编译声明该草案的工具模式。用 strict: false 兼容为其他工具编写的模式，用 logger:
+// false 避免在禁用 eval 导致编译失败时打印生成的代码。
 function newAjv(draft: "2020-12" | "7", formats: boolean): AjvInstance {
 	const options = { strict: false, validateFormats: formats, logger: false as const };
 	const ajv = draft === "7" ? new Ajv7(options) : new Ajv2020(options);
@@ -121,7 +121,7 @@ function newAjv(draft: "2020-12" | "7", formats: boolean): AjvInstance {
 
 const sharedAjv = new Map<string, AjvInstance>();
 
-// Ajv compiles with new Function and has no interpreter: without eval, compile() throws EvalError.
+// Ajv 用 new Function 编译且没有解释器。禁用 eval 时，compile() 会抛出 EvalError。
 const ajv: Candidate = {
 	name: noEval ? "ajv (no eval: fails)" : "ajv",
 	prepare(schema, options) {
@@ -131,15 +131,15 @@ const ajv: Candidate = {
 			instance = sharedAjv.get(key) ?? newAjv(options.draft, options.formats !== undefined);
 			sharedAjv.set(key, instance);
 		} else {
-			// The suite reuses $ids across groups, which one shared instance would reject: a fresh one per schema.
+			// 套件的不同分组会复用 $id，共享实例会拒绝重复标识符，因此每个模式都用新实例。
 			instance = newAjv(options.draft, options.formats !== undefined);
 			for (const [uri, remote] of Object.entries(options.schemas)) {
-				// Ajv ships its own meta-schemas; adding them again under the same id throws.
+				// Ajv 自带元模式。以相同 id 重复注册会抛错。
 				if (instance.getSchema(uri) === undefined) {
 					try {
 						instance.addSchema(remote as object, uri);
 					} catch {
-						// A remote whose $id Ajv already registered under another key.
+						// Ajv 已在另一个键下注册了此远程文档的 $id。
 					}
 				}
 			}
@@ -149,9 +149,8 @@ const ajv: Candidate = {
 	},
 };
 
-// ata-validator: its defaults fill `default` values into the input and assert `format`; both are turned off to match
-// the other candidates (format checks only in the format run, with its own checks). It reads the draft only from
-// $schema, so a draft 7 schema without one gets it declared.
+// ata-validator 默认填入 `default` 值并断言 `format`。为与其他验证库一致，两项均关闭，
+// 仅在格式测试中启用其自身的格式检查。该库只从 $schema 读取草案版本，需为缺少声明的草案 7 模式补上版本。
 function ataValidator(schema: JsonSchema, options: PrepareOptions, engine: "interpreter" | undefined) {
 	const declared =
 		options.draft === "7" && typeof schema === "object" && !("$schema" in schema)
@@ -166,7 +165,7 @@ function ataValidator(schema: JsonSchema, options: PrepareOptions, engine: "inte
 	});
 }
 
-// Generated code, or its interpreted engine where code generation is blocked.
+// 优先使用生成的代码，无法生成时回退到解释器。
 const ata: Candidate = {
 	name: noEval ? "ata (no eval: interpreter)" : "ata",
 	prepare(schema, options) {
@@ -175,7 +174,7 @@ const ata: Candidate = {
 	},
 };
 
-// Its eval-free engine, a tree of closures, chosen explicitly: what it runs on for schemas from outside.
+// 显式选择无需 eval 的闭包树解释器，适合处理外部提供的模式。
 const ataInterpreter: Candidate = {
 	name: "ata interpreter",
 	prepare(schema, options) {
@@ -184,8 +183,8 @@ const ataInterpreter: Candidate = {
 	},
 };
 
-// Zod: native Zod schemas for the speed cases and the corpus, z.fromJSONSchema only for the suite. Its object parser
-// generates code with new Function when it can and parses without it otherwise; safeParse is its boolean path.
+// 速度测试和样本集使用原生 Zod 模式，仅一致性套件使用 z.fromJSONSchema。Zod
+// 的对象解析器会在允许时用 new Function 生成代码，受限时直接解析。用 safeParse 获取布尔结果。
 const zod: Candidate = {
 	name: noEval ? "zod (no eval: no JIT)" : "zod",
 	prepare(schema, options) {
@@ -196,10 +195,10 @@ const zod: Candidate = {
 	},
 };
 
-/** Every candidate, ours first. */
+/** 所有参测库，当前包排在首位。 */
 export const candidates: readonly Candidate[] = [piSchema, typebox, ajv, ata, ataInterpreter, zod, cfworker, omptype];
 
-/** Candidates by name, including TypeBox's interpreter (what TypeBox runs when eval is unavailable). */
+/** 按名称索引参测库，包括禁用 eval 时 TypeBox 使用的解释器。 */
 export const byName: ReadonlyMap<string, Candidate> = new Map(
 	[...candidates, typeboxInterpreter].map((c) => [c.name.split(" (")[0], c]),
 );

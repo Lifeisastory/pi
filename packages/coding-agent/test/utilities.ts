@@ -1,13 +1,13 @@
 import { readFileSync } from "node:fs";
 /**
- * Create a minimal user message for testing.
+ * 创建测试所需的最简用户消息。
  */
 export function userMsg(text: string) {
 	return { role: "user" as const, content: text, timestamp: Date.now() };
 }
 
 /**
- * Create a minimal assistant message for testing.
+ * 创建测试所需的最简助手消息。
  */
 export function assistantMsg(text: string) {
 	return {
@@ -30,8 +30,8 @@ export function assistantMsg(text: string) {
 }
 
 /**
- * Read a session JSONL file and return one label per record: the message role for
- * message entries, otherwise the entry type (e.g. "session", "model_change").
+ * 读取会话 JSONL 文件，每条记录返回一个标签。消息记录使用消息角色，其他记录使用记录类型（如 "session"、
+ * "model_change"）。
  */
 export function readSessionFileRoles(file: string): string[] {
 	return readFileSync(file, "utf-8")

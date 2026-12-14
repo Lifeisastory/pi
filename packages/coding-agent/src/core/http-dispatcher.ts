@@ -2,7 +2,7 @@ import { EventEmitter } from "node:events";
 import * as undici from "undici";
 
 export const DEFAULT_HTTP_IDLE_TIMEOUT_MS = 300_000;
-// Node's 250ms default can terminate valid connection attempts on high-latency routes.
+// 在高延迟链路上，Node 默认的 250 毫秒期限可能过早终止正常的连接尝试。
 const DEFAULT_AUTO_SELECT_FAMILY_ATTEMPT_TIMEOUT_MS = 2_000;
 
 export const HTTP_IDLE_TIMEOUT_CHOICES = [
@@ -51,9 +51,8 @@ export function applyHttpProxySettings(httpProxy: string | undefined): void {
 
 const ignoreUndiciDispatcherError = (_error: unknown): void => {};
 
-// Undici can emit an internal Client "error" while terminating a mid-stream
-// fetch body. The body stream still rejects through reader.read(); this listener
-// only prevents EventEmitter's unhandled "error" special case from crashing pi.
+// 中途终止 fetch 响应体时，Undici 内部的 Client 可能发出 "error" 事件。
+// reader.read() 仍会报告流读取失败。此监听器只负责防止未处理的 "error" 事件导致 Pi 崩溃。
 function withUndiciErrorListener<T extends undici.Dispatcher>(dispatcher: T): T {
 	if (dispatcher instanceof EventEmitter) {
 		EventEmitter.prototype.on.call(dispatcher, "error", ignoreUndiciDispatcherError);
@@ -86,7 +85,7 @@ export function configureHttpDispatcher(timeoutMs: number = DEFAULT_HTTP_IDLE_TI
 	const dispatcher = withUndiciErrorListener(
 		new undici.EnvHttpProxyAgent({
 			allowH2: false,
-			// Keep HTTP origins on CONNECT tunnels as they were before Undici 8.7.
+			// 对 HTTP 源站沿用 Undici 8.7 之前的 CONNECT 隧道行为。
 			proxyTunnel: true,
 			bodyTimeout: normalizedTimeoutMs,
 			connect: {
@@ -98,10 +97,9 @@ export function configureHttpDispatcher(timeoutMs: number = DEFAULT_HTTP_IDLE_TI
 		}),
 	);
 	undici.setGlobalDispatcher(dispatcher);
-	// Keep fetch and the dispatcher on the same undici implementation. Node 26.0's
-	// bundled fetch can otherwise consume compressed responses through npm undici's
-	// dispatcher without decompressing them, causing response.json() failures.
-	// If a caller replaced fetch after module load, preserve that deliberate override.
+	// 使 fetch 和调度器使用同一套 undici 实现。
+	// Node 26.0 内置的 fetch 配合 npm 版 undici 调度器时可能跳过解压，
+	// 导致 response.json() 失败。若调用方在模块加载后替换了 fetch，则保留该覆盖。
 	const shouldInstallGlobals =
 		installedGlobalFetch === undefined
 			? globalThis.fetch === originalGlobalFetch

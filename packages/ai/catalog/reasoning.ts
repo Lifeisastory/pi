@@ -4,9 +4,8 @@ import type { ModelsDevReasoningOption } from "./sources/models-dev.ts";
 const THINKING_LEVELS: readonly ThinkingLevel[] = ["minimal", "low", "medium", "high", "xhigh", "max"];
 
 /**
- * Converts models.dev verified effort values into Pi's selectable thinking levels.
- * Values without a Pi equivalent (`default` and JSON `null`) are intentionally
- * omitted.
+ * 将 models.dev 验证过的推理强度映射为 Pi 可选的思考级别。
+ * 跳过 Pi 中没有对应项的 `default` 和 JSON `null`。
  */
 export function getEffortThinkingLevelMap(options: readonly ModelsDevReasoningOption[]): ThinkingLevelMap | undefined {
 	const effortValues = options.flatMap((option) => (option.type === "effort" ? option.values : []));

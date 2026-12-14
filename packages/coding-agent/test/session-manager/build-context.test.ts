@@ -113,7 +113,7 @@ describe("buildSessionContext", () => {
 				msg("3", "2", "assistant", "hi"),
 			];
 			const ctx = buildSessionContext(entries);
-			// Assistant message overwrites model change
+			// 助手消息中的模型覆盖先前的模型变更。
 			expect(ctx.model).toEqual({ provider: "anthropic", modelId: "claude-test" });
 		});
 	});
@@ -131,7 +131,7 @@ describe("buildSessionContext", () => {
 			];
 			const ctx = buildSessionContext(entries);
 
-			// Should have: summary + kept (3,4) + after (6,7) = 5 messages
+			// 摘要、保留的消息（3、4）和之后的消息（6、7）共 5 条。
 			expect(ctx.messages).toHaveLength(5);
 			expect((ctx.messages[0] as any).summary).toContain("Summary of first two turns");
 			expect((ctx.messages[1] as any).content).toBe("second");
@@ -149,7 +149,7 @@ describe("buildSessionContext", () => {
 			];
 			const ctx = buildSessionContext(entries);
 
-			// Summary + all messages (1,2,4)
+			// 摘要与全部消息（1、2、4）。
 			expect(ctx.messages).toHaveLength(4);
 			expect((ctx.messages[0] as any).summary).toContain("Empty summary");
 		});
@@ -166,7 +166,7 @@ describe("buildSessionContext", () => {
 			];
 			const ctx = buildSessionContext(entries);
 
-			// Should use second summary, keep from 4
+			// 应采用第二份摘要，从记录 4 开始保留。
 			expect(ctx.messages).toHaveLength(4);
 			expect((ctx.messages[0] as any).summary).toContain("Second summary");
 		});

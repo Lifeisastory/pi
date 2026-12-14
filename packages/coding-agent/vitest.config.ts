@@ -8,7 +8,7 @@ export default mergeConfig(
 			globals: true,
 			environment: "node",
 			testTimeout: 30000,
-			// Keep tool downloads disabled during tests.
+			// 测试期间禁止下载工具。
 			env: { PI_OFFLINE: "1" },
 			unstubEnvs: true,
 			reporters: process.env.GITHUB_ACTIONS ? ["dot", "github-actions"] : ["dot"],

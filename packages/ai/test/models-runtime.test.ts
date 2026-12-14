@@ -46,7 +46,7 @@ interface ProviderCall {
 	options: StreamOptions | undefined;
 }
 
-/** Ambient auth for keyless test providers; reports "configured" with no auth values. */
+/** 无需密钥的测试提供商使用环境认证，即使没有凭据值也报告已配置。 */
 const ambientAuth: ApiKeyAuth = {
 	name: "Ambient",
 	resolve: async () => ({ auth: {} }),
@@ -180,7 +180,7 @@ describe("Models runtime", () => {
 		expect(models.getModel("p2", "m3")?.id).toBe("m3");
 		expect(models.getModel("p2", "missing")).toBeUndefined();
 
-		// hasApi() narrows dynamically looked-up models with a runtime check
+		// hasApi() 通过运行时检查收窄动态查询得到的模型类型。
 		const found = models.getModel("p2", "m3");
 		expect(found && hasApi(found, "openai-completions")).toBe(false);
 		expect(found && hasApi(found, "test-api")).toBe(true);
@@ -218,7 +218,7 @@ describe("Models runtime", () => {
 
 		expect(models.getModels().map((m) => m.id)).toEqual(["m1"]);
 		expect(models.getModels("broken")).toEqual([]);
-		// precise failures come from the provider directly
+		// 具体错误由提供商直接返回。
 		expect(() => models.getProvider("broken")?.getModels()).toThrow("boom");
 	});
 
@@ -399,7 +399,7 @@ describe("Models runtime", () => {
 		expect(offline.getModel("dynamic", "fetched")).toBeDefined();
 	});
 
-	// #12311: the merged catalog is built once per publish, not on every read.
+	// #12311：每次发布只构建一次合并目录，避免在每次读取时重新构建。
 	it("merges fetched models over the baseline once per publish", async () => {
 		const baseline = [testModel("dynamic", "a"), testModel("dynamic", "b")];
 		const fetchedB = { ...testModel("dynamic", "b"), name: "fetched b" };
@@ -458,8 +458,7 @@ describe("Models runtime", () => {
 	});
 
 	it("passes the registered provider's base URL, including wrapper overrides, to refreshModels", async () => {
-		// A models.json baseUrl (e.g. a regional OpenRouter host) is applied by a wrapper around the
-		// built-in provider. The built-in refresh must still request that URL.
+		// 内置提供商的包装层应用 models.json 的 baseUrl（如 OpenRouter 区域主机），内置刷新逻辑也必须使用该 URL。
 		const baseUrls: (string | undefined)[] = [];
 		const inner: Provider = {
 			...testProvider({
@@ -749,19 +748,19 @@ describe("Models runtime", () => {
 		expect(await credentials.read("p1")).toEqual({ type: "api_key", key: "first" });
 	});
 
-	// Radius bug report 01a10855-43d8-7447-a710-2acf5ee0b2ee: refresh_token_invalidated after a cancelled refresh.
+	// Radius 故障报告 01a10855-43d8-7447-a710-2acf5ee0b2ee：取消刷新后出现 refresh_token_invalidated。
 	it("resolves auth: stored credential owns the provider, ambient only when nothing stored", async () => {
 		const credentials = new InMemoryCredentialStore();
 		const models = createModels({ credentials });
 		models.setProvider(testProvider({ id: "p1", auth: { apiKey: envKeyAuth("env-key") } }));
 		const model = testModel("p1", "model-a");
 
-		// model and provider-id overloads resolve the same provider-scoped auth
+		// 模型和提供商 ID 两个重载应解析出相同的提供商级认证。
 		expect((await models.getAuth(model))?.auth.apiKey).toBe("env-key");
 		expect((await models.getAuth(model.provider))?.auth.apiKey).toBe("env-key");
 		expect((await models.getAuth(model, { apiKey: "explicit-key" }))?.auth.apiKey).toBe("explicit-key");
 
-		// stored api-key credential resolves through apiKey auth, beats env
+		// 已保存的 API 密钥由 apiKey 认证解析，优先于环境变量。
 		await credentials.modify("p1", async () => ({ type: "api_key", key: "stored-key" }));
 		const apiKeyResolution = await models.getAuth(model.provider);
 		expect(apiKeyResolution?.auth.apiKey).toBe("stored-key");
@@ -786,7 +785,7 @@ describe("Models runtime", () => {
 	});
 
 	it("wraps credential store failures in ModelsError", async () => {
-		// read failure
+		// 读取失败。
 		const readFailing: CredentialStore = {
 			read: async () => {
 				throw new Error("disk on fire");
@@ -862,7 +861,7 @@ describe("Models runtime", () => {
 		expect(calls[0].options?.headers).toEqual({ authorization: "Explicit token", "x-a": "auth", "x-b": "explicit" });
 		expect(calls[0].model.baseUrl).toBe("https://auth.test/v1");
 
-		// without explicit options, resolved auth applies
+		// 未显式提供选项时应用解析得到的认证信息。
 		const result2 = await models.completeSimple(model, context);
 		expect(result2.stopReason).toBe("stop");
 		expect(calls[1].options?.apiKey).toBe("resolved-key");

@@ -29,7 +29,7 @@ THE SOFTWARE.
 import * as Idna from "./idna/index.ts";
 
 /**
- * Returns true if the value is a valid internationalized (IDN) hostname.
+ * 判断值是否为有效的国际化域名（IDN）主机名。
  * @specification https://tools.ietf.org/html/rfc3490
  * @specification https://tools.ietf.org/html/rfc5891
  * @specification https://tools.ietf.org/html/rfc5892

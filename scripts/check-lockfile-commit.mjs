@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// 提交前核对已暂存的锁文件，防止将未经确认的依赖变更一并提交。
 
 import { execFileSync } from "node:child_process";
 

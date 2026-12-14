@@ -1,3 +1,5 @@
+// 合并多个取消信号。保留首个取消原因，操作结束后由调用方执行 cleanup 解除监听。
+
 export interface CombinedAbortSignal {
 	signal?: AbortSignal;
 	cleanup: () => void;

@@ -32,7 +32,7 @@ const UriTemplate =
 	/^(?:(?:[^\x00-\x20"<>%\\^`{|}\x7f]|%[0-9a-f]{2})|\{[+#./;?&=,!@|]?(?:[a-z0-9_]|%[0-9a-f]{2})+(?:\.(?:[a-z0-9_]|%[0-9a-f]{2})+)*(?::[1-9]\d{0,3}|\*)?(?:,(?:[a-z0-9_]|%[0-9a-f]{2})+(?:\.(?:[a-z0-9_]|%[0-9a-f]{2})+)*(?::[1-9]\d{0,3}|\*)?)*\})*$/i;
 
 /**
- * Returns true if the value is a valid Uri Template
+ * 判断值是否为有效的 URI 模板。
  * @specification https://datatracker.ietf.org/doc/html/rfc6570
  */
 export function IsUriTemplate(value: string): boolean {

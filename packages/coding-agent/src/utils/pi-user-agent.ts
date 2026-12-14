@@ -1,6 +1,6 @@
 import { formatUserAgent } from "@earendil-works/pi-ai/utils/identity";
 
-/** pi's `User-Agent` for its own network requests; the same detailed form pi-ai sends to providers. */
+/** Pi 自身网络请求使用的 `User-Agent`，与 pi-ai 发给提供商的详细格式一致。 */
 export function getPiUserAgent(version: string): string {
 	return formatUserAgent({ userAgent: "detailed", version });
 }

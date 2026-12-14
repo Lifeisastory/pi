@@ -3,8 +3,8 @@ import { stream as streamOpenAICompletions } from "../src/api/openai-completions
 import { stream as streamOpenAIResponses } from "../src/api/openai-responses.ts";
 import type { Model } from "../src/types.ts";
 
-// openai SDK APIError shape: "<status> status code (no body)" message, the
-// parsed body kept on `.error`.
+// OpenAI SDK 的 APIError 结构。消息为 “<status> status code (no body)”，
+// 解析后的正文保留在 .error 上。
 class FakeAPIError extends Error {
 	status: number;
 	error: unknown;
@@ -17,7 +17,7 @@ class FakeAPIError extends Error {
 }
 
 const openaiMock = vi.hoisted(() => ({
-	// Default parsed body; individual tests may override before invoking.
+	// 默认解析正文，个别测试可在调用前覆盖。
 	parsedBody: { error: "blocked by gateway WAF" } as unknown,
 }));
 
@@ -95,9 +95,8 @@ describe("provider error body passthrough (per-tier regression)", () => {
 	});
 
 	it("openai-completions does not double-print the OpenRouter metadata.raw extra", async () => {
-		// OpenRouter returns the extra reason under error.error.metadata.raw, which
-		// is part of the parsed body normalizeProviderError already surfaces. The
-		// manual append must not duplicate it.
+		// OpenRouter 在 error.error.metadata.raw 中返回额外原因。
+		// normalizeProviderError 已展示包含此字段的解析正文，手动追加时应避免重复。
 		openaiMock.parsedBody = {
 			message: "Provider returned error",
 			code: 403,

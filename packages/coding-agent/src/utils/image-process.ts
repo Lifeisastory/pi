@@ -2,9 +2,9 @@ import { convertImageBytesToPng } from "./image-png.ts";
 import { formatDimensionNote, type ImageResizeOptions, resizeImage } from "./image-resize.ts";
 
 export interface ProcessImageOptions {
-	/** Whether to resize images to inline provider limits. Default: true */
+	/** 是否按提供商的内嵌图片限制调整尺寸，默认为 true。 */
 	autoResizeImages?: boolean;
-	/** Optional resize overrides. Uses resizeImage defaults when omitted. */
+	/** 可选的缩放参数，省略时沿用 resizeImage 的默认值。 */
 	resizeOptions?: ImageResizeOptions;
 }
 

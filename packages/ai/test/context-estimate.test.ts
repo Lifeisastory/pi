@@ -42,7 +42,7 @@ const model: Model<"openai-responses"> = {
 };
 
 describe("context token estimation", () => {
-	// Regression for #10497: large new inputs need more room than chars/4 allows.
+	// #10497 回归测试：大段新输入需要比字符数除以 4 更大的预留空间。
 	it("reserves 3.5 characters per token for new text when limiting output", () => {
 		const context = normalizeContext({
 			messages: [createAssistant(100, 2_000), { role: "user", content: "x".repeat(3_500), timestamp: 200 }],

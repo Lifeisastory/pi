@@ -7,7 +7,7 @@ import {
 	supportsClaudeMidConvoEffort,
 } from "../families/anthropic.ts";
 
-// Models the API may fall back to, with the price the caller is billed.
+// API 可能回退到的模型及调用方实际支付的价格。
 const ALLOWED_FALLBACK_MODELS: Record<string, string[]> = {
 	"claude-fable-5": ["claude-opus-4-8", "claude-opus-5"],
 	"claude-fable-5-2": ["claude-opus-4-8", "claude-opus-5"],
@@ -17,7 +17,7 @@ const ALLOWED_FALLBACK_MODELS: Record<string, string[]> = {
 const MODELS_WITH_1M_CONTEXT = new Set(["claude-opus-4-6", "claude-sonnet-4-6"]);
 const MODELS_55 = new Set(["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]);
 
-// Released 2026-11-09; models.dev does not list it for Anthropic yet.
+// 2026-11-09 发布，models.dev 尚未在 Anthropic 下收录。
 // https://platform.claude.com/docs/en/models/fable-5-2/whats-new-fable-5-2
 const CLAUDE_FABLE_5_2: Model<"anthropic-messages"> = {
 	id: "claude-fable-5-2",
@@ -30,7 +30,7 @@ const CLAUDE_FABLE_5_2: Model<"anthropic-messages"> = {
 	cost: { input: 8, output: 40, cacheRead: 0.2, cacheWrite: 10 },
 	contextWindow: 1000000,
 	maxTokens: 128000,
-	// Without a models.dev entry the shared rule cannot tell; Fable rejects `thinking: {type: "disabled"}`.
+	// 缺少 models.dev 条目时共享规则无法判断。Fable 会拒绝 thinking: {type: "disabled"}。
 	thinkingLevelMap: { off: null },
 };
 
@@ -57,9 +57,7 @@ export default defineProvider({
 			mergeCompat(messagesModel, { supportsMidConvoSystemMessages: true, supportsMidConvoToolChanges: true });
 		}
 		mergeCompat(messagesModel, { supportsStrictTools: true });
-		// Ephemeral entries have a hard five-minute lifetime; `ttl: "1h"` extends
-		// it to one hour. Proxies are annotated only after their lifetimes were
-		// checked (github-copilot), so cache warming does not assume them.
+		// 临时缓存固定保留 5 分钟，ttl: "1h" 可延长到 1 小时。只为已验证有效期的代理（如 github-copilot）标注该信息，避免缓存预热依赖未经证实的假设。
 		// https://docs.anthropic.com/en/docs/build-with-claude/prompt-caching
 		model.promptCache = { short: 300, long: 3600 };
 		withInputLimits(model, {

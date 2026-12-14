@@ -1,3 +1,5 @@
+// 将统一的简化请求选项转换为各适配器可用的预算，兼顾上下文容量和正文输出余量。
+
 import { clampThinkingLevel } from "../models.ts";
 import type {
 	Api,
@@ -13,16 +15,15 @@ import type {
 import { estimateContextTokens } from "../utils/estimate.ts";
 
 const CONTEXT_SAFETY_TOKENS = 4096;
-// OpenRouter counts the input with its own tokenizer and rejects input + max_tokens above the
-// window before routing. It counted prose up to 12% above the provider's count (#10497).
+// OpenRouter 在路由前自行分词计数，若输入加 max_tokens 超过窗口则拒绝请求。
+// 其对自然语言文本的计数曾比提供商高出 12%（#10497）。
 const CONTEXT_SAFETY_RATIO = 0.15;
-// The 15% margin is kept only while it leaves at least this much output. Otherwise (a nearly full
-// large window, or any small window such as a 32k local model) only the fixed margin is kept, and
-// output is capped at this size so an OpenRouter overcount still fits for a while before compaction.
+// 只有仍能留下至少这么多输出额度时才保留 15% 的余量。对于几乎用满的大窗口或 32k 本地模型等小窗口，只留固定余量，
+// 并将输出限制在此大小，以便在触发压缩前容纳 OpenRouter 的计数偏差。
 const MIN_OUTPUT_WITH_RATIO_MARGIN = 32768;
 const MIN_MAX_TOKENS = 1;
 
-/** Fit maxTokens into the context window, leaving room for the input being counted higher than estimated. */
+/** 将 maxTokens 限制在上下文窗口内，为输入实际计数高于估算值留出余量。 */
 export function clampMaxTokensToContext(model: Model<Api>, context: TranscriptContext, maxTokens: number): number {
 	if (model.contextWindow <= 0) return Math.max(MIN_MAX_TOKENS, maxTokens);
 	const input = estimateContextTokens(context).tokens;
@@ -79,7 +80,7 @@ export function buildBaseOptions(
 	};
 }
 
-/** Tokens always left for the answer when a thinking budget shares the response ceiling. */
+/** 思考与回答共享输出上限时，始终为回答保留的 token 数。 */
 export const MIN_ANSWER_TOKENS = 1024;
 
 export const DEFAULT_THINKING_BUDGETS: ThinkingBudgets = {
@@ -99,13 +100,13 @@ export function thinkingBudgetForLevel(reasoningLevel: ThinkingLevel, customBudg
 	return budgets[level]!;
 }
 
-/** Cap a thinking budget so at least MIN_ANSWER_TOKENS remain under a shared response ceiling. */
+/** 限制思考预算，确保共享输出上限内至少留出 MIN_ANSWER_TOKENS。 */
 export function clampThinkingBudgetToAnswerRoom(thinkingBudget: number, ceiling: number): number {
 	return Math.min(thinkingBudget, Math.max(0, ceiling - MIN_ANSWER_TOKENS));
 }
 
 export function adjustMaxTokensForThinking(
-	// Undefined means no explicit caller cap. Use the model cap and fit thinking inside it.
+	// undefined 表示调用方未设置上限。采用模型上限并让思考预算适应剩余额度。
 	baseMaxTokens: number | undefined,
 	modelMaxTokens: number,
 	reasoningLevel: ThinkingLevel,

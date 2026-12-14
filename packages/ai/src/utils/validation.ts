@@ -2,7 +2,7 @@ import { type CoercingValidator, compile } from "@earendil-works/pi-schema";
 import { formats } from "@earendil-works/pi-schema/formats";
 import type { Tool, ToolCall } from "../types.ts";
 
-// One compiled validator per schema object: tool schemas are long-lived, so the WeakMap drops entries with their tools.
+// 为每个模式对象编译一个校验器。工具模式长时间复用，借助 WeakMap 在工具释放后自动清理对应条目。
 const validatorCache = new WeakMap<object, CoercingValidator>();
 
 function getValidator(schema: Tool["parameters"]): CoercingValidator {
@@ -10,14 +10,16 @@ function getValidator(schema: Tool["parameters"]): CoercingValidator {
 	if (cached) {
 		return cached;
 	}
-	// A $ref that names nothing (a dangling definition in an MCP server's schema) rejects only values at its place,
-	// instead of making every call of the tool fail.
+	// 若 $ref 没有指向任何定义（如 MCP 服务模式中的悬空引用），仅拒绝该位置的值，避免所有工具调用都失败。
 	const validator = compile(schema, { formats, coerce: true, unresolvedRefs: "reject" });
 	validatorCache.set(schema, validator);
 	return validator;
 }
 
-/** A pi-schema error path (a JSON Pointer) as the dotted path the model sees: `/edits/0/oldText` -> `edits.0.oldText`. */
+/**
+ * 将 pi-schema 的错误路径（JSON Pointer）转为提供给模型的点分路径，
+ * 如 `/edits/0/oldText` 转为 `edits.0.oldText`。
+ */
 function formatValidationPath(pointer: string): string {
 	if (pointer === "") return "root";
 	return pointer
@@ -28,11 +30,11 @@ function formatValidationPath(pointer: string): string {
 }
 
 /**
- * Finds a tool by name and validates the tool call arguments against its JSON Schema
- * @param tools Array of tool definitions
- * @param toolCall The tool call from the LLM
- * @returns The validated arguments
- * @throws Error if tool is not found or validation fails
+ * 按名称查找工具，并按其 JSON Schema 校验工具调用参数。
+ * @param tools 工具定义数组
+ * @param toolCall 模型发起的工具调用
+ * @returns 校验通过的参数
+ * @throws 找不到工具或校验失败时抛出错误。
  */
 export function validateToolCall(tools: Tool[], toolCall: ToolCall): any {
 	const tool = tools.find((t) => t.name === toolCall.name);
@@ -43,19 +45,18 @@ export function validateToolCall(tools: Tool[], toolCall: ToolCall): any {
 }
 
 /**
- * Validates tool call arguments against the tool's JSON Schema (any JSON Schema: pi-schema's builders, TypeBox, plain
- * objects). The arguments are coerced first (pi-schema's `parse()`): models often send `"42"` for a number, a single
- * value for an array, or `null` for an omitted optional property.
- * @param tool The tool definition with its JSON Schema
- * @param toolCall The tool call from the LLM
- * @returns The validated (and potentially coerced) arguments
- * @throws Error with formatted message if validation fails
+ * 按工具的 JSON Schema 校验参数，支持 pi-schema 构建器、TypeBox 和普通对象。
+ * 先调用 pi-schema 的 `parse()` 转换类型。模型常用字符串 `"42"` 表示数字，用单个值表示数组，或用 `null` 表示省略的可选属性。
+ * @param tool 含 JSON Schema 的工具定义
+ * @param toolCall 模型发起的工具调用
+ * @returns 校验通过且必要时已经类型转换的参数
+ * @throws 校验失败时抛出包含格式化错误消息的异常。
  */
 export function validateToolArguments(tool: Tool, toolCall: ToolCall): any {
 	if (toolCall.argumentsError) {
 		throw new Error(`Invalid arguments for tool "${toolCall.name}": ${toolCall.argumentsError}`);
 	}
-	// A copy, so tools that modify their arguments never modify the tool call in the transcript.
+	// 传递副本，避免工具修改参数时更改会话记录中的工具调用。
 	const result = getValidator(tool.parameters).parse(structuredClone(toolCall.arguments));
 	if (result.ok) {
 		return result.value;

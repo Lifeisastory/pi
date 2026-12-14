@@ -111,7 +111,7 @@ describe("sampling params", () => {
 		expect(payload.top_p).toBeUndefined();
 	});
 
-	// Model defaults must apply to direct stream()/complete() calls, not only streamSimple() (#9506)
+	// 模型默认值应同时适用于直接调用 stream()、complete() 以及 streamSimple()（#9506）。
 	it.each(["openai-completions", "openai-responses"] as const)(
 		"applies model-level sampling params with request keys taking precedence for %s",
 		async (api) => {

@@ -1,15 +1,14 @@
 import type { Schema } from "@earendil-works/pi-schema";
 
 /**
- * Creates a string enum schema compatible with Google's API and other providers
- * that don't support anyOf/const patterns: `{ type: "string", enum: [...] }`.
+ * 创建形如 `{ type: "string", enum: [...] }` 的字符串枚举模式，兼容 Google API 及其他不支持 anyOf 和 const 组合的提供商。
  *
  * @example
  * const OperationSchema = StringEnum(["add", "subtract", "multiply", "divide"], {
- *   description: "The operation to perform"
+ *   description: "要执行的运算"
  * });
  *
- * type Operation = Static<typeof OperationSchema>; // "add" | "subtract" | "multiply" | "divide" (Static from @earendil-works/pi-schema)
+ * type Operation = Static<typeof OperationSchema>; // "add" | "subtract" | "multiply" | "divide" (Static 来自 @earendil-works/pi-schema)
  */
 export function StringEnum<T extends readonly string[]>(
 	values: T,

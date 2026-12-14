@@ -8,10 +8,10 @@ packages/ai/src/providers/data/
 packages/ai/src/providers/.model-generation-*/
 *.cpuprofile
 
-# Environment
+# 环境配置
 .env
 
-# Editor files
+# 编辑器文件
 .vscode/
 .zed/
 .idea/
@@ -20,7 +20,7 @@ packages/ai/src/providers/.model-generation-*/
 *.swo
 *~
 
-# Package specific
+# 各包生成的文件和本地状态
 .npm/
 coverage/
 .nyc_output/

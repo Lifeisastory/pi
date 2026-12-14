@@ -3,15 +3,14 @@ import { describe, expect, it } from "vitest";
 import { createBashTool } from "../../../src/core/tools/bash.ts";
 
 /**
- * Regression test for https://github.com/earendil-works/pi/issues/11613
+ * 回归测试，详见 https://github.com/earendil-works/pi/issues/11613
  *
- * The bash tool waits for stdout/stderr to close, not only for the shell to exit (#5303). A background
- * process that inherited those pipes and keeps writing keeps the tool waiting after the shell exited.
- * When the timeout then hit, the tool reported only "Command timed out", so the shell's real exit code
- * and the fact that it had already finished were lost. The tool now reports both.
+ * Bash 工具除了等 Shell 退出，还要等待标准输出和标准错误管道关闭（#5303）。后台进程若继承这些管道并持续写入，
+ * Shell 退出后工具仍会等待。之前超时时只报告 "Command timed out"，
+ * 丢失了 Shell 已结束及其真实退出码的信息。现在应同时报告两者。
  *
- * Unix only: on Windows the deadline cannot kill background processes once the shell pid is gone, so the
- * tool keeps waiting until their output pauses; this test would hang there.
+ * 仅在 Unix 上运行。Windows 上一旦 Shell 的 PID 消失，超时处理就无法终止其后台进程。
+ * 工具会一直等到输出暂停，导致此测试挂起。
  */
 describe.skipIf(process.platform === "win32")("issue #11613 bash timeout after the shell exited", () => {
 	const bashTool = createBashTool(tmpdir());
@@ -26,8 +25,8 @@ describe.skipIf(process.platform === "win32")("issue #11613 bash timeout after t
 	}
 
 	it("reports the shell's exit code when background processes kept writing until the timeout", async () => {
-		// One process writes the ticks: a shell loop starts a `sleep` per tick, which on a loaded macOS runner can
-		// take longer than the tool's 100 ms wait for output after the shell exited, and the tool then returns early.
+		// 由单个进程定时写入。在负载较高的 macOS 上，
+		// Shell 循环每次启动一个 `sleep` 的耗时可能超过 Shell 退出后的 100 毫秒输出等待期，导致工具过早返回。
 		const ticker = `"${process.execPath}" -e "setInterval(() => console.log('tick'), 20)"`;
 		const message = await runExpectingTimeout(`${ticker} & sleep 0.2; echo boom >&2; exit 3`, 1);
 		expect(message).toContain("boom");

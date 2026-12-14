@@ -40,8 +40,8 @@ afterEach(() => {
 	vi.unstubAllEnvs();
 });
 
-// nodejs/node#36790: runnable Store aliases pass access(F_OK) but fail the extra
-// stat check existsSync performs on Windows only.
+// nodejs/node#36790：可执行的商店应用别名能通过 access(F_OK)，
+// 却无法通过 existsSync 在 Windows 上额外执行的 stat 检查。
 describe("Windows Store shell aliases", () => {
 	beforeEach(() => {
 		stubPlatform("win32");
@@ -75,9 +75,7 @@ describe("Windows Store shell aliases", () => {
 	});
 });
 
-// The access(F_OK) check is intentionally used on every platform, matching
-// harness-v2 (packages/durable/src/env/node.ts pathExists). On Unix it is the
-// same syscall existsSync already performs.
+// 各平台统一使用 access(F_OK)。在 Unix 上它与 existsSync 调用同一系统接口。
 describe("Unix shell existence checks", () => {
 	beforeEach(() => {
 		stubPlatform("linux");

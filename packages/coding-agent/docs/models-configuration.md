@@ -1,10 +1,10 @@
-# Models and API keys
+# 模型与 API 密钥
 
-Pi reads built-in chat models and a local `models.json` from the [agent directory](configuration.md). The CLI uses API keys. See [authentication commands](../README.md#models-and-api-keys) for login, logout and local credential checks.
+Pi 加载内置对话模型和[智能体目录](configuration.md)中的本地 `models.json`。CLI 使用 API 密钥认证。登录、退出和本地凭据检查见[认证命令](../README.md#模型与-api-密钥)。
 
-## Add a compatible endpoint
+## 添加兼容端点
 
-Choose an endpoint you trust. Put its key in the environment variable named by `apiKey`. Replace the example URL and ID with values supported by your endpoint.
+请选择可信端点，把密钥存入 `apiKey` 指定的环境变量，并将示例地址和模型 ID 替换为端点支持的值。
 
 ```json
 {
@@ -21,16 +21,16 @@ Choose an endpoint you trust. Put its key in the environment variable named by `
 }
 ```
 
-Use `pi --list-models --provider office` to check selection and `pi --model office/code-model` to start a session. Listing models checks local availability. It does not verify endpoint access.
+使用 `pi --list-models --provider office` 检查模型列表，用 `pi --model office/code-model` 启动会话。列出模型时只检查本地配置，不验证端点连通性。
 
-| API | Example base URL | Endpoint |
+| API | 基础地址示例 | 请求路径 |
 | --- | --- | --- |
 | `openai-completions` | `https://example.test/v1` | `/v1/chat/completions` |
 | `openai-responses` | `https://example.test/v1` | `/v1/responses` |
 | `anthropic-messages` | `https://example.test` | `/v1/messages` |
 
-## Change a built-in model
+## 修改内置模型
 
-Use the existing provider ID to override a built-in provider. Provider-level `api` and `baseUrl` affect inherited models. Use `modelOverrides` for fields on existing model IDs, or `models` to declare additional IDs. Setting the correct context window matters for [compaction](compaction.md).
+使用已有的提供商 ID 可覆盖内置配置。提供商级别的 `api` 和 `baseUrl` 会影响继承该配置的模型。通过 `modelOverrides` 修改现有模型的字段，通过 `models` 声明新模型 ID。请准确设置上下文窗口，确保[上下文压缩](compaction.md)正常工作。
 
-The [JSON Schema](../schemas/models.schema.json) lists supported fields. Regenerate it after editing the model schemas with `npm run generate:schemas --workspace packages/coding-agent` in the repository root. See [catalog generation](../../ai/catalog/README.md) for built-in models.
+支持的字段见 [JSON Schema](../schemas/models.schema.json)。修改模型配置模式后，在仓库根目录执行 `npm run generate:schemas --workspace packages/coding-agent` 重新生成文件。内置模型的生成方式见[模型目录指南](../../ai/catalog/README.md)。

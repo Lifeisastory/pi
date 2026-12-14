@@ -29,7 +29,7 @@ THE SOFTWARE.
 const RelativeJsonPointer = /^(?:0|[1-9][0-9]*)(?:#|(?:\/(?:[^~/]|~0|~1)*)*)$/;
 
 /**
- * Returns true if the value is a relative json pointer
+ * 判断值是否为相对 JSON 指针。
  * @specification https://datatracker.ietf.org/doc/html/rfc6901
  * @source https://github.com/ajv-validator/ajv-formats
  */

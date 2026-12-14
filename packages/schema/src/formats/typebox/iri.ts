@@ -29,35 +29,27 @@ THE SOFTWARE.
 // deno-lint-ignore-file no-control-regex
 
 const IpvFutureMatchMaxLength = 2048;
-const IpvFutureMatch = /\[[vV][0-9a-fA-F]+\.[^\]]+\]/; // Guarded By IpvFutureMatchMaxLength
+const IpvFutureMatch = /\[[vV][0-9a-fA-F]+\.[^\]]+\]/; // 由 IpvFutureMatchMaxLength 限制输入长度。
 const InvalidIriChars = /[\x00-\x20<>^`{|}\\]/;
 const InvalidPercentEncoding = /%(?![0-9a-fA-F]{2})/;
 
 // ------------------------------------------------------------------
-// NarrowIpvFuture
-//
-// Substitutes an IPvFuture address with a standard IPv6 loopback
-// address ([::1]). We do this because the native URL.canParse
-// (WHATWG standard) rejects IPvFuture literals, which are
-// otherwise valid in RFC 3987. Because regex substitution can
-// be expensive on large strings, this operation is strictly
-// limited to inputs under a defined length threshold.
-//
-// (review-optimization)
-//
+// NarrowIpvFuture 把 IPvFuture 地址临时替换为标准 IPv6 回环地址 [::1]。RFC
+// 3987 允许 IPvFuture 字面量，但原生 URL.canParse 按 WHATWG 标准会拒绝它。
+// 长字符串上的正则替换开销较高，因此仅在输入长度低于阈值时执行。（review-optimization）
 // ------------------------------------------------------------------
 function NarrowIpvFuture(value: string): string {
 	return value.length < IpvFutureMatchMaxLength ? value.replace(IpvFutureMatch, "[::1]") : value;
 }
 /**
- * Returns true if the value is a valid Internationalized Resource Identifier.
+ * 判断值是否为有效的国际化资源标识符（IRI）。
  * @specification https://datatracker.ietf.org/doc/html/rfc3987
  */
 export function IsIri(value: string): boolean {
-	// 1. Reject strings containing unencoded whitespace or illegal control characters.
+	// 1. 拒绝含有未编码空白或非法控制字符的字符串。
 	if (InvalidIriChars.test(value)) return false;
-	// 2. Reject malformed percent-encoding triplets.
+	// 2. 拒绝格式错误的百分号编码三元组。
 	if (InvalidPercentEncoding.test(value)) return false;
-	// 3. Delegate to the native URL parser, patching the IPvFuture edge case beforehand.
+	// 3. 先处理 IPvFuture 特例，再交给原生 URL 解析器。
 	return URL.canParse(NarrowIpvFuture(value));
 }

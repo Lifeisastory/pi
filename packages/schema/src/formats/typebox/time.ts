@@ -29,13 +29,13 @@ THE SOFTWARE.
 const TIME = /^(\d\d):(\d\d):(\d\d)(?:\.\d+)?(?:([Zz])|([+-])(\d\d):(\d\d))?$/;
 
 /**
- * Returns true if the value is an ISO time string
+ * 判断值是否为 ISO 时间字符串。
  * @specification https://datatracker.ietf.org/doc/html/rfc3339
  */
 export function IsTime(value: string, strictTimeZone: boolean = true): boolean {
 	const matches = TIME.exec(value);
 	if (!matches) return false;
-	// Require timezone offset or 'Z'/'z' when strictTimeZone is true
+	// strictTimeZone 为 true 时必须带有时区偏移量或 'Z'、'z'。
 	if (strictTimeZone && !matches[4] && !matches[5]) return false;
 	const hr = +matches[1];
 	const min = +matches[2];
@@ -47,7 +47,7 @@ export function IsTime(value: string, strictTimeZone: boolean = true): boolean {
 		if (tzH > 23 || tzM > 59) return false;
 	}
 	if (sec < 60) return true;
-	// Leap second handling: must normalize to 23:59:60 UTC (1439 total UTC minutes)
+	// 处理闰秒时，换算到 UTC 后必须为 23:59:60（自零时起共 1439 分钟）。
 	const tzSign = matches[5] === "-" ? -1 : 1;
 	const tzH = +(matches[6] || 0);
 	const tzM = +(matches[7] || 0);

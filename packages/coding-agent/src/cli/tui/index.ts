@@ -1,3 +1,5 @@
+/** 全屏终端控制器。管理输入、命令和视图切换，通过会话订阅智能体事件。 */
+
 import { existsSync } from "node:fs";
 import { basename, resolve } from "node:path";
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
@@ -46,6 +48,7 @@ const commands = [
 
 type Options = CodingAgentOptions & { sessionManager: SessionManager };
 
+/** 按活动消息估算当前窗口占用，按全部已保存记录累计用量，避免压缩后漏算历史费用。 */
 function metrics(options: Options, messages: Parameters<typeof estimateContextTokens>[0]) {
 	const entries = options.sessionManager.getEntries();
 	const { tokens } = estimateContextTokens(messages, entries);
@@ -64,6 +67,7 @@ function metrics(options: Options, messages: Parameters<typeof estimateContextTo
 	return { usage, percent, context: `Context ~${tokens} / ${window} tokens (${percent})` };
 }
 
+/** 接管终端直到退出。运行时由调用方管理，本函数负责释放会话、订阅和终端状态。 */
 export async function runTui(
 	ui: TuiAltScreen,
 	signal: AbortSignal,
@@ -148,6 +152,7 @@ export async function runTui(
 	}
 	let unsubscribe = subscribe();
 
+	/** 先构造新会话，成功后再切换订阅，防止初始化失败时旧会话失去事件接收方。 */
 	async function replace(manager: SessionManager, model: Options["model"], level?: ThinkingLevel) {
 		const next = { ...options, sessionManager: manager, model, thinkingLevel: level };
 		const replacement = createCodingAgent(next);
@@ -357,6 +362,7 @@ export async function runTui(
 		interrupt();
 		finish();
 	}
+	/** 区分本地命令、任务和执行中的补充指令。忙碌时保留尚不能提交的草稿。 */
 	function submit(raw: string) {
 		const text = raw.trim();
 		if (!text || closed) return;
@@ -431,6 +437,7 @@ export async function runTui(
 		showHistory();
 		refreshBranch();
 		await done;
+		// 交还终端前先处理残留按键，避免按键释放序列泄漏到外层 Shell。
 		await ui.terminal.drainInput();
 	} finally {
 		signal.removeEventListener("abort", exit);

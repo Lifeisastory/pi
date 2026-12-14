@@ -1,6 +1,5 @@
-// Check factories: each returns a closure that captures only its arguments, never the compiler, so a compiled
-// schema keeps no compile-time state alive. Leaf checks (a type, a const, an enum, bounds) are registered with a code
-// and an argument, so object and array loops run them inline instead of calling them.
+// 检查函数工厂返回的闭包只捕获参数，不捕获编译器，因而编译完成后可以释放编译期间的状态。类型、常量、
+// 枚举和边界等叶节点检查用操作码和参数登记，便于在对象和数组的遍历中内联执行。
 
 import type { Check } from "./types.ts";
 
@@ -17,15 +16,16 @@ const IS_BIGINT: Check = (v) => typeof v === "bigint";
 const IS_UNDEFINED: Check = (v) => v === undefined;
 export const IS_OBJECT: Check = (v) => isObject(v);
 
-/** Whether `v` is a JSON object: not null, an array or bytes. */
+/** 判断 `v` 是否为 JSON 对象，排除 null、数组和字节序列。 */
 export function isObject(v: unknown): v is Record<string, unknown> {
 	return typeof v === "object" && v !== null && !Array.isArray(v) && !(v instanceof Uint8Array);
 }
 
 /**
- * The check of a `type` name. `bytes` (a Uint8Array), `bigint` (TypeBox's `Type.BigInt`) and `undefined` (TypeBox's
- * `Type.Undefined`) extend JSON Schema for values that never pass through JSON. A `number` is finite, as in TypeBox:
- * JSON has no NaN or Infinity, so only a value built in code can be one.
+ * 按 `type` 名称选择检查函数。`bytes`（Uint8Array）、`bigint`（TypeBox 的
+ * `Type.BigInt`）和 `undefined`（`Type.Undefined`）扩展了 JSON Schema，
+ * 以支持不经过 JSON 的值。与 TypeBox 一样，`number` 只接受有限数。NaN 和 Infinity
+ * 只能由代码生成，JSON 无法表示。
  */
 export const TYPE_CHECKS: ReadonlyMap<string, Check> = new Map([
 	["string", IS_STRING],
@@ -41,8 +41,8 @@ export const TYPE_CHECKS: ReadonlyMap<string, Check> = new Map([
 ]);
 
 /**
- * A leaf check as a code and its argument, which object and array loops run by `leafOk` instead of calling the
- * check: a call through a list of checks is not inlined, a switch is.
+ * 用操作码和参数表示叶节点检查。遍历对象和数组时通过 `leafOk` 执行，便于内联 switch 分支。
+ * 通过函数列表间接调用时无法内联。
  */
 export type Leaf = readonly [code: number, arg: unknown];
 
@@ -55,7 +55,7 @@ const leaves = new WeakMap<Check, Leaf>([
 	[ALWAYS, [6, undefined]],
 ]);
 
-/** The leaf form of `check`, undefined when it is not a leaf. */
+/** 返回 `check` 对应的叶节点表示，非叶节点返回 undefined。 */
 export function leafOf(check: Check): Leaf | undefined {
 	return leaves.get(check);
 }
@@ -65,7 +65,7 @@ function leaf(code: number, arg: unknown, check: Check): Check {
 	return check;
 }
 
-/** Bounds of a number or a string length leaf. */
+/** 数值或字符串长度叶节点的边界。 */
 class Bounds {
 	readonly min: number;
 	readonly max: number;
@@ -80,7 +80,7 @@ class Bounds {
 	}
 }
 
-// Codes 1-6 are the bare types and `true`; the others read their argument.
+// 操作码 1 到 6 表示基本类型和 `true`，其他操作码会读取参数。
 function leafOk(code: number, x: unknown, arg: unknown): boolean {
 	switch (code) {
 		case 1:
@@ -119,18 +119,18 @@ function inBounds(x: number, b: Bounds): boolean {
 	return x >= b.min && x <= b.max && x > b.xmin && x < b.xmax;
 }
 
-/** Whether a combined object or array check also checks the type: not at all, strictly, or passing other types. */
+/** 对象或数组的组合检查如何判断类型，可跳过类型检查、严格限定类型或放行其他类型。 */
 export const GUARD_NONE = 0;
 export const GUARD_STRICT = 1;
 export const GUARD_LOOSE = 2;
 export type Guard = typeof GUARD_NONE | typeof GUARD_STRICT | typeof GUARD_LOOSE;
 
-/** Flags of a declared property in an object check's entries: its leaf code and two bits. */
+/** 对象检查中已声明属性的标志，由叶节点操作码和两个标志位组成。 */
 export const CODE = 15;
 export const REQUIRED = 16;
 export const INHERITED = 32;
 
-/** All of `parts`; two and three parts get closures without a loop. */
+/** 要求 `parts` 全部通过。只有两项或三项时使用无循环的专用闭包。 */
 export function and(parts: readonly Check[]): Check {
 	switch (parts.length) {
 		case 0:
@@ -153,12 +153,12 @@ export function and(parts: readonly Check[]): Check {
 	}
 }
 
-/** A check whose implementation is set later: the indirection a recursive reference goes through. */
+/** 供递归引用间接调用的检查函数，实际实现稍后填入。 */
 export function indirect(slot: { check: Check | undefined }): Check {
 	return (v) => (slot.check as Check)(v);
 }
 
-/** `check` with `uri` pushed onto the dynamic scope while it runs (only for schemas with `$dynamicRef`). */
+/** 执行 `check` 时将 `uri` 压入动态作用域，仅用于含 `$dynamicRef` 的模式。 */
 export function scopedCheck(scope: string[], uri: string, check: Check): Check {
 	return (v) => {
 		scope.push(uri);
@@ -168,7 +168,7 @@ export function scopedCheck(scope: string[], uri: string, check: Check): Check {
 	};
 }
 
-/** Any of the named types. */
+/** 接受任一指定类型。 */
 export function typeCheck(types: readonly unknown[]): Check {
 	if (types.length === 1) return (typeof types[0] === "string" ? TYPE_CHECKS.get(types[0]) : undefined) ?? NEVER;
 	return maskCheck(typeMask(types));
@@ -187,14 +187,14 @@ const TYPE_BITS: ReadonlyMap<string, number> = new Map([
 	["undefined", 512],
 ]);
 
-/** The bits of the named types; unknown names add none. */
+/** 将指定类型编码为位掩码，忽略未知的类型名。 */
 export function typeMask(types: readonly unknown[]): number {
 	let mask = 0;
 	for (const t of types) if (typeof t === "string") mask |= TYPE_BITS.get(t) ?? 0;
 	return mask;
 }
 
-/** The type bits of `v`: an integer has the bits of `number` and `integer`; NaN and Infinity have neither. */
+/** `v` 对应的类型位。整数同时具有 `number` 和 `integer` 位，NaN 和 Infinity 两者都不具备。 */
 function typeBits(v: unknown): number {
 	switch (typeof v) {
 		case "string":
@@ -218,24 +218,24 @@ function maskCheck(mask: number): Check {
 	return leaf(9, mask, (v) => (typeBits(v) & mask) !== 0);
 }
 
-/** `anyOf` whose bare-type branches have the types of `mask`: those by one type test, the others by their checks. */
+/** 对 `anyOf` 中只指定类型的分支，用 `mask` 合并为一次类型检查。其余分支各自检查。 */
 export function maskedAnyCheck(mask: number, checks: readonly Check[]): Check {
 	if (checks.length === 0) return maskCheck(mask);
 	const rest = checks.length === 1 ? checks[0] : anyCheck(checks);
 	return (v) => (typeBits(v) & mask) !== 0 || rest(v);
 }
 
-/** A Uint8Array within the length bounds. */
+/** 长度在指定范围内的 Uint8Array。 */
 export function bytesCheck(min: number, max: number): Check {
 	return (v) => v instanceof Uint8Array && v.length >= min && v.length <= max;
 }
 
-/** The number of Unicode code points of `s`: JSON Schema string lengths count code points, not UTF-16 units. */
+/** 计算 `s` 的 Unicode 码点数。JSON Schema 按码点计算字符串长度，不能直接使用 UTF-16 码元数。 */
 export function codePoints(s: string): number {
 	let n = 0;
 	for (let i = 0; i < s.length; i++, n++) {
 		const c = s.charCodeAt(i);
-		// A high surrogate starts a pair only when a low surrogate follows; an unpaired one is a code point of its own.
+		// 高代理码元后紧接低代理码元才构成一对。未配对的代理码元单独算一个码点。
 		if (c >= 0xd800 && c <= 0xdbff && i + 1 < s.length) {
 			const next = s.charCodeAt(i + 1);
 			if (next >= 0xdc00 && next <= 0xdfff) i++;
@@ -244,7 +244,7 @@ export function codePoints(s: string): number {
 	return n;
 }
 
-// UTF-16 units bound code points from both sides (units / 2 <= points <= units), so most strings need no count.
+// 码点数介于 UTF-16 码元数的一半和全部之间，多数字符串可直接据此判定长度是否合规。
 function lengthOk(s: string, min: number, max: number): boolean {
 	const units = s.length;
 	if (units < min) return false;
@@ -252,7 +252,7 @@ function lengthOk(s: string, min: number, max: number): boolean {
 	return units <= max || codePoints(s) <= max;
 }
 
-/** The string keywords: length bounds, pattern and format. */
+/** 检查字符串长度、正则表达式和格式。 */
 export function stringCheck(
 	strict: boolean,
 	min: number,
@@ -276,12 +276,12 @@ export function stringCheck(
 	};
 }
 
-/** A number bound: a number, or a bigint (TypeBox's `Type.BigInt` writes its bounds as bigints). */
+/** 数值边界可以是 number 或 bigint。TypeBox 的 `Type.BigInt` 使用 bigint 表示边界。 */
 export type Bound = number | bigint;
 
 /**
- * The number keywords, for numbers and bigints alike (as TypeBox applies them): bounds of either kind compare with
- * values of either kind. `mode`: 0 passes other types, 1 requires a number, 2 an integer, 3 a bigint.
+ * 按 TypeBox 规则检查 number 和 bigint。两类边界均可与两类值比较。`mode` 为 0
+ * 时放行其他类型，为 1、2、3 时分别要求 number、整数、bigint。
  */
 export function numberCheck(
 	mode: 0 | 1 | 2 | 3,
@@ -304,11 +304,12 @@ export function numberCheck(
 }
 
 /**
- * Whether `v` is a multiple of `d`, exactly for decimals: 0.0075 / 0.0001 is 74.99999999999999 in floating point. With
- * a bigint on either side, exact integer arithmetic; a bigint is no multiple of 0 or of a fraction.
+ * 精确判断 `v` 是否为 `d` 的整数倍。浮点运算中 0.0075 / 0.0001 会得到
+ * 74.99999999999999。任一参数为 bigint 时使用精确整数运算，bigint
+ * 与零或非整数的倍数检查返回 false。
  *
- * Deliberately unlike TypeBox, which throws there (`BigInt(0.5)`, division by zero): a check answers for every value
- * and never throws, and no real schema pairs a bigint with a fractional or zero `multipleOf`.
+ * TypeBox 会在这些情况下抛错（如 `BigInt(0.5)` 或除以零）。这里要求对任何值都返回检查结果，
+ * 实际模式通常也不会为 bigint 指定小数或零作为 `multipleOf`。
  */
 export function isMultiple(v: Bound, d: Bound): boolean {
 	if (typeof v === "bigint" || typeof d === "bigint") {
@@ -332,20 +333,20 @@ function decimal(x: number): [bigint, number] {
 	return [BigInt(mantissa.replace(".", "")), Number(exponent) - fraction];
 }
 
-/** `inner` for objects; other values pass unless `strict`. */
+/** 用 `inner` 检查对象，除非启用 `strict`，否则放行其他值。 */
 export function guardObject(inner: Check, strict: boolean): Check {
 	return strict ? (v) => isObject(v) && inner(v) : (v) => !isObject(v) || inner(v);
 }
 
-/** `inner` for arrays; other values pass unless `strict`. */
+/** 用 `inner` 检查数组，除非启用 `strict`，否则放行其他值。 */
 export function guardArray(inner: Check, strict: boolean): Check {
 	return strict ? (v) => Array.isArray(v) && inner(v) : (v) => !Array.isArray(v) || inner(v);
 }
 
 /**
- * An object with declared properties: `entries` is `[key, check, flags]` per property. The value's own keys are
- * walked with for...in (whose `o[k]` V8 reads from the enum cache, unlike a load by a name from a list), each found
- * among the declared names; `closed` rejects any other key. A property whose value is `undefined` counts as absent.
+ * 检查已声明属性的对象，`entries` 为每个属性存储 `[key, check, flags]`。通过
+ * for...in 遍历对象自身的键并在声明中查找，启用 `closed` 时拒绝其他键。这样 V8 可以从枚举缓存读取
+ * `o[k]`，避免按名称列表逐个取值。值为 `undefined` 的可选属性视为缺失。
  */
 export function declaredObject(
 	entries: readonly unknown[],
@@ -356,12 +357,12 @@ export function declaredObject(
 	const n = entries.length;
 	return (v) => {
 		if (guard !== GUARD_NONE && !isObject(v)) return guard === GUARD_LOOSE;
-		// Guarded: by the check above, or by the caller for GUARD_NONE.
+		// 类型已由上方的检查保证。使用 GUARD_NONE 时由调用方保证。
 		const o = v as Record<string, unknown>;
 		let required = 0;
 		let next = 0;
 		for (const k in o) {
-			// Keys usually come in the declared order: try the entry after the last match before searching.
+			// 键通常按声明顺序出现，先尝试上次匹配项的下一项，再进行搜索。
 			let i = next;
 			if (entries[i] !== k) {
 				i = 0;
@@ -374,8 +375,8 @@ export function declaredObject(
 			next = i + 3;
 			const x = o[k];
 			const f = entries[i + 2] as number;
-			// An optional property set to undefined counts as absent; a required one is present, and its schema decides
-			// whether undefined is a value of it (TypeBox's Type.Undefined, Unknown, Any).
+			// 值为 undefined 的可选属性视为缺失。必填属性则视为存在，由模式决定是否接受 undefined（如
+			// TypeBox 的 Type.Undefined、Unknown 和 Any）。
 			if (x === undefined && !(f & REQUIRED)) continue;
 			const c = f & CODE;
 			if (c !== 0 ? !leafOk(c, x, entries[i + 1]) : !(entries[i + 1] as Check)(x)) return false;
@@ -385,7 +386,7 @@ export function declaredObject(
 	};
 }
 
-/** An object with declared properties, required keys not declared, pattern properties and additional properties. */
+/** 检查对象的已声明属性、未声明但必填的键、匹配正则表达式的属性和额外属性。 */
 export function openObject(
 	entries: readonly unknown[],
 	keys: readonly string[],
@@ -402,7 +403,7 @@ export function openObject(
 			const k = entries[i] as string;
 			const x = o[k];
 			const f = entries[i + 2] as number;
-			// Absent, or an optional property set to undefined (which counts as absent); see declaredObject.
+			// 属性缺失，或可选属性值为 undefined（也视为缺失），见 declaredObject。
 			if ((x === undefined && !(f & REQUIRED && Object.hasOwn(o, k))) || (f & INHERITED && !Object.hasOwn(o, k))) {
 				if (f & REQUIRED) return false;
 				continue;
@@ -426,7 +427,7 @@ export function openObject(
 	};
 }
 
-/** Every property name passes `check` (`v` is an object). */
+/** 检查 `v` 的所有属性名是否均通过 `check`，已知 `v` 为对象。 */
 export function propertyNamesCheck(check: Check): Check {
 	return (v) => {
 		for (const k in v as object) if (!check(k)) return false;
@@ -434,7 +435,7 @@ export function propertyNamesCheck(check: Check): Check {
 	};
 }
 
-/** `minProperties` and `maxProperties` (`v` is an object). */
+/** 检查对象 `v` 的 `minProperties` 和 `maxProperties`。 */
 export function propertyCountCheck(min: number, max: number): Check {
 	return (v) => {
 		let n = 0;
@@ -443,7 +444,7 @@ export function propertyCountCheck(min: number, max: number): Check {
 	};
 }
 
-/** `dependentRequired` (`v` is an object). */
+/** 检查对象 `v` 的 `dependentRequired`。 */
 export function dependentRequiredCheck(entries: readonly (readonly [string, readonly string[]])[]): Check {
 	return (v) => {
 		const o = v as object;
@@ -453,7 +454,7 @@ export function dependentRequiredCheck(entries: readonly (readonly [string, read
 	};
 }
 
-/** `dependentSchemas` (`v` is an object). */
+/** 检查对象 `v` 的 `dependentSchemas`。 */
 export function dependentSchemasCheck(entries: readonly (readonly [string, Check])[]): Check {
 	return (v) => {
 		for (const [k, check] of entries) if (Object.hasOwn(v as object, k) && !check(v)) return false;
@@ -463,7 +464,7 @@ export function dependentSchemasCheck(entries: readonly (readonly [string, Check
 
 const NO_LEAF: Leaf = [0, undefined];
 
-/** The common array: guard, length bounds, prefix items and the items after them, in one closure. */
+/** 常见数组只需一个闭包即可检查类型、长度、前缀元素及其后的各项。 */
 export function listCheck(
 	guard: Guard,
 	min: number,
@@ -489,17 +490,17 @@ export function listCheck(
 	};
 }
 
-/** Prefix items and the items after them (`v` is an array). */
+/** 检查数组 `v` 的前缀元素及其后的各项。 */
 export function itemsCheck(prefix: readonly Check[], rest: Check | undefined): Check {
 	return listCheck(GUARD_NONE, 0, Number.POSITIVE_INFINITY, prefix, rest);
 }
 
-/** `minItems` and `maxItems` (`v` is an array). */
+/** 检查数组 `v` 的 `minItems` 和 `maxItems`。 */
 export function lengthCheck(min: number, max: number): Check {
 	return (v) => (v as unknown[]).length >= min && (v as unknown[]).length <= max;
 }
 
-/** `contains` with its bounds (`v` is an array). */
+/** 检查数组 `v` 的 `contains` 及匹配数量范围。 */
 export function containsCheck(check: Check, min: number, max: number): Check {
 	return (v) => {
 		const list = v as unknown[];
@@ -509,14 +510,14 @@ export function containsCheck(check: Check, min: number, max: number): Check {
 	};
 }
 
-/** `uniqueItems` (`v` is an array). */
+/** 检查数组 `v` 是否满足 `uniqueItems`。 */
 export function uniqueCheck(v: unknown): boolean {
 	const list = v as unknown[];
 	for (let i = 1; i < list.length; i++) for (let j = 0; j < i; j++) if (deepEqual(list[i], list[j])) return false;
 	return true;
 }
 
-/** `enum`: up to 8 primitives by a scan, more by a Set, objects and arrays by deep equality. */
+/** 检查 `enum` 时，基本类型值不超过 8 个就顺序查找，更多时用 Set，对象和数组按深度相等判断。 */
 export function enumCheck(values: readonly unknown[]): Check {
 	const primitives = values.filter((x) => typeof x !== "object" || x === null);
 	if (primitives.length === values.length && primitives.length <= 8) {
@@ -530,13 +531,13 @@ export function enumCheck(values: readonly unknown[]): Check {
 	return (v) => set.has(v) || (typeof v === "object" && objects.some((o) => deepEqual(v, o)));
 }
 
-/** `const`. */
+/** 检查是否等于 `const` 指定的值。 */
 export function constCheck(value: unknown): Check {
 	if (typeof value !== "object" || value === null) return leaf(7, value, (v) => v === value);
 	return (v) => deepEqual(v, value);
 }
 
-/** `anyOf`. */
+/** 检查是否至少满足 `anyOf` 中的一个分支。 */
 export function anyCheck(checks: readonly Check[]): Check {
 	return (v) => {
 		for (let i = 0; i < checks.length; i++) if (checks[i](v)) return true;
@@ -544,7 +545,7 @@ export function anyCheck(checks: readonly Check[]): Check {
 	};
 }
 
-/** `oneOf`. */
+/** 检查是否恰好满足 `oneOf` 中的一个分支。 */
 export function oneCheck(checks: readonly Check[]): Check {
 	return (v) => {
 		let n = 0;
@@ -553,17 +554,17 @@ export function oneCheck(checks: readonly Check[]): Check {
 	};
 }
 
-/** `not`. */
+/** 对 `not` 中子模式的检查结果取反。 */
 export function notCheck(check: Check): Check {
 	return (v) => !check(v);
 }
 
-/** `if`, `then` and `else`. */
+/** 按 `if` 的结果选择执行 `then` 或 `else`。 */
 export function ifCheck(cond: Check, then: Check, otherwise: Check): Check {
 	return (v) => (cond(v) ? then(v) : otherwise(v));
 }
 
-/** A union of objects tagged by a const on `key`: the tag selects the one branch that can match. */
+/** 以 `key` 的常量值为标签的对象联合类型。标签选出唯一可能匹配的分支。 */
 export function taggedCheck(key: string, tags: readonly unknown[], checks: readonly Check[]): Check {
 	return (v) => {
 		if (!isObject(v)) return false;
@@ -574,8 +575,8 @@ export function taggedCheck(key: string, tags: readonly unknown[], checks: reado
 }
 
 /**
- * JSON equality, as `const`, `enum` and `uniqueItems` compare: the same primitives, arrays with equal items in order,
- * objects with the same keys and equal values (key order does not matter).
+ * 按 `const`、`enum` 和 `uniqueItems` 的规则判断 JSON 值是否相等。基本类型值必须相同，
+ * 数组各项按顺序相等，对象的键集合相同且对应值相等，键的顺序不限。
  */
 export function deepEqual(a: unknown, b: unknown): boolean {
 	if (a === b) return true;

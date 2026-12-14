@@ -29,7 +29,7 @@ THE SOFTWARE.
 import * as Pattern from "../pattern/pattern.ts";
 
 // ------------------------------------------------------------------
-// PunyCode (RFC 3492)
+// Punycode 编解码（RFC 3492）
 // ------------------------------------------------------------------
 const PUNYCODE_BASE = 36;
 const PUNYCODE_TMIN = 1;
@@ -40,19 +40,19 @@ const PUNYCODE_INITIAL_BIAS = 72;
 const PUNYCODE_INITIAL_N = 128;
 
 // ------------------------------------------------------------------
-// ThrowDontCare
+// ThrowDontCare 处理无需区分原因的编码错误。
 // ------------------------------------------------------------------
 function ThrowDontCare(): never {
 	throw null;
 }
 // ------------------------------------------------------------------
-// IsAcePrefixed
+// IsAcePrefixed 判断是否带有 ACE 前缀。
 // ------------------------------------------------------------------
 export function IsAcePrefixed(value: string): boolean {
 	return value.toLowerCase().startsWith("xn--");
 }
 // ------------------------------------------------------------------
-// Adapt
+// Adapt 根据上次增量调整偏置。
 // ------------------------------------------------------------------
 function Adapt(delta: number, numPoints: number, firstTime: boolean): number {
 	delta = firstTime ? Math.floor(delta / PUNYCODE_DAMP) : delta >> 1;
@@ -65,7 +65,7 @@ function Adapt(delta: number, numPoints: number, firstTime: boolean): number {
 	return k + Math.floor(((PUNYCODE_BASE - PUNYCODE_TMIN + 1) * delta) / (delta + PUNYCODE_SKEW));
 }
 // ------------------------------------------------------------------
-// Decode
+// Decode 将 Punycode 解码为 Unicode。
 // ------------------------------------------------------------------
 export function Decode(value: string): string {
 	const output: number[] = [];
@@ -76,7 +76,7 @@ export function Decode(value: string): string {
 	if (delimIdx > 0) {
 		for (let j = 0; j < delimIdx; j++) {
 			const cp = value.charCodeAt(j);
-			if (cp >= 128) ThrowDontCare(); // throw new Error('Invalid punycode: non-basic before delimiter')
+			if (cp >= 128) ThrowDontCare(); // throw new Error('Punycode 无效，分隔符前有非基本字符')
 			output.push(cp);
 		}
 	}
@@ -86,15 +86,15 @@ export function Decode(value: string): string {
 		let w = 1;
 		let k = PUNYCODE_BASE;
 		while (true) {
-			if (inIdx >= value.length) ThrowDontCare(); // throw new Error('Invalid punycode: unexpected end of input')
+			if (inIdx >= value.length) ThrowDontCare(); // throw new Error('Punycode 无效，输入提前结束')
 			const ch = value.charCodeAt(inIdx++);
 			let digit: number;
 			if (ch >= 0x61 && ch <= 0x7a)
 				digit = ch - 0x61; // a-z => 0-25
 			else if (ch >= 0x30 && ch <= 0x39)
 				digit = ch - 0x30 + 26; // 0-9 => 26-35
-			// else if (ch >= 0x41 && ch <= 0x5a) digit = ch - 0x41 // A-Z => 0-25 // (no-spec-coverage)
-			else ThrowDontCare(); // throw new Error('Invalid punycode: bad digit character')
+			// else if (ch >= 0x41 && ch <= 0x5a) digit = ch - 0x41 // A-Z => 0-25 // （规范测试未覆盖）
+			else ThrowDontCare(); // throw new Error('Punycode 无效，数字字符不合法')
 			i += digit * w;
 			const t = k <= bias ? PUNYCODE_TMIN : k >= bias + PUNYCODE_TMAX ? PUNYCODE_TMAX : k - bias;
 			if (digit < t) break;
@@ -111,26 +111,23 @@ export function Decode(value: string): string {
 	return String.fromCodePoint(...output);
 }
 // ------------------------------------------------------------------
-// DigitToChar
+// DigitToChar 将数字映射到编码字符。
 // ------------------------------------------------------------------
 function DigitToChar(digit: number): string {
 	return digit < 26 ? String.fromCharCode(digit + 0x61) : String.fromCharCode(digit - 26 + 0x30);
 }
 // ------------------------------------------------------------------
-// Encode
-//
-// Encodes a Unicode string into its Punycode payload (the part that
-// follows the 'xn--' ACE prefix). Used to compute the true A-label
-// length of a U-label, since the 63-octet label length limit (RFC
-// 5891 §4.2.4) applies to the encoded form, not the code point count.
+// Encode 将 Unicode 字符串编码为 Punycode 载荷，即 ACE 前缀 “xn--” 后的部分。RFC
+// 5891 第 4.2.4 节把标签长度限制为 63 个字节，因此需计算 U 标签对应的 A 标签编码长度，
+// 单独统计码点无法判断是否超限。
 // ------------------------------------------------------------------
 const RE_REPLACE_NON_ASCII = new RegExp(Pattern.RE_NON_ASCII.source, "gu");
 export function Encode(input: string): string {
-	// Extract basic ASCII characters and set initial output array state
+	// 提取基本 ASCII 字符并初始化输出数组。
 	const basic = input.replace(RE_REPLACE_NON_ASCII, "");
 	const basicLength = basic.length;
 	const result = basicLength > 0 ? [basic, "-"] : [];
-	// Extract unicode codepoints
+	// 提取 Unicode 码点。
 	const codePoints = Array.from(input, (char) => char.codePointAt(0)!);
 	let n = PUNYCODE_INITIAL_N;
 	let delta = 0;

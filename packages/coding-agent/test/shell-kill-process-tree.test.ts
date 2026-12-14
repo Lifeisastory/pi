@@ -15,7 +15,7 @@ vi.mock("child_process", async (importOriginal) => ({
 
 const platformDescriptor = Object.getOwnPropertyDescriptor(process, "platform");
 
-// Regression coverage for #11252: stop-before-kill is macOS-only and best-effort.
+// #11252 回归测试。先暂停再终止的逻辑仅用于 macOS，暂停失败仍须继续尝试终止。
 describe("killProcessTree", () => {
 	beforeEach(() => {
 		Object.defineProperty(process, "platform", { configurable: true, value: "darwin" });
@@ -86,8 +86,8 @@ describe("killProcessTree", () => {
 	});
 });
 
-// Shutdown paths exit right after killing the tracked shells. On Windows an asynchronous taskkill lost
-// that race: libuv's job object killed the shell first, and taskkill /T then missed its descendants.
+// 关闭流程在终止已追踪的 Shell 后立即退出。Windows 上异步 taskkill 曾因竞态失效，
+// libuv 的作业对象先终止了 Shell，随后 taskkill /T 无法再找到其后代。
 describe("killTrackedDetachedChildren", () => {
 	afterEach(() => {
 		vi.restoreAllMocks();

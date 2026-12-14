@@ -28,13 +28,13 @@ THE SOFTWARE.
 
 // deno-lint-ignore-file no-control-regex
 
-// Rejects unencoded spaces (0x20), backslashes, control characters (0x00-0x1F, 0x7F), or malformed percent-encodings
+// 拒绝未编码的空格（0x20）、反斜杠、控制字符（0x00 至 0x1F 和 0x7F）以及格式错误的百分号编码。
 const InvalidIriChars = /[\x00-\x20\x7F\\]|%(?![0-9a-fA-F]{2})/;
-// Detects malformed scheme/authority patterns lacking a colon (e.g. "httpx//example.com")
+// 识别协议名和授权部分之间缺少冒号的错误格式，例如 “httpx//example.com”。
 const MalformedScheme = /^[a-zA-Z][a-zA-Z0-9+\-.]*\/\//;
 
 /**
- * Returns true if the value is an IRI reference
+ * 判断值是否为 IRI 引用。
  * @specification https://tools.ietf.org/html/rfc3987
  */
 export function IsIriReference(value: string): boolean {

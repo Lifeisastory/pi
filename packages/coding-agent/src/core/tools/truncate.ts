@@ -1,46 +1,41 @@
 /**
- * Shared truncation utilities for tool outputs.
- *
- * Truncation is based on two independent limits - whichever is hit first wins:
- * - Line limit (default: 2000 lines)
- * - Byte limit (default: 50KB)
- *
- * Never returns partial lines (except bash tail truncation edge case).
+ * 工具输出共用的截断逻辑。行数和字节数两项限制中，先达到哪一项就按哪一项截断。默认上限为 2000 行、50 KiB。
+ * 除截取 Bash 输出尾部时的特殊情况外，只返回完整行。
  */
 
 export const DEFAULT_MAX_LINES = 2000;
-export const DEFAULT_MAX_BYTES = 50 * 1024; // 50KB
-export const GREP_MAX_LINE_LENGTH = 500; // Max chars per grep match line
+export const DEFAULT_MAX_BYTES = 50 * 1024; // 50 KiB
+export const GREP_MAX_LINE_LENGTH = 500; // grep 每个匹配行的字符数上限。
 
 export interface TruncationResult {
-	/** The truncated content */
+	/** 截断后的内容。 */
 	content: string;
-	/** Whether truncation occurred */
+	/** 是否发生截断。 */
 	truncated: boolean;
-	/** Which limit was hit: "lines", "bytes", or null if not truncated */
+	/** 触发截断的限制，取值为 "lines" 或 "bytes"。未截断时为 null。 */
 	truncatedBy: "lines" | "bytes" | null;
-	/** Total number of lines in the original content */
+	/** 原始内容的总行数。 */
 	totalLines: number;
-	/** Total number of bytes in the original content */
+	/** 原始内容的总字节数。 */
 	totalBytes: number;
-	/** Number of complete lines in the truncated output */
+	/** 截断结果中的完整行数。 */
 	outputLines: number;
-	/** Number of bytes in the truncated output */
+	/** 截断结果的字节数。 */
 	outputBytes: number;
-	/** Whether the first output line was partially truncated: an over-long line at the end, possibly followed by blank lines (only for tail truncation) */
+	/** 首个输出行是否只保留了一部分。仅在截取尾部时出现，通常是末尾有超长行，且其后至多只有空行。 */
 	lastLinePartial: boolean;
-	/** Whether the first line exceeded the byte limit (for head truncation) */
+	/** 截取开头时首行是否已超过字节上限。 */
 	firstLineExceedsLimit: boolean;
-	/** The max lines limit that was applied */
+	/** 实际应用的行数上限。 */
 	maxLines: number;
-	/** The max bytes limit that was applied */
+	/** 实际应用的字节数上限。 */
 	maxBytes: number;
 }
 
 export interface TruncationOptions {
-	/** Maximum number of lines (default: 2000) */
+	/** 行数上限，默认为 2000。 */
 	maxLines?: number;
-	/** Maximum number of bytes (default: 50KB) */
+	/** 字节数上限，默认为 50 KiB。 */
 	maxBytes?: number;
 }
 
@@ -60,7 +55,7 @@ function isBlankLine(line: string): boolean {
 }
 
 /**
- * Format bytes as human-readable size.
+ * 将字节数格式化为便于阅读的大小。
  */
 export function formatSize(bytes: number): string {
 	if (bytes < 1024) {
@@ -73,11 +68,9 @@ export function formatSize(bytes: number): string {
 }
 
 /**
- * Truncate content from the head (keep first N lines/bytes).
- * Suitable for file reads where you want to see the beginning.
+ * 保留开头在行数和字节上限内的内容，适合从头读取文件。
  *
- * Never returns partial lines. If first line exceeds byte limit,
- * returns empty content with firstLineExceedsLimit=true.
+ * 只返回完整行。若首行本身就超过字节上限，则返回空内容并设置 firstLineExceedsLimit=true。
  */
 export function truncateHead(content: string, options: TruncationOptions = {}): TruncationResult {
 	const maxLines = options.maxLines ?? DEFAULT_MAX_LINES;
@@ -87,7 +80,7 @@ export function truncateHead(content: string, options: TruncationOptions = {}): 
 	const lines = splitLinesForCounting(content);
 	const totalLines = lines.length;
 
-	// Check if no truncation needed
+	// 检查是否无需截断。
 	if (totalLines <= maxLines && totalBytes <= maxBytes) {
 		return {
 			content,
@@ -104,7 +97,7 @@ export function truncateHead(content: string, options: TruncationOptions = {}): 
 		};
 	}
 
-	// Check if first line alone exceeds byte limit
+	// 检查首行本身是否超过字节上限。
 	const firstLineBytes = Buffer.byteLength(lines[0], "utf-8");
 	if (firstLineBytes > maxBytes) {
 		return {
@@ -122,14 +115,14 @@ export function truncateHead(content: string, options: TruncationOptions = {}): 
 		};
 	}
 
-	// Collect complete lines that fit
+	// 收集未超限的完整行。
 	const outputLinesArr: string[] = [];
 	let outputBytesCount = 0;
 	let truncatedBy: "lines" | "bytes" = "lines";
 
 	for (let i = 0; i < lines.length && i < maxLines; i++) {
 		const line = lines[i];
-		const lineBytes = Buffer.byteLength(line, "utf-8") + (i > 0 ? 1 : 0); // +1 for newline
+		const lineBytes = Buffer.byteLength(line, "utf-8") + (i > 0 ? 1 : 0); // 换行符占 1 字节。
 
 		if (outputBytesCount + lineBytes > maxBytes) {
 			truncatedBy = "bytes";
@@ -140,7 +133,7 @@ export function truncateHead(content: string, options: TruncationOptions = {}): 
 		outputBytesCount += lineBytes;
 	}
 
-	// If we exited due to line limit
+	// 因行数限制退出。
 	if (outputLinesArr.length >= maxLines && outputBytesCount <= maxBytes) {
 		truncatedBy = "lines";
 	}
@@ -164,10 +157,9 @@ export function truncateHead(content: string, options: TruncationOptions = {}): 
 }
 
 /**
- * Truncate content from the tail (keep last N lines/bytes).
- * Suitable for bash output where you want to see the end (errors, final results).
+ * 保留末尾在行数和字节上限内的内容，适合查看 Bash 输出末尾的错误或最终结果。
  *
- * May return partial first line if the last line of original content exceeds byte limit.
+ * 若原文最后一行超过字节上限，返回内容的首行可能只保留了后半段。
  */
 export function truncateTail(content: string, options: TruncationOptions = {}): TruncationResult {
 	const maxLines = options.maxLines ?? DEFAULT_MAX_LINES;
@@ -177,7 +169,7 @@ export function truncateTail(content: string, options: TruncationOptions = {}): 
 	const lines = splitLinesForCounting(content);
 	const totalLines = lines.length;
 
-	// Check if no truncation needed
+	// 检查是否无需截断。
 	if (totalLines <= maxLines && totalBytes <= maxBytes) {
 		return {
 			content,
@@ -194,7 +186,7 @@ export function truncateTail(content: string, options: TruncationOptions = {}): 
 		};
 	}
 
-	// Work backwards from the end
+	// 从末尾向前扫描。
 	const outputLinesArr: string[] = [];
 	let outputBytesCount = 0;
 	let truncatedBy: "lines" | "bytes" = "lines";
@@ -202,12 +194,11 @@ export function truncateTail(content: string, options: TruncationOptions = {}): 
 
 	for (let i = lines.length - 1; i >= 0 && outputLinesArr.length < maxLines; i--) {
 		const line = lines[i];
-		const lineBytes = Buffer.byteLength(line, "utf-8") + (outputLinesArr.length > 0 ? 1 : 0); // +1 for newline
+		const lineBytes = Buffer.byteLength(line, "utf-8") + (outputLinesArr.length > 0 ? 1 : 0); // 换行符占 1 字节。
 
 		if (outputBytesCount + lineBytes > maxBytes) {
 			truncatedBy = "bytes";
-			// Edge case: if this line exceeds the limit and nothing or only blank lines come after it,
-			// take the end of the line (partial) so the output is not just the blank lines
+			// 若这行超长且后面只有空行或没有内容，保留它的末尾片段，避免输出只剩空行。
 			const remainingBytes = maxBytes - outputBytesCount - (outputLinesArr.length > 0 ? 1 : 0);
 			if (
 				outputLinesArr.length === 0 ||
@@ -226,7 +217,7 @@ export function truncateTail(content: string, options: TruncationOptions = {}): 
 		outputBytesCount += lineBytes;
 	}
 
-	// If we exited due to line limit
+	// 因行数限制退出。
 	if (outputLinesArr.length >= maxLines && outputBytesCount <= maxBytes) {
 		truncatedBy = "lines";
 	}
@@ -250,8 +241,7 @@ export function truncateTail(content: string, options: TruncationOptions = {}): 
 }
 
 /**
- * Truncate a string to fit within a byte limit (from the end).
- * Handles multi-byte UTF-8 characters correctly.
+ * 按字节上限截取字符串尾部，正确处理 UTF-8 多字节字符。
  */
 function truncateStringToBytesFromEnd(str: string, maxBytes: number): string {
 	const buf = Buffer.from(str, "utf-8");
@@ -259,10 +249,10 @@ function truncateStringToBytesFromEnd(str: string, maxBytes: number): string {
 		return str;
 	}
 
-	// Start from the end, skip maxBytes back
+	// 从末尾向前移动 maxBytes 个字节。
 	let start = buf.length - maxBytes;
 
-	// Find a valid UTF-8 boundary (start of a character)
+	// 找到合法的 UTF-8 字符起始边界。
 	while (start < buf.length && (buf[start] & 0xc0) === 0x80) {
 		start++;
 	}
@@ -271,8 +261,7 @@ function truncateStringToBytesFromEnd(str: string, maxBytes: number): string {
 }
 
 /**
- * Truncate a single line to max characters, adding [truncated] suffix.
- * Used for grep match lines.
+ * 按字符数上限截断单行并附加 [truncated] 标记，用于 grep 匹配行。
  */
 export function truncateLine(
 	line: string,
@@ -284,16 +273,16 @@ export function truncateLine(
 	return { text: `${sliceHead(line, maxChars)}... [truncated]`, wasTruncated: true };
 }
 
-/** Returns at most the first `maxUnits` UTF-16 code units of `text`, without splitting a surrogate pair. */
+/** 最多保留 `text` 开头的 `maxUnits` 个 UTF-16 码元，不拆分代理对。 */
 export function sliceHead(text: string, maxUnits: number): string {
 	const end = Math.max(0, maxUnits);
-	// A lone high surrogate before the cut would be invalid UTF-16; keep the whole character out instead.
+	// 切分点前若只剩高代理项，会产生无效的 UTF-16 序列，因此整个字符都不保留。
 	return isHighSurrogate(text.charCodeAt(end - 1)) && isLowSurrogate(text.charCodeAt(end))
 		? text.slice(0, end - 1)
 		: text.slice(0, end);
 }
 
-/** Returns at most the last `maxUnits` UTF-16 code units of `text`, without splitting a surrogate pair. */
+/** 最多保留 `text` 末尾的 `maxUnits` 个 UTF-16 码元，不拆分代理对。 */
 export function sliceTail(text: string, maxUnits: number): string {
 	if (maxUnits <= 0) return "";
 	const start = Math.max(0, text.length - maxUnits);

@@ -1,7 +1,7 @@
-// A deterministic corpus of distinct tool-like JSON Schemas with one valid value each: random property names,
-// descriptions, leaf constraints, enums, nested objects, arrays and some $defs/$ref. No two schemas are copies.
+// 生成可复现的工具类 JSON Schema 样本集，每个模式各有一个合法值。属性名、描述、叶节点约束、枚举、嵌套对象、
+// 数组和部分 $defs/$ref 随机生成，模式互不重复。
 
-/** A schema and a value it accepts. */
+/** 一个模式及其接受的一个值。 */
 export interface CorpusItem {
 	readonly schema: Record<string, unknown>;
 	readonly value: unknown;
@@ -35,7 +35,7 @@ const PATTERNS: readonly (readonly [string, string])[] = [
 	["^#[0-9a-f]{6}$", "#00ff00"],
 ];
 
-/** `count` distinct schemas, the same for the same seed. */
+/** 生成 `count` 个不同的模式，相同种子的结果一致。 */
 export function corpus(count: number, seed = 42): CorpusItem[] {
 	const random = mulberry32(seed);
 	const int = (lo: number, hi: number) => lo + Math.floor(random() * (hi - lo + 1));
@@ -97,7 +97,7 @@ export function corpus(count: number, seed = 42): CorpusItem[] {
 		const [schema, value] = object(0, int(2, 10));
 		const properties = schema.properties as Record<string, Record<string, unknown>>;
 		if (random() < 0.2) {
-			// Move one nested object into $defs and reference it, as MCP servers built with zod often do.
+			// 将一个嵌套对象移到 $defs 并通过引用复用它，这是用 Zod 构建的 MCP 服务器常用的方式。
 			const key = Object.keys(properties).find((k) => properties[k].type === "object");
 			if (key !== undefined) {
 				const name = `${word()}Def`;

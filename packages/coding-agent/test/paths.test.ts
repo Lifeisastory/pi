@@ -42,7 +42,7 @@ describe("path comparison", () => {
 		Object.defineProperty(process, "platform", { value: platform });
 	}
 
-	// Regression test for https://github.com/earendil-works/pi/issues/10488
+	// 回归测试，详见 https://github.com/earendil-works/pi/issues/10488
 	it("treats drive letters and path components case-insensitively on Windows", () => {
 		simulatePlatform("win32");
 		expect(getPathComparisonKey("c:\\Users\\me\\.agents\\skills")).toBe(
@@ -125,9 +125,9 @@ describe("canonicalizePath", () => {
 		const dir = createTempDir();
 		const target = join(dir, "target.txt");
 		const link = join(dir, "link.txt");
-		// Create a symlink whose target does not exist.
+		// 创建一个目标不存在的符号链接。
 		symlinkSync(target, link);
-		// realpathSync would throw, so canonicalizePath returns the link path.
+		// realpathSync 会抛错，因此 canonicalizePath 返回链接本身的路径。
 		expect(canonicalizePath(link)).toBe(link);
 	});
 });

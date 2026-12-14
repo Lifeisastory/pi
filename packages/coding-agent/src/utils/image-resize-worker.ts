@@ -1,3 +1,5 @@
+/** 每个工作线程只处理一次图片缩放。输入来自父线程，成功结果和错误消息都带有相同的响应类型标记。 */
+
 import { parentPort } from "node:worker_threads";
 import {
 	IMAGE_RESIZE_WORKER_RESPONSE_TYPE,

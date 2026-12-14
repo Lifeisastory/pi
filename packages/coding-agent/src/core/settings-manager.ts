@@ -23,7 +23,7 @@ interface Settings {
 	httpIdleTimeoutMs?: number;
 }
 
-// Only global settings can configure executable paths and network access.
+// 只有全局设置可以配置可执行文件路径和网络访问。
 export function loadSettings(): Settings {
 	const path = join(getAgentDir(), "settings.json");
 	if (!existsSync(path)) return {};

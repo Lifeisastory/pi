@@ -1,4 +1,4 @@
-// compile() and Validator: checks, errors, values, options and schemas from other sources.
+// 验证 compile() 和 Validator 的检查结果、错误、输入值、选项和外部模式支持。
 
 import Type from "typebox";
 import { Check } from "typebox/value";
@@ -501,7 +501,8 @@ describe("TypeBox's JavaScript types", () => {
 	});
 
 	it("check a required property set to undefined by its schema, as TypeBox does", () => {
-		// Present and undefined: valid when the schema takes undefined (Undefined in a union, Unknown, Any).
+		// 已提供值为 undefined 的属性。若模式接受 undefined（联合中的 Undefined、Unknown 或
+		// Any），则该值合法。
 		for (const property of [Type.Union([Type.String(), Type.Undefined()]), Type.Unknown(), Type.Any()]) {
 			for (const additionalProperties of [undefined, false]) {
 				const validator = compile(
@@ -511,11 +512,11 @@ describe("TypeBox's JavaScript types", () => {
 				expect(validator.check({})).toBe(false);
 			}
 		}
-		// A required property whose schema does not take undefined stays missing when set to undefined.
+		// 必填属性若不接受 undefined，设为 undefined 时仍按缺失处理。
 		const name = compile(Type.Object({ name: Type.String() }));
 		expect(name.check({ name: undefined })).toBe(false);
 		expect(name.errors({ name: undefined })).toEqual([{ path: "/name", keyword: "required", message: "missing" }]);
-		// An optional property set to undefined still counts as absent.
+		// 值为 undefined 的可选属性仍视为缺失。
 		expect(compile(Type.Object({ name: Type.Optional(Type.String()) })).check({ name: undefined })).toBe(true);
 	});
 
@@ -523,7 +524,7 @@ describe("TypeBox's JavaScript types", () => {
 		const five = compile(Type.BigInt({ multipleOf: 5n }));
 		expect(five.check(10n ** 400n)).toBe(true);
 		expect(five.check(10n ** 400n + 1n)).toBe(false);
-		// A bigint is no multiple of 0 or of a fraction.
+		// bigint 与零或非整数的倍数检查应返回 false。
 		expect(compile({ multipleOf: 0n }).check(4n)).toBe(false);
 		expect(compile({ multipleOf: 0.5 }).check(3n)).toBe(false);
 	});

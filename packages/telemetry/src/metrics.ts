@@ -1,3 +1,5 @@
+// 定义计数器、双向计数器和直方图接口，并由模式推断每种指标可接受的名称和测量属性。
+
 import type {
 	ExactTelemetryAttributes,
 	InferRequiredAndOptionalAttributes,
@@ -13,7 +15,7 @@ export interface InstrumentOptions {
 }
 
 export interface HistogramOptions extends InstrumentOptions {
-	/** Bucket hints; callers supply finite, strictly increasing values. */
+	/** 建议的分桶边界。调用方应保证各值有限且严格递增。 */
 	boundaries?: readonly number[];
 }
 
@@ -30,9 +32,8 @@ export interface TelemetryHistogram {
 }
 
 /**
- * Optional adapter capability with synchronous factories and recording methods.
- * Typed inputs are trusted; callers supply finite measurements and nonnegative counter increments.
- * Malformed input behavior is unspecified.
+ * 适配器可选支持的指标接口，创建和记录均为同步操作。接口信任类型化输入，调用方必须提供有限的测量值和非负的计数器增量。
+ * 未规定非法输入的处理方式。
  */
 export interface TelemetryMetrics {
 	counter(name: string, options?: InstrumentOptions): TelemetryCounter;
@@ -125,7 +126,7 @@ export interface TypedTelemetryMetrics<Schemas extends MetricSchemas> {
 	): SchemaTelemetryHistogram<MetricByName<Schemas[number], Name>>;
 }
 
-/** Bind instrument names, kinds, metadata, and exact measurement attributes to one or more schemas. */
+/** 将指标工具的名称、种类、元数据和精确的测量属性类型绑定到一个或多个模式。 */
 export function createTypedMetrics<const Schemas extends MetricSchemas>(
 	metrics: TelemetryMetrics,
 	schemas: Schemas &

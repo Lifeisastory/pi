@@ -1,3 +1,5 @@
+// 适配 Anthropic Messages，按模型能力处理思考、缓存和工具变更，并将服务端事件转换为统一消息流。
+
 import Anthropic from "@anthropic-ai/sdk";
 import type {
 	BetaInputTransformation,
@@ -68,10 +70,7 @@ import {
 } from "./strict-tool-limits.ts";
 import { splitErrorToolResultImages, transformMessages } from "./transform-messages.ts";
 
-/**
- * Resolve cache retention preference.
- * Defaults to "short" and uses PI_CACHE_RETENTION for backward compatibility.
- */
+/** 解析缓存保留偏好，默认 short。为兼容旧配置读取 PI_CACHE_RETENTION。 */
 function resolveCacheRetention(cacheRetention?: CacheRetention, env?: ProviderEnv): CacheRetention {
 	if (cacheRetention) {
 		return cacheRetention;
@@ -109,9 +108,7 @@ function convertImageBlock(image: ImageContent) {
 	};
 }
 
-/**
- * Convert content blocks to Anthropic API format
- */
+/** 将内容块转换为 Anthropic API 格式。 */
 function convertContentBlocks(content: (TextContent | ImageContent)[]):
 	| string
 	| Array<
@@ -125,13 +122,13 @@ function convertContentBlocks(content: (TextContent | ImageContent)[]):
 					};
 			  }
 	  > {
-	// If only text blocks, return as concatenated string for simplicity
+	// 纯文本块直接拼接为字符串。
 	const hasImages = content.some((c) => c.type === "image");
 	if (!hasImages) {
 		return sanitizeSurrogates(content.map((c) => (c as TextContent).text).join("\n"));
 	}
 
-	// If we have images, convert to content block array
+	// 有图片时转换为内容块数组。
 	const blocks = content.map((block) => {
 		if (block.type === "text") {
 			return {
@@ -142,7 +139,7 @@ function convertContentBlocks(content: (TextContent | ImageContent)[]):
 		return convertImageBlock(block);
 	});
 
-	// If only images (no text), add placeholder text block
+	// 只有图片时补一个文本占位块。
 	const hasText = blocks.some((b) => b.type === "text");
 	if (!hasText) {
 		blocks.unshift({
@@ -167,11 +164,9 @@ const INLINE_TOOLS_BETA = "inline-tools-2026-09-15";
 const MESSAGE_THREADS_BETA = "message-threads-2026-08-12";
 
 /**
- * Stable deferred tool declared whenever native tool changes are in use. Anthropic adds
- * hidden prompt scaffolding for mid-conversation tool changes; declaring this placeholder
- * from the first request keeps that scaffolding in the cached prefix, so the first tool
- * change does not invalidate the cache (measured: full miss without it). It is never
- * activated and the model cannot see it.
+ * 启用原生工具变更时，始终声明同一个延迟加载的占位工具。
+ * Anthropic 会为对话中途变更工具添加隐藏提示词，首个请求就声明占位工具可将它纳入缓存前缀，否则首次变更会导致缓存完全失效（实测）。
+ * 该工具永不激活，对模型不可见。
  */
 const DEFERRED_TOOL_PLACEHOLDER: BetaTool = {
 	name: "__pi_deferred_placeholder__",
@@ -197,38 +192,34 @@ function getAnthropicCompat(model: Model<"anthropic-messages">) {
 		supportsStrictTools: model.compat?.supportsStrictTools ?? false,
 		supportsMidConvoSystemMessages: model.compat?.supportsMidConvoSystemMessages ?? false,
 		supportsMidConvoToolChanges: model.compat?.supportsMidConvoToolChanges ?? false,
-		// Gateways that drop unknown request fields would silently turn a `continue` into a request
-		// without the earlier conversation, so the default is limited to Anthropic's own endpoint.
-		// Widen or remove this restriction once proxies generally forward the `thread` field.
+		// 若网关丢弃未知字段，continue 会悄悄丢失前文。默认仅向 Anthropic 自有端点发送，等代理普遍透传 thread 字段后再放宽限制。
 		supportsMessageThreads: model.compat?.supportsMessageThreads ?? model.baseUrl.includes("api.anthropic.com"),
 	};
 }
 
 /**
- * Message threads: the server keeps the conversation of a thread, so a request can continue
- * from the previous reply and send only the new messages. pi still builds the full request;
- * `prepareThreadRequest()` compares it with the previous request of the session and sends
- * only the new part when nothing earlier changed.
+ * 服务端按对话线程保存历史，后续请求可从上一条回复继续，只发送新增消息。
+ * Pi 仍构建完整请求。`prepareThreadRequest()` 对照同一会话的上次请求，仅在前文不变时发送增量。
  */
 type ThreadParam = { type: "create" } | { type: "continue"; previous_message_id: string };
 
-/** The pinned SDK types do not include the `thread` request field yet. */
+/** 锁定版本的 SDK 类型尚未包含 `thread` 请求字段。 */
 type ThreadedParams = MessageCreateParamsStreaming & { thread?: ThreadParam };
 
 interface ThreadEntry {
-	/** Number of messages in the last full request as sent plus the converted reply. */
+	/** 上次实际发送的完整请求加上转换后的回复所包含的消息数。 */
 	prefixCount: number;
-	/** `hashThreadPrefix()` of the request's settings and those messages. */
+	/** 用 `hashThreadPrefix()` 计算的请求设置和上述消息的哈希。 */
 	prefixHash: string;
-	/** Id of the reply to continue from. */
+	/** 续接所依据的回复 ID。 */
 	replyId: string;
 }
 
-/** Per session: where the next request can continue, or "off" after the endpoint rejected threads. */
+/** 逐会话记录下次续接位置。端点拒绝线程后记为 off。 */
 const threadState = new Map<string, ThreadEntry | "off">();
 const MAX_THREAD_STATE_ENTRIES = 10_000;
 
-/** Rejections of a `continue` that a new thread fixes: expired, raced, or a fixed setting changed. */
+/** 可通过新建线程恢复的 `continue` 错误，包括过期、并发冲突和固定设置变更。 */
 const NEW_THREAD_ERRORS: ReadonlySet<string> = new Set([
 	"thread_not_found",
 	"thread_already_continued",
@@ -237,16 +228,13 @@ const NEW_THREAD_ERRORS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * Sets a session's thread state, keeping at most `MAX_THREAD_STATE_ENTRIES` sessions.
- *
- * State is normally freed by `cleanupSessionResources(sessionId)` when a session ends, as pi's
- * coding agent does. The cap bounds memory for library users that never call it, for example a
- * server passing a new `sessionId` per conversation. Dropping the least recently updated session
- * is cheap: its thread has most likely expired on the server already (after a few minutes idle),
- * and otherwise its next request just starts a new thread.
+ * 更新会话的线程状态，最多保留 `MAX_THREAD_STATE_ENTRIES` 个会话。
+ * 代码智能体会在会话结束时调用 `cleanupSessionResources(sessionId)` 释放状态。
+ * 此上限也能限制未做清理的调用方的内存占用，例如为每段对话分配新 `sessionId` 的服务器。
+ * 优先淘汰最久未更新的会话，服务端线程通常在空闲几分钟后已过期，即使未过期，下次请求也只需新建线程。
  */
 function setThreadState(sessionId: string, value: ThreadEntry | "off"): void {
-	// Re-insert so Map order stays oldest-first for the cap.
+	// 重新插入以维持 Map 中最旧条目在前的淘汰顺序。
 	threadState.delete(sessionId);
 	threadState.set(sessionId, value);
 	if (threadState.size > MAX_THREAD_STATE_ENTRIES) {
@@ -261,16 +249,12 @@ registerSessionResourceCleanup((sessionId) => {
 });
 
 /**
- * Hash of everything a `continue` builds on: the settings that must stay the same within a thread
- * and the messages the server already holds.
- *
- * - Settings, as sent: the endpoint (a thread exists on one endpoint only), and the fixed request
- *   fields. A `continue` omits `system` and `tools` and the server keeps the thread's own, so only
- *   this check can notice a change to them, including their cache markers. The server rejects
- *   changes to the other fields with `thread_fingerprint_mismatch`; checking them here saves that
- *   rejected request. A fixed field missing here costs only that rejection, which also starts a
- *   new thread.
- * - Messages, normalized so messages that mean the same to the API hash the same.
+ * 计算续接依赖的固定设置与服务端已有消息的哈希。
+ * 1. 设置包括原端点和固定请求字段。线程仅在同一端点有效。`continue` 省略 `system` 和 `tools`，
+ * 沿用服务端记录，因此只能在此发现它们及其缓存标记的变化。
+ * 其他固定字段发生变化会触发 `thread_fingerprint_mismatch`，提前检查可省去一次失败请求。即使漏检，
+ * 服务端拒绝后也会新建线程。
+ * 2. 先规范化消息，使 API 语义相同的消息产生相同哈希。
  */
 function hashThreadPrefix(
 	model: Model<"anthropic-messages">,
@@ -291,12 +275,9 @@ function hashThreadPrefix(
 		fallbacks,
 	]);
 	const conversation = JSON.stringify(messages, (key, value: unknown) => {
-		// Cache markers don't change what a message means, but they move: pi puts one on the newest
-		// message, so the message that had it in the last request has none in this one. Extensions
-		// may add markers anywhere too.
+		// 缓存标记不改变消息语义，但会移动。Pi 始终标记最新消息，上次请求中的标记会被移走。扩展也能在任意位置添加标记。
 		if (key === "cache_control") return undefined;
-		// To attach that marker, the newest user message's string content is sent as one text block;
-		// the next request sends the same message as a string: "hi" vs [{ type: "text", text: "hi" }].
+		// 为附加缓存标记，最新用户消息的字符串会转成单个文本块。下次请求又会发送原字符串，两种形式语义相同。
 		if (key === "content" && typeof value === "string") return [{ type: "text", text: value }];
 		return value;
 	});
@@ -324,7 +305,7 @@ function prepareThreadRequest(
 		params.messages.length > state.prefixCount &&
 		hashThreadPrefix(model, params, params.messages.slice(0, state.prefixCount)) === state.prefixHash
 	) {
-		// Each reply can be continued once; deleting also keeps a concurrent request from trying.
+		// 每条回复只能续接一次。删除记录也能阻止并发请求重复尝试。
 		threadState.delete(sessionId);
 		const { system: _system, tools: _tools, ...rest } = params;
 		return {
@@ -339,7 +320,7 @@ function prepareThreadRequest(
 	return createThreadRequest(sessionId, params);
 }
 
-/** The `error_code` Anthropic puts in `error.details` of thread rejections. */
+/** Anthropic 在线程拒绝响应的 `error.details` 中返回的 `error_code`。 */
 function getThreadErrorCode(error: InstanceType<typeof Anthropic.APIError>): string | undefined {
 	const body = error.error as { error?: { details?: { error_code?: unknown } } } | undefined;
 	const code = body?.error?.details?.error_code;
@@ -347,10 +328,9 @@ function getThreadErrorCode(error: InstanceType<typeof Anthropic.APIError>): str
 }
 
 /**
- * Sends a thread request. A rejection about the thread (never a started stream) is resent once in
- * full: as a new thread when the old one can't be continued, or without `thread` when the endpoint
- * can't use threads, which also turns threads off for the session. Other errors are passed on.
- * Returns the response and the thread request that produced it, if any.
+ * 发送线程请求。仅当流尚未开始且服务端拒绝线程时，才完整重发一次。
+ * 旧线程无法续接则新建线程；端点不支持线程则省略 `thread`，并在本会话中停用线程。其他错误向上传递。
+ * 返回响应和实际产生该响应的线程请求（若有）。
  */
 async function sendThreadRequest(
 	thread: PreparedThreadRequest,
@@ -365,16 +345,15 @@ async function sendThreadRequest(
 		if (signal?.aborted || !(error instanceof Anthropic.APIError)) throw error;
 		const errorCode = getThreadErrorCode(error);
 		const startNewThread = errorCode !== undefined && NEW_THREAD_ERRORS.has(errorCode);
-		// The endpoint can't use threads: it can't thread this request, or it doesn't know the
-		// `thread` field and rejects it without a code ("thread: Extra inputs are not permitted"),
-		// e.g. with an `anthropic-beta` header that lacks the threads beta.
+		// 端点无法为当前请求建立线程，或不识别 thread 字段而拒绝请求且未提供错误码。
+		// 例如 anthropic-beta 缺少线程测试标志时，
+		// 会返回 thread: Extra inputs are not permitted。
 		const threadsUnsupported =
 			errorCode === "thread_unsupported_request" ||
 			(errorCode === undefined && error.status === 400 && error.message.includes("thread"));
-		// Any other error (prompt too long, unknown model, strict tool limits, ...) is not about the
-		// thread, and resending would only fail again.
+		// 提示词过长、模型未知、严格工具限制等其他错误与线程无关，重发仍会失败。
 		if (!startNewThread && !threadsUnsupported) throw error;
-		// Recorded before the resend, so a failed resend keeps it.
+		// 在重发前记录，确保重发失败时设置仍生效。
 		appendAssistantMessageDiagnostic(output, {
 			type: "anthropic_thread_fallback",
 			timestamp: Date.now(),
@@ -385,17 +364,14 @@ async function sendThreadRequest(
 			const created = createThreadRequest(thread.sessionId, params);
 			return { response: await send(created.body), thread: created };
 		}
-		// With the threads beta, a request without `thread` is a normal request.
+		// 已启用线程测试功能时，省略 thread 即为普通请求。
 		const response = await send(params);
 		setThreadState(thread.sessionId, "off");
 		return { response, thread: undefined };
 	}
 }
 
-/**
- * Records where the session's next request can continue: after `output`, the clean reply to the
- * thread request `thread`, whose full request was `params`.
- */
+/** 记录下一次请求的续接位置。`params` 是完整请求，`thread` 为对应线程请求，`output` 是成功返回的回复。 */
 function recordThreadReply(
 	model: Model<"anthropic-messages">,
 	thread: PreparedThreadRequest,
@@ -403,11 +379,9 @@ function recordThreadReply(
 	output: AssistantMessage,
 	allowEmptySignature: boolean,
 ): void {
-	// `responseModel` is set only when a fallback model answered; the server does not store those
-	// replies, so they cannot be continued.
+	// 只有回退模型作答时才设置 responseModel。服务端不存储这类回复，因此无法续接。
 	if (output.responseId === undefined || output.responseModel !== undefined) return;
-	// Convert the reply like the next request will, keeping only the assistant message
-	// (transformMessages adds placeholder results for trailing tool calls).
+	// 按下次请求的方式转换回复，只保留助手消息。transformMessages 会为末尾的工具调用补占位结果。
 	const reply = convertMessages(
 		transformMessages([output], model, normalizeToolCallId),
 		undefined,
@@ -423,63 +397,36 @@ function recordThreadReply(
 
 export interface AnthropicOptions extends StreamOptions {
 	/**
-	 * Enable extended thinking.
-	 * For adaptive thinking models: the model decides when/how much to think.
-	 * For older models: uses budget-based thinking with thinkingBudgetTokens.
-	 * Default: undefined (thinking is omitted unless `streamSimple()` maps
-	 * a simple reasoning level to this option, or callers set it explicitly).
+	 * 启用扩展思考。自适应模型自行决定何时思考及思考量，旧模型使用 thinkingBudgetTokens 预算。
+	 * 默认 undefined，只有调用方显式指定或 `streamSimple()` 映射简化的思考级别时才发送。
 	 */
 	thinkingEnabled?: boolean;
-	/**
-	 * Token budget for extended thinking (older models only).
-	 * Ignored for adaptive thinking models.
-	 * Default: 1024 when `thinkingEnabled` is true and no budget is provided.
-	 */
+	/** 旧模型的扩展思考 token 预算，自适应模型忽略此项。`thinkingEnabled` 为 true 且未提供预算时默认为 1024。 */
 	thinkingBudgetTokens?: number;
 	/**
-	 * Effort level for adaptive thinking models.
-	 * Controls how much thinking Claude allocates:
-	 * - "max": Always thinks with no constraints (Opus 4.6 only)
-	 * - "xhigh": Highest reasoning level (Opus 4.7+, Fable 5)
-	 * - "high": Always thinks, deep reasoning
-	 * - "medium": Moderate thinking, may skip for simple queries
-	 * - "low": Minimal thinking, skips for simple tasks
-	 * Ignored for older models.
-	 * Default: omitted unless `streamSimple()` maps a simple reasoning
-	 * level to this option.
+	 * 自适应模型的推理强度，旧模型忽略此项。默认省略，除非 `streamSimple()` 映射了思考级别。
+	 * - max：始终思考且不限量（仅 Opus 4.6）。
+	 * - xhigh：最高推理级别（Opus 4.7 及后续版本、Fable 5）。
+	 * - high：始终进行深入推理。
+	 * - medium：适度思考，可跳过简单问题。
+	 * - low：尽量少思考，跳过简单任务。
 	 */
 	effort?: AnthropicEffort;
 	/**
-	 * Controls how thinking content is returned in API responses.
-	 * - "summarized": Thinking blocks contain summarized thinking text.
-	 * - "omitted": Thinking blocks return an empty thinking field; the encrypted
-	 *   signature still travels back for multi-turn continuity. Use for faster
-	 *   time-to-first-text-token when your UI does not surface thinking.
-	 *
-	 * Note: Anthropic's API default for Claude Opus 4.7 and Claude Mythos Preview
-	 * is "omitted". We default to "summarized" here to keep behavior consistent
-	 * with older Claude 4 models. Set this explicitly to "omitted" to opt in.
-	 * Default: "summarized" when thinking is enabled.
+	 * 控制 API 返回思考内容的方式。
+	 * - summarized：思考块包含思考摘要。
+	 * - omitted：thinking 字段为空，但保留加密签名以便多轮续接。界面不展示思考内容时可缩短正文首个 token 的等待时间。
+	 * Anthropic 对 Claude Opus 4.7 和 Claude Mythos Preview 默认使用 omitted。
+	 * 为与早期 Claude 4 模型一致，此处启用思考时默认 summarized，可显式指定 omitted。
 	 */
 	thinkingDisplay?: AnthropicThinkingDisplay;
-	/**
-	 * Whether to request the interleaved thinking beta header for non-adaptive
-	 * thinking models. Adaptive thinking models have interleaved thinking built in,
-	 * so the header is skipped for them regardless of this setting.
-	 * Default: true.
-	 */
+	/** 非自适应模型是否发送交错思考测试请求头，默认为 true。自适应模型内置此功能，始终省略该请求头。 */
 	interleavedThinking?: boolean;
 	/**
-	 * Anthropic tool choice behavior. String values map to Anthropic's built-in
-	 * choices; `{ type: "tool", name }` forces a specific tool.
-	 * Default: omitted (Anthropic default behavior, currently equivalent to auto).
+	 * Anthropic 工具选择策略。字符串对应内置选项，`{ type: "tool", name }` 强制选择指定工具。默认省略，由 Anthropic 决定（目前等同 auto）。
 	 */
 	toolChoice?: "auto" | "any" | "none" | { type: "tool"; name: string };
-	/**
-	 * Pre-built Anthropic client instance. When provided, skips internal client
-	 * construction entirely. Use this to inject alternative SDK clients such as
-	 * `AnthropicVertex` that shares the same messaging API.
-	 */
+	/** 传入预先构建的客户端后跳过内部构造，可注入使用相同消息 API 的 `AnthropicVertex` 等 SDK 客户端。 */
 	client?: Anthropic;
 }
 
@@ -516,10 +463,9 @@ function assertRequestAuth(provider: string, apiKey: string | undefined, headers
 }
 
 /**
- * Anthropic SDK client that never runs the SDK's own credential chain
- * (ANTHROPIC_PROFILE config files, federation env vars). Without this, every
- * client built with `apiKey: null, authToken: null` for header-owned auth would
- * also resolve and exchange SDK credentials behind pi's auth resolver.
+ * 禁止 Anthropic SDK 客户端自行解析凭据（ANTHROPIC_PROFILE 配置文件、联合身份环境变量等）。
+ * 否则使用请求头认证并设置 `apiKey: null, authToken: null` 时，
+ * SDK 仍会绕过 Pi 的认证解析器自行解析并交换凭据。
  */
 class PiAnthropic extends Anthropic {
 	protected override _shouldResolveDefaultCredentials(): boolean {
@@ -604,6 +550,7 @@ async function* iterateAnthropicEvents(
 	}
 }
 
+/** 解析消息与内容块事件，逐步补全回复。只在流开始前尝试线程或严格工具模式的降级。 */
 export const stream: StreamFunction<"anthropic-messages", AnthropicOptions> = (
 	model: Model<"anthropic-messages">,
 	context: TranscriptContext,
@@ -638,9 +585,8 @@ export const stream: StreamFunction<"anthropic-messages", AnthropicOptions> = (
 			let inputTransformations: BetaInputTransformation[] | undefined;
 			const cacheRetention = resolveCacheRetention(options?.cacheRetention, options?.env);
 			const cacheSessionId = cacheRetention === "none" ? undefined : options?.sessionId;
-			// Session whose requests may use threads; undefined when threads don't apply. Sessions where
-			// the endpoint rejected threads ("off") still send the threads beta, which the resend that
-			// turned them off was accepted with; `prepareThreadRequest()` just sends no `thread`.
+			// 允许使用线程的会话，不适用时为 undefined。端点拒绝线程后标记为 off，沿用重发成功时的测试请求头，
+			// prepareThreadRequest() 只省略 thread。
 			const threadSessionId = compat.supportsMessageThreads ? cacheSessionId : undefined;
 
 			if (options?.client) {
@@ -665,7 +611,7 @@ export const stream: StreamFunction<"anthropic-messages", AnthropicOptions> = (
 			let disablePreferredStrictTools = hasExceededStrictToolLimits(options?.sessionId);
 			let response: Response;
 			let params: MessageCreateParamsStreaming;
-			// The thread request that produced the response; undefined when no `thread` was sent.
+			// 生成该响应的线程请求，未发送 thread 时为 undefined。
 			let thread: PreparedThreadRequest | undefined;
 			for (;;) {
 				options?.signal?.throwIfAborted();
@@ -691,7 +637,7 @@ export const stream: StreamFunction<"anthropic-messages", AnthropicOptions> = (
 					thread = sent.thread;
 					break;
 				} catch (error) {
-					// Only downgrade a rejected request, never an already-started stream.
+					// 只对已被拒绝的请求降级，流式响应开始后不再降级。
 					if (
 						options?.signal?.aborted ||
 						disablePreferredStrictTools ||
@@ -716,7 +662,7 @@ export const stream: StreamFunction<"anthropic-messages", AnthropicOptions> = (
 			await options?.onResponse?.({ status: response.status, headers: headersToRecord(response.headers) }, model);
 			stream.push({ type: "start", partial: output });
 
-			// Stream state per Anthropic block index, kept off the content blocks so it never reaches partials.
+			// 按 Anthropic 内容块索引单独记录流状态，避免临时状态进入增量消息。
 			const openBlocks = new Map<number, { contentIndex: number; arguments?: ToolCallArgumentsStream }>();
 			const openBlock = (anthropicIndex: number) => {
 				const open = openBlocks.get(anthropicIndex);
@@ -738,14 +684,13 @@ export const stream: StreamFunction<"anthropic-messages", AnthropicOptions> = (
 									(fallback) => fallback.provider === model.provider && fallback.model === responseModel,
 								)?.cost;
 					usageModel = fallbackCost ? { ...model, id: responseModel, cost: fallbackCost } : model;
-					// Capture initial token usage from message_start event
-					// This ensures we have input token counts even if the stream is aborted early
+					// 从 message_start 记录初始用量，确保流提前中断时仍有输入 token 数。
 					output.usage.input = event.message.usage.input_tokens || 0;
 					output.usage.output = event.message.usage.output_tokens || 0;
 					output.usage.cacheRead = event.message.usage.cache_read_input_tokens || 0;
 					output.usage.cacheWrite = event.message.usage.cache_creation_input_tokens || 0;
 					output.usage.cacheWrite1h = event.message.usage.cache_creation?.ephemeral_1h_input_tokens || 0;
-					// Anthropic doesn't provide total_tokens, compute from components
+					// Anthropic 不提供 total_tokens，按分项求和。
 					output.usage.totalTokens =
 						output.usage.input + output.usage.output + output.usage.cacheRead + output.usage.cacheWrite;
 					calculateCost(usageModel, output.usage);
@@ -868,8 +813,7 @@ export const stream: StreamFunction<"anthropic-messages", AnthropicOptions> = (
 							output.errorMessage = stopReasonResult.errorMessage;
 						}
 					}
-					// Only update usage fields if present (not null).
-					// Preserves input_tokens from message_start when proxies omit it in message_delta.
+					// 仅更新非空的用量字段。若代理省略 message_delta 中的 input_tokens，则保留 message_start 的值。
 					if (event.usage) {
 						if (event.usage.input_tokens != null) {
 							output.usage.input = event.usage.input_tokens;
@@ -883,26 +827,26 @@ export const stream: StreamFunction<"anthropic-messages", AnthropicOptions> = (
 						if (event.usage.cache_creation_input_tokens != null) {
 							output.usage.cacheWrite = event.usage.cache_creation_input_tokens;
 						}
-						// Vercel AI Gateway includes the TTL breakdown in deltas, though the SDK only types it on message_start.
+						// SDK 只在 message_start 中声明按有效期拆分的用量，但 Vercel AI Gateway 也会在增量事件中返回。
 						const cacheCreation = (
 							event.usage as typeof event.usage & { cache_creation?: { ephemeral_1h_input_tokens?: number } }
 						).cache_creation;
 						if (cacheCreation?.ephemeral_1h_input_tokens != null) {
 							output.usage.cacheWrite1h = cacheCreation.ephemeral_1h_input_tokens;
 						}
-						// Anthropic reports reasoning tokens as a subset of output tokens.
+						// Anthropic 的推理 token 已计入输出 token。
 						const thinkingTokens = event.usage.output_tokens_details?.thinking_tokens;
 						if (thinkingTokens != null) {
 							output.usage.reasoning = thinkingTokens;
 						}
 					}
-					// Anthropic doesn't provide total_tokens, compute from components
+					// Anthropic 不提供 total_tokens，按分项求和。
 					output.usage.totalTokens =
 						output.usage.input + output.usage.output + output.usage.cacheRead + output.usage.cacheWrite;
 					calculateCost(usageModel, output.usage);
 					if (isOpenRouterModel(model) && event.usage) {
-						// OpenRouter adds billing fields to streamed message_delta usage at runtime,
-						// although its OpenAPI schema and the Anthropic SDK do not type those fields.
+						// OpenRouter 在流式 message_delta 的用量中加入计费字段，
+						// 但其 OpenAPI 描述和 Anthropic SDK 都未声明这些字段。
 						applyOpenRouterReportedCost(
 							output.usage,
 							event.usage as typeof event.usage & OpenRouterUsageAccounting,
@@ -952,9 +896,8 @@ export const stream: StreamFunction<"anthropic-messages", AnthropicOptions> = (
 };
 
 /**
- * Map ThinkingLevel to Anthropic effort levels for adaptive thinking.
- * Note: effort "max" is available on all adaptive-thinking Claude models, while native
- * "xhigh" is only available on Opus 4.7/4.8, Sonnet 5, and Fable 5.
+ * 把 ThinkingLevel 映射到 Anthropic 自适应思考的推理强度。
+ * 所有自适应 Claude 模型都支持 max，原生 xhigh 仅适用于 Opus 4.7、4.8、Sonnet 5 和 Fable 5。
  */
 function mapThinkingLevelToEffort(
 	model: Model<"anthropic-messages">,
@@ -990,8 +933,7 @@ export const streamSimple: StreamFunction<"anthropic-messages", SimpleStreamOpti
 		} satisfies AnthropicOptions);
 	}
 
-	// For models with adaptive thinking: use an effort level.
-	// For older models: use budget-based thinking.
+	// 自适应模型按推理强度控制，较早模型按 token 预算控制。
 	if (model.compat?.forceAdaptiveThinking === true) {
 		const effort = mapThinkingLevelToEffort(model, options.reasoning);
 		return stream(model, context, {
@@ -1001,8 +943,7 @@ export const streamSimple: StreamFunction<"anthropic-messages", SimpleStreamOpti
 		} satisfies AnthropicOptions);
 	}
 
-	// Undefined means the caller did not request an output cap; let the helper use the model cap.
-	// Do not coerce to 0 here, or the thinking budget would become the entire max_tokens value.
+	// undefined 表示调用方未指定输出上限，由辅助函数采用模型上限。转为 0 会让思考预算占满 max_tokens。
 	const adjusted = adjustMaxTokensForThinking(
 		base.maxTokens,
 		model.maxTokens,
@@ -1057,9 +998,9 @@ function createClient(
 }
 
 interface BetaFeatureFlags {
-	/** Tool changes are sent as native `tool_addition` / `tool_removal` blocks. */
+	/** 使用原生 `tool_addition` 和 `tool_removal` 块发送工具变更。 */
 	nativeToolChanges: boolean;
-	/** The session uses message threads. */
+	/** 本会话使用消息线程。 */
 	messageThreads: boolean;
 }
 
@@ -1107,9 +1048,9 @@ function getBetaFeatures(
 }
 
 interface BuildParamsFlags {
-	/** Send `strict: "prefer"` tools without strict schemas, after Anthropic rejected them in this request or session. */
+	/** Anthropic 在本次请求或本会话中拒绝严格模式后，以非严格模式发送 `strict: "prefer"` 的工具。 */
 	disablePreferredStrictTools: boolean;
-	/** The session uses message threads, so the threads beta is sent. */
+	/** 本会话使用消息线程，需发送线程测试请求头。 */
 	messageThreads: boolean;
 }
 
@@ -1121,7 +1062,7 @@ function buildParams(
 ): {
 	params: MessageCreateParamsStreaming;
 	hasPreferredStrictTools: boolean;
-	/** Effort of the final effort marker, recorded on the reply so later requests can replay it. */
+	/** 将最后一个推理强度标记的值记录到回复中，供后续请求回放。 */
 	providerThinkingLevel: AnthropicEffort | undefined;
 } {
 	const { cacheControl } = getCacheControl(model, options?.cacheRetention, options?.env);
@@ -1130,10 +1071,8 @@ function buildParams(
 	const initialSystemText = initialSystemMessage ? getSystemMessageText(initialSystemMessage) : "";
 	const transformedMessages = transformMessages(context.messages, model, normalizeToolCallId);
 	const conversationMessages = initialSystemMessage ? transformedMessages.slice(1) : transformedMessages;
-	// Native tool changes keep the request-level tool list fixed and define every later tool
-	// by value in a `tool_addition` block, which also expresses same-name redefinitions.
-	// Anthropic rejects a tool list where every tool is deferred, so there must be an initial
-	// active tool to anchor the placeholder. Otherwise the current tool list is sent.
+	// 原生工具变更保持请求级工具列表不变。后续工具由 tool_addition 块提供完整定义，同名工具也可重新定义。
+	// Anthropic 拒绝所有工具都延迟加载的列表，因此至少需要一个初始可用工具才能加入占位工具。否则发送当前工具列表。
 	let hasPreferredStrictTools = false;
 	const convertToolDefinitions = (tools: Tool[], toolCacheControl?: CacheControlEphemeral): BetaTool[] => {
 		const definitions = convertTools(
@@ -1157,7 +1096,7 @@ function buildParams(
 		compat.supportsMidConvoSystemMessages && compat.supportsMidConvoToolChanges && initialTools.length > 0;
 	const thinkingDisabled =
 		model.reasoning && options?.thinkingEnabled === false && model.thinkingLevelMap?.off !== null;
-	// Effort cannot change between messages while thinking is disabled, so "off" sends no effort markers.
+	// 禁用思考后不能逐条消息修改推理强度，因此 off 不发送强度标记。
 	const effortMessages = model.compat?.supportsMidConvoEffort === true && !thinkingDisabled;
 	const converted = convertMessages(
 		conversationMessages,
@@ -1189,7 +1128,7 @@ function buildParams(
 		];
 	}
 
-	// Temperature is incompatible with extended thinking and unsupported on Claude Opus 4.7+.
+	// 扩展思考与 temperature 不兼容，Claude Opus 4.7 及后续版本也不支持该参数。
 	if (
 		options?.temperature !== undefined &&
 		!options?.thinkingEnabled &&
@@ -1201,10 +1140,8 @@ function buildParams(
 
 	const toolCacheControl = compat.supportsCacheControlOnTools ? cacheControl : undefined;
 	if (nativeToolChanges) {
-		// Initial tools stay active with the cache breakpoint on the last one, followed by the
-		// placeholder. The list never changes afterwards: later tools are defined by value in
-		// `tool_addition` blocks and withdrawn by `tool_removal`, so the cached prefix survives
-		// every tool change.
+		// 初始工具保持启用，在最后一个工具上设置缓存断点，随后放置占位工具。
+		// 之后保持列表不变，通过 tool_addition 提供工具定义，用 tool_removal 移除工具，保留缓存前缀。
 		params.tools = [...convertToolDefinitions(initialTools, toolCacheControl), DEFERRED_TOOL_PLACEHOLDER];
 	} else {
 		const tools = getCurrentTools(context.messages);
@@ -1214,33 +1151,29 @@ function buildParams(
 	}
 
 	if (thinkingDisabled) {
-		// No effort is sent, so the model default applies. Anthropic rejects `block_binding`
-		// with disabled thinking.
+		// 省略推理强度，沿用模型默认值。禁用思考时 Anthropic 拒绝 block_binding。
 		params.thinking = { type: "disabled" };
 	} else if (effortMessages) {
-		// Managed effort models use adaptive thinking so prefix mismatches can
-		// be dropped instead of surfacing as persistent 400 responses.
+		// 托管推理强度的模型使用自适应思考，前缀不匹配时可丢弃不匹配的内容，避免持续返回 400。
 		params.thinking = {
 			type: "adaptive",
 			display: options?.thinkingDisplay ?? "summarized",
 			block_binding: { prefix_mismatch_behavior: "drop_block" },
 		};
-		// Effort markers set the level for every reply. The top-level effort is part of the cached
-		// prompt, so it stays fixed. It is "low" because organizations can cap effort and reject
-		// requests containing any level above the cap.
+		// 每条回复的推理强度由标记设定。顶层强度属于缓存前缀，必须固定。
+		// 组织可能设置强度上限并拒绝含超限值的请求，因此顶层采用 low。
 		params.output_config = { effort: "low" };
 	} else if (model.reasoning && options?.thinkingEnabled) {
-		// Default to "summarized" so Opus 4.7 and Mythos Preview behave like
-		// older Claude 4 models (whose API default is also "summarized").
+		// 默认 summarized，让 Opus 4.7 和 Mythos Preview 与早期 Claude 4 模型的默认行为一致。
 		const display: AnthropicThinkingDisplay = options.thinkingDisplay ?? "summarized";
 		if (model.compat?.forceAdaptiveThinking === true) {
-			// Adaptive thinking: Claude decides when and how much to think.
+			// 自适应思考由 Claude 自行决定何时思考、思考多少。
 			params.thinking = { type: "adaptive", display };
 			if (options.effort) {
 				params.output_config = { effort: options.effort };
 			}
 		} else {
-			// Budget-based thinking for older models
+			// 旧模型按预算控制思考量。
 			params.thinking = {
 				type: "enabled",
 				budget_tokens: options.thinkingBudgetTokens || 1024,
@@ -1272,7 +1205,7 @@ function buildParams(
 	return { params, hasPreferredStrictTools, providerThinkingLevel: effortMessages ? activeEffort : undefined };
 }
 
-// Normalize tool call IDs to match Anthropic's required pattern and length
+// 规范化工具调用 ID，使其符合 Anthropic 的格式和长度要求。
 function normalizeToolCallId(id: string): string {
 	return id.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 64);
 }
@@ -1296,18 +1229,15 @@ function convertMessages(
 	cacheControl?: CacheControlEphemeral,
 	allowEmptySignature = false,
 	managedProvider?: string,
-	/** Converts tool definitions for native `tool_addition` blocks; undefined when tool changes are not native. */
+	/** 转换原生 `tool_addition` 块中的工具定义。未启用原生工具变更时为 undefined。 */
 	convertToolDefinitions?: (tools: Tool[]) => BetaTool[],
 ): ConvertedAnthropicMessages {
 	const params: MessageParam[] = [];
 	const assistantLevels = new Map<number, AnthropicEffort>();
-	// Later system messages are held back and emitted directly before the next assistant
-	// message that is sent (or at the end of the transcript). Assistant messages that convert to
-	// no blocks are dropped, so holding past them keeps an update from landing before a user
-	// message (#11091). Anthropic requires `tool_result` blocks to
-	// immediately follow their `tool_use`, so a system message between them is rejected; this
-	// also mirrors where the managed-effort system messages are inserted. As a result an
-	// update placed before a user message in the transcript lands after it on the wire.
+	// 暂存后续系统消息，紧挨下一条实际发出的助手消息之前插入，或放在会话记录末尾。没有内容块的助手消息会被跳过，
+	// 暂存能避免更新落到用户消息之前（#11091）。
+	// Anthropic 要求 tool_result 紧随 tool_use，中间插入系统消息会被拒绝。这里采用与托管推理强度系统消息相同的插入位置。
+	// 因此会话记录中位于用户消息之前的更新，实际发送时可能排在该消息之后。
 	const pendingSystemMessages: MessageParam[] = [];
 	const flushPendingSystemMessages = (): void => {
 		params.push(...pendingSystemMessages);
@@ -1318,8 +1248,7 @@ function convertMessages(
 		const msg = transformedMessages[i];
 
 		if (msg.role === "system") {
-			// Later system messages only reach this point when the model accepts them natively;
-			// otherwise the transcript was collapsed into the leading message before conversion.
+			// 只有原生支持后续系统消息的模型才会到达这里。其他模型在转换前就已将系统消息合并至开头。
 			const text = renderSystemMessageUpdate(msg);
 			const blocks: ContentBlockParam[] = [];
 			if (text.length > 0) blocks.push({ type: "text", text: sanitizeSurrogates(text) });
@@ -1327,7 +1256,7 @@ function convertMessages(
 				const added = msg.toolsAdded ?? [];
 				const redefined = new Set(added.map((tool) => tool.name));
 				for (const tool of msg.toolsRemoved ?? []) {
-					// A new definition under the same name replaces the old one, so no removal is needed.
+					// 同名新定义直接覆盖旧定义，无需先移除。
 					if (redefined.has(tool.name)) continue;
 					blocks.push({
 						type: "tool_removal",
@@ -1384,7 +1313,7 @@ function convertMessages(
 						text: sanitizeSurrogates(block.text),
 					});
 				} else if (block.type === "thinking") {
-					// Redacted thinking: pass the opaque payload back as redacted_thinking
+					// 已脱敏的思考内容作为 redacted_thinking 原样传回。
 					if (block.redacted) {
 						blocks.push({
 							type: "redacted_thinking",
@@ -1395,9 +1324,7 @@ function convertMessages(
 					const thinkingSignature = block.thinkingSignature;
 					const hasThinkingSignature = !!thinkingSignature && thinkingSignature.trim().length > 0;
 					if (block.thinking.trim().length === 0 && !hasThinkingSignature) continue;
-					// If thinking signature is missing/empty (e.g., from aborted stream),
-					// convert to plain text for Anthropic. Some compatible providers emit
-					// and accept empty signatures, so let marked models preserve the block.
+					// 缺少思考签名或签名为空时（如流中断），对 Anthropic 转为纯文本。部分兼容提供商会收发空签名，对已标注的模型保留原块。
 					if (!hasThinkingSignature) {
 						blocks.push(
 							allowEmptySignature
@@ -1443,10 +1370,9 @@ function convertMessages(
 				assistantLevels.set(messageIndex, msg.providerThinkingLevel);
 			}
 		} else if (msg.role === "toolResult") {
-			// Collect all consecutive toolResult messages, needed for z.ai Anthropic endpoint.
+			// 收集连续的所有 toolResult 消息，以兼容 z.ai 的 Anthropic 端点。
 			const toolResults: ContentBlockParam[] = [];
-			// Anthropic rejects error tool results that contain anything but text, so their images follow
-			// all tool results of the turn, which must come first in the user message (#10794).
+			// Anthropic 要求错误工具结果仅含文本，且本轮所有工具结果必须位于用户消息开头。因此将错误结果中的图片置于所有结果之后（#10794）。
 			const errorImages: ContentBlockParam[] = [];
 			let j = i;
 			while (j < transformedMessages.length && transformedMessages[j].role === "toolResult") {
@@ -1459,7 +1385,7 @@ function convertMessages(
 				j++;
 			}
 
-			// Skip the messages we've already processed.
+			// 跳过已处理的消息。
 			i = j - 1;
 
 			params.push({
@@ -1471,7 +1397,7 @@ function convertMessages(
 
 	flushPendingSystemMessages();
 
-	// Add cache_control to the last user or system message to cache conversation history
+	// 在最后一条用户或系统消息上添加 cache_control，缓存对话历史。
 	if (cacheControl && params.length > 0) {
 		const lastMessage = params[params.length - 1];
 		if (lastMessage.role === "user" || lastMessage.role === "system") {
@@ -1529,7 +1455,7 @@ function shouldUseFineGrainedToolStreamingBeta(
 	return getCurrentTools(context.messages).length > 0 && !getAnthropicCompat(model).supportsEagerToolInputStreaming;
 }
 
-// Keywords Anthropic strict tool use rejects with a 400 for the whole request.
+// Anthropic 严格工具模式遇到这些关键字时会拒绝整个请求并返回 400。
 // https://platform.claude.com/docs/en/build-with-claude/structured-outputs#json-schema-limitations
 const ANTHROPIC_STRICT_UNSUPPORTED_KEYWORDS = new Set([
 	"minimum",
@@ -1587,9 +1513,9 @@ function convertTools(
 			$defs?: unknown;
 			definitions?: unknown;
 		};
-		// Keep the declared dialect so nested keywords (such as Draft 7 tuple items) are read correctly.
-		// Keep shared definitions for property $refs and additionalProperties for extra arguments.
-		// Other root keywords stay out: Anthropic rejects root anyOf/oneOf/allOf with a 400.
+		// 保留模式方言声明，以正确解释嵌套关键字（如 Draft 7 元组的 items）。
+		// 保留属性 $ref 所需的共享定义及处理额外参数的 additionalProperties。
+		// 省略其余根关键字，Anthropic 遇到根级 anyOf、oneOf 或 allOf 会返回 400。
 		const legacyInputSchema = {
 			type: "object" as const,
 			properties: schema.properties ?? {},
@@ -1634,14 +1560,14 @@ function mapStopReason(
 				stopReason: "error",
 				errorMessage: stopDetails?.explanation || `The model refused to complete the request`,
 			};
-		case "pause_turn": // Stop is good enough -> resubmit
+		case "pause_turn": // 按正常停止处理，允许再次提交。
 			return { stopReason: "stop" };
 		case "stop_sequence":
-			return { stopReason: "stop" }; // We don't supply stop sequences, so this should never happen
-		case "sensitive": // Content flagged by safety filters (not yet in SDK types)
+			return { stopReason: "stop" }; // 请求未指定停止序列，正常情况下不会进入此分支。
+		case "sensitive": // 内容被安全过滤器标记，SDK 类型尚未收录该值。
 			return { stopReason: "error", errorMessage: "Provider stopped with: sensitive" };
 		default:
-			// Handle unknown stop reasons gracefully (API may add new values)
+			// 兼容 API 后续新增的停止原因。
 			throw new Error(`Unhandled stop reason: ${reason}`);
 	}
 }

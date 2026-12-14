@@ -1,5 +1,5 @@
 /**
- * Shared utilities for compaction and branch summarization.
+ * 上下文压缩与对话摘要共用的工具函数。
  */
 
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
@@ -7,7 +7,7 @@ import { contentText, type Message } from "@earendil-works/pi-ai";
 import { sliceHead } from "../tools/truncate.ts";
 
 // ============================================================================
-// File Operation Tracking
+// 文件操作追踪
 // ============================================================================
 
 export interface FileOperations {
@@ -25,12 +25,11 @@ export function createFileOps(): FileOperations {
 }
 
 /**
- * Extract file operations from tool calls in an assistant message, or from the nested calls
- * recorded on a tool result.
+ * 从助手消息的工具调用或工具结果记录的嵌套调用中提取文件操作。
  */
 export function extractFileOpsFromMessage(message: AgentMessage, fileOps: FileOperations): void {
 	if (message.role === "toolResult") {
-		// Calls made from codemode scripts are recorded on the script's result.
+		// CodeMode 脚本发起的调用记录在脚本结果中。
 		for (const call of message.nestedCalls?.calls ?? []) addFileOp(call.name, call.arguments, fileOps);
 		return;
 	}
@@ -62,8 +61,7 @@ function addFileOp(toolName: string, args: Record<string, unknown> | undefined, 
 }
 
 /**
- * Compute final file lists from file operations.
- * Returns readFiles (files only read, not modified) and modifiedFiles.
+ * 根据文件操作生成最终清单。readFiles 只包含读取过但未修改的文件，modifiedFiles 包含修改过的文件。
  */
 export function computeFileLists(fileOps: FileOperations): { readFiles: string[]; modifiedFiles: string[] } {
 	const modified = new Set([...fileOps.edited, ...fileOps.written]);
@@ -73,7 +71,7 @@ export function computeFileLists(fileOps: FileOperations): { readFiles: string[]
 }
 
 /**
- * Format file operations as XML tags for summary.
+ * 将文件操作格式化为摘要使用的 XML 标签。
  */
 export function formatFileOperations(readFiles: string[], modifiedFiles: string[]): string {
 	const sections: string[] = [];
@@ -88,15 +86,14 @@ export function formatFileOperations(readFiles: string[], modifiedFiles: string[
 }
 
 // ============================================================================
-// Message Serialization
+// 消息序列化
 // ============================================================================
 
-/** Maximum characters for a tool result in serialized summaries. */
+/** 序列化摘要时单条工具结果允许的最大字符数。 */
 const TOOL_RESULT_MAX_CHARS = 2000;
 
 /**
- * Truncate text to a maximum character length for summarization.
- * Keeps the beginning and appends a truncation marker.
+ * 按摘要的字符上限截断文本，保留开头并追加截断标记。
  */
 function truncateForSummary(text: string, maxChars: number): string {
 	if (text.length <= maxChars) return text;
@@ -105,18 +102,12 @@ function truncateForSummary(text: string, maxChars: number): string {
 }
 
 /**
- * Serialize LLM messages to text for summarization.
- * This prevents the model from treating it as a conversation to continue.
- * Call convertToLlm() first to handle custom message types.
+ * 把模型消息序列化为文本，避免模型把待总结的内容当成需要继续的对话。调用前应先用 convertToLlm() 处理自定义消息类型。
  *
- * Tool results are truncated to keep the summarization request within
- * reasonable token budgets. Full content is not needed for summarization.
+ * 摘要通常不需要完整的工具输出，因此截断工具结果以控制请求大小。
  *
- * Thinking is omitted. Providers return summaries of the real reasoning, and
- * replayed thinking is often not part of the model's live context: for example,
- * a block that does not match its request is dropped. Including it can make the
- * summarization request larger than the context it summarizes. Visible text,
- * tool calls, and tool results record what happened.
+ * 省略思考内容。提供商返回的可能只是推理摘要，回放时与请求不匹配的思考块也可能已被剔除。带上它们会让摘要请求比原上下文更大。
+ * 可见文本、工具调用及其结果已经记录了实际发生的操作。
  */
 export function serializeConversation(messages: Message[]): string {
 	const parts: string[] = [];
@@ -156,7 +147,7 @@ export function serializeConversation(messages: Message[]): string {
 }
 
 // ============================================================================
-// Summarization System Prompt
+// 摘要系统提示词
 // ============================================================================
 
 export const SUMMARIZATION_SYSTEM_PROMPT = `You are a context summarization assistant. Your task is to read a conversation between a user and an AI assistant, then produce a structured summary following the exact format specified.

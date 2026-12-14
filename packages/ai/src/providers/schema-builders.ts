@@ -1,5 +1,5 @@
-// Builders for pi-ai's own configuration schemas (model metadata, compat settings): pi-schema's builders, shaped like the
-// TypeBox schemas they replace, so models.json and the catalog validate exactly as before.
+// 构建 pi-ai 自身的配置模式（模型元数据、兼容设置等）。
+// 使用 pi-schema 构建器复现原 TypeBox 模式结构，使 models.json 和模型目录的校验行为保持一致。
 
 import {
 	type Annotations,
@@ -10,7 +10,7 @@ import {
 	type StaticObject,
 } from "@earendil-works/pi-schema";
 
-/** An object that allows other properties; `additionalProperties: true` says so explicitly. */
+/** 通过 `additionalProperties: true` 明确允许额外属性的对象。 */
 export function openObject<const P extends Properties>(
 	properties: P,
 	options: Annotations<StaticObject<P>> & { readonly additionalProperties?: true } = {},
@@ -20,12 +20,14 @@ export function openObject<const P extends Properties>(
 	return additionalProperties ? { ...schema, additionalProperties } : schema;
 }
 
-/** One string: `{ type: "string", const: value }`. */
+/** 限定为单个字符串的模式 `{ type: "string", const: value }`。 */
 export function stringLiteral<const V extends string>(value: V, options: Annotations<V> = {}): Schema<V> {
 	return { type: "string", const: value, ...options };
 }
 
-/** An object with any string keys and values of `value`: `{ type: "object", patternProperties: { "^.*$": value } }`. */
+/**
+ * 键为任意字符串、值符合 `value` 模式的对象，即 `{ type: "object", patternProperties: { "^.*$": value } }`。
+ */
 export function stringRecord<S extends Schema>(
 	value: S,
 	options: Annotations<Record<string, Static<S>>> = {},

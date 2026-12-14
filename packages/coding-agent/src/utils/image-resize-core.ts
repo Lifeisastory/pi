@@ -2,14 +2,14 @@ import { applyExifOrientation } from "./exif-orientation.ts";
 import { loadPhoton } from "./photon.ts";
 
 export interface ImageResizeOptions {
-	maxWidth?: number; // Default: 2000
-	maxHeight?: number; // Default: 2000
-	maxBytes?: number; // Default: 4.5MB of base64 payload (below Anthropic's 5MB limit)
-	jpegQuality?: number; // Default: 80
+	maxWidth?: number; // 默认为 2000。
+	maxHeight?: number; // 默认为 2000。
+	maxBytes?: number; // 默认限制为 Base64 编码后 4.5 MB，低于 Anthropic 的 5 MB 上限。
+	jpegQuality?: number; // 默认为 80。
 }
 
 export interface ResizedImage {
-	data: string; // base64
+	data: string; // Base64 编码。
 	mimeType: string;
 	originalWidth: number;
 	originalHeight: number;
@@ -19,8 +19,8 @@ export interface ResizedImage {
 }
 
 /**
- * Tag on image resize worker replies. Node can post its own messages on the worker channel
- * (for example `{ "watch:require": [...] }` under `node --watch`), so replies must be identifiable.
+ * 图片缩放工作线程响应的标记。Node 也可能在该通道发送消息，
+ * 例如 `node --watch` 下的 `{ "watch:require": [...] }`，因此必须能辨别工作线程的响应。
  */
 export const IMAGE_RESIZE_WORKER_RESPONSE_TYPE = "pi:image-resize-response";
 
@@ -28,7 +28,7 @@ export type ResizeImageWorkerResponse =
 	| { type: typeof IMAGE_RESIZE_WORKER_RESPONSE_TYPE; result: ResizedImage | null }
 	| { type: typeof IMAGE_RESIZE_WORKER_RESPONSE_TYPE; error: string };
 
-// 4.5MB of base64 payload. Provides headroom below Anthropic's 5MB limit.
+// 将 Base64 编码后的数据限制在 4.5 MB，为 Anthropic 的 5 MB 上限预留余量。
 const DEFAULT_MAX_BYTES = 4.5 * 1024 * 1024;
 
 const DEFAULT_OPTIONS: Required<ImageResizeOptions> = {
@@ -54,17 +54,13 @@ function encodeCandidate(buffer: Uint8Array, mimeType: string): EncodedCandidate
 }
 
 /**
- * Resize an image to fit within the specified max dimensions and encoded file size.
- * Returns null if the image cannot be resized below maxBytes.
+ * 使用 Photon（Rust/WASM）缩放图片，使尺寸和编码后的字节数都不超过上限。
+ * Photon 不可用或无法满足 maxBytes 时返回 null。
  *
- * Uses Photon (Rust/WASM) for image processing. If Photon is not available,
- * returns null.
- *
- * Strategy for staying under maxBytes:
- * 1. First resize to maxWidth/maxHeight
- * 2. Try both PNG and JPEG formats, pick the smaller one
- * 3. If still too large, try JPEG with decreasing quality
- * 4. If still too large, progressively reduce dimensions until 1x1
+ * 1. 先按 maxWidth 和 maxHeight 限制尺寸。
+ * 2. 尝试 PNG 和 JPEG，选择较小的结果。
+ * 3. 若仍超限，逐步降低 JPEG 质量。
+ * 4. 若仍超限，逐步缩小尺寸，最小至 1×1。
  */
 export async function resizeImageInProcess(
 	inputBytes: Uint8Array,
@@ -89,7 +85,7 @@ export async function resizeImageInProcess(
 		const originalHeight = image.get_height();
 		const format = mimeType.split("/")[1] ?? "png";
 
-		// Check if already within all limits (dimensions AND encoded size)
+		// 检查尺寸和编码后大小是否都已满足限制。
 		if (originalWidth <= opts.maxWidth && originalHeight <= opts.maxHeight && inputBase64Size < opts.maxBytes) {
 			return {
 				data: Buffer.from(inputBytes).toString("base64"),
@@ -102,7 +98,7 @@ export async function resizeImageInProcess(
 			};
 		}
 
-		// Calculate initial dimensions respecting max limits
+		// 根据最大宽高计算初始尺寸。
 		let targetWidth = originalWidth;
 		let targetHeight = originalHeight;
 
@@ -135,7 +131,7 @@ export async function resizeImageInProcess(
 
 		while (true) {
 			const [png, jpeg, ...lowerQualityJpegs] = tryEncodings(currentWidth, currentHeight, qualitySteps);
-			// Prefer the smaller of PNG and JPEG at the configured quality; lower JPEG quality only if neither fits.
+			// 以配置的质量编码 JPEG，并与 PNG 比较。优先选更小的结果，两者都超限才降低 JPEG 质量。
 			const preferred = jpeg && jpeg.encodedSize < png.encodedSize ? [jpeg, png] : [png, jpeg];
 			for (const candidate of [...preferred, ...lowerQualityJpegs]) {
 				if (candidate && candidate.encodedSize < opts.maxBytes) {

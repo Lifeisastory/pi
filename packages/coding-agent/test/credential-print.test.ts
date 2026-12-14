@@ -29,14 +29,15 @@ describe("credential print commands", () => {
 			}),
 		);
 
-		// anthropic has no gpt-5.5; an uncatalogued id on a configured provider must not count as a match.
+		// anthropic 没有 gpt-5.5。即使已配置提供商，也不能将目录外的 ID 算作匹配。
 		await expect(resolveCredentialForPrint(parseArgs(["--model", "gpt-5.5"]), runtime, "api_key")).resolves.toBe(
 			"openai-test-key",
 		);
 	});
 
 	test("resolves --model without --provider for a key from an environment variable", async () => {
-		// #12667: only auth.json credentials were considered, so env and models.json keys gave "Model not found".
+		// #12667：此前只检查 auth.json 中的凭据，
+		// 使用环境变量或 models.json 中的密钥时会报 "Model not found"。
 		vi.stubEnv("OPENAI_API_KEY", "env-test-key");
 		try {
 			const runtime = await createRuntime(AuthStorage.inMemory({}));

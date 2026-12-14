@@ -1,17 +1,14 @@
 /**
- * The Message types require `content` to always be present, but untyped
- * callers (custom tools, hand-built histories, old session files) can violate
- * that contract. `transformMessages` is the choke point before every provider
- * request and is intentionally lax: it normalizes null/missing content to an
- * empty array (issues #6259, #6276).
+ * Message 类型要求始终提供 `content`，但自定义工具、手写历史或旧会话文件等无类型约束的来源可能违反约定。
+ * 每个提供商请求都会经过 `transformMessages`，因此集中在此容忍空值，
+ * 将 null 或缺失的内容规范化为空数组（#6259、#6276）。
  */
 
 import { describe, expect, it } from "vitest";
 import { transformMessages } from "../src/api/transform-messages.ts";
 import type { Message, Model } from "../src/types.ts";
 
-// Text-only model so the image downgrade path (replaceImagesWithPlaceholder) runs,
-// which was the primary crash site for null tool result content.
+// 用纯文本模型触发图片降级逻辑 replaceImagesWithPlaceholder，这是工具结果内容为 null 时最常见的崩溃位置。
 function makeTextOnlyModel(): Model<"openai-completions"> {
 	return {
 		id: "test-model",

@@ -1,3 +1,5 @@
+// 在发给提供商前规范化历史消息，使工具调用与结果成对出现，避免跨模型复用无效的推理签名。
+
 import type {
 	Api,
 	AssistantMessage,
@@ -13,20 +15,18 @@ const NON_VISION_USER_IMAGE_PLACEHOLDER = "(image omitted: model does not suppor
 const NON_VISION_TOOL_IMAGE_PLACEHOLDER = "(tool image omitted: model does not support images)";
 const ERROR_TOOL_IMAGE_PLACEHOLDER = "(image attached after the tool results)";
 
-/** An error tool result split into a text-only result and the images to send after the tool results. */
+/** 将错误工具结果拆为纯文本结果和随后发送的图片。 */
 export interface SplitErrorToolResult {
-	/** The result content with each run of images replaced by a note. */
+	/** 用说明文字替换每组连续图片后的结果内容。 */
 	content: TextContent[];
-	/** Text naming the tool call, to send before `images`. */
+	/** 放在 `images` 前方、标明工具调用的说明文字。 */
 	caption: string;
 	images: ImageContent[];
 }
 
 /**
- * Split the images out of an error tool result, for APIs that reject images in error results
- * (Anthropic, and Claude on Bedrock). Send the returned content as the tool result and the caption and
- * images after all tool results of the turn, in the same user message. Returns undefined for results
- * that need no split (#10794).
+ * Anthropic 和 Bedrock 上的 Claude 不允许错误工具结果中含图片（#10794）。将拆出的文本用作工具结果，
+ * 在同一条用户消息的全部工具结果后发送说明和图片。无需拆分时返回 undefined。
  */
 export function splitErrorToolResultImages(msg: ToolResultMessage): SplitErrorToolResult | undefined {
 	if (!msg.isError) return undefined;
@@ -84,30 +84,28 @@ function downgradeUnsupportedImages<TApi extends Api>(messages: Message[], model
 }
 
 /**
- * Normalize tool call ID for cross-provider compatibility.
- * OpenAI Responses API generates IDs that are 450+ chars with special characters like `|`.
- * Anthropic APIs require IDs matching ^[a-zA-Z0-9_-]+$ (max 64 chars).
+ * 规范化工具调用 ID 以便跨提供商回放。OpenAI Responses 生成的 ID 可能超过 450 个字符并含竖线等特殊字符，
+ * Anthropic 只接受满足 ^[a-zA-Z0-9_-]+$ 且最长 64 个字符的 ID。
  */
 export function transformMessages<TApi extends Api>(
 	messages: Message[],
 	model: Model<TApi>,
 	normalizeToolCallId?: (id: string, model: Model<TApi>, source: AssistantMessage) => string,
 ): Message[] {
-	// Build a map of original tool call IDs to normalized IDs
+	// 建立原工具调用 ID 到规范化 ID 的映射。
 	const toolCallIdMap = new Map<string, string>();
-	// Normalize null/undefined content from untyped callers (custom tools, hand-built
-	// histories, old session files) so downstream code can rely on the type contract.
+	// 规范化无类型约束的调用方（自定义工具、手写历史、旧会话文件）传入的 null 或 undefined 内容，确保下游可依赖类型约定。
 	const normalizedMessages = messages.map((msg) => (msg.content == null ? { ...msg, content: [] } : msg));
 	const imageAwareMessages = downgradeUnsupportedImages(normalizedMessages, model);
 
-	// First pass: transform messages (unsupported image downgrade, thinking blocks, tool call ID normalization)
+	// 第一遍转换消息，处理不支持的图片、思考块和工具调用 ID。
 	const transformed = imageAwareMessages.map((msg) => {
-		// System and user messages pass through unchanged
+		// 系统消息和用户消息原样传递。
 		if (msg.role === "system" || msg.role === "user") {
 			return msg;
 		}
 
-		// Handle toolResult messages - normalize toolCallId if we have a mapping
+		// 若已有映射，用规范化的 toolCallId 更新 toolResult 消息。
 		if (msg.role === "toolResult") {
 			const normalizedId = toolCallIdMap.get(msg.toolCallId);
 			if (normalizedId && normalizedId !== msg.toolCallId) {
@@ -116,7 +114,7 @@ export function transformMessages<TApi extends Api>(
 			return msg;
 		}
 
-		// Assistant messages need transformation check
+		// 检查助手消息是否需要转换。
 		if (msg.role === "assistant") {
 			const assistantMsg = msg as AssistantMessage;
 			const isSameModel =
@@ -126,12 +124,9 @@ export function transformMessages<TApi extends Api>(
 
 			const transformedContent = assistantMsg.content.flatMap((block) => {
 				if (block.type === "thinking") {
-					// Thinking from another model is dropped. Signatures and encrypted reasoning are
-					// only valid for the model that produced them, and sending readable thinking as
-					// plain text makes the new model treat it as part of the visible reply.
+					// 丢弃其他模型的思考块。签名和加密推理只对生成它们的模型有效，作为纯文本发送会让新模型误以为它们属于公开回复。
 					if (!isSameModel) return [];
-					// Keep redacted and signed blocks even if the thinking text is empty
-					// (OpenAI encrypted reasoning); they are needed for replay.
+					// 即使思考文本为空（如 OpenAI 的加密推理），仍保留脱敏块和带签名的块以供回放。
 					if (block.redacted || block.thinkingSignature) return block;
 					if (!block.thinking || block.thinking.trim() === "") return [];
 					return block;
@@ -176,14 +171,11 @@ export function transformMessages<TApi extends Api>(
 		return msg;
 	});
 
-	// Second pass: insert synthetic empty tool results for orphaned tool calls
-	// This preserves thinking signatures and satisfies API requirements
+	// 第二遍为缺少结果的工具调用补空结果，既保留思考签名又满足 API 的配对要求。
 	const result: Message[] = [];
 	let pendingToolCalls: ToolCall[] = [];
 	let existingToolResultIds = new Set<string>();
-	// System messages are transparent to tool-call accounting: one that lands between a tool
-	// call and its results is held back and emitted after the results (synthetic ones
-	// included), so it never causes a duplicate result for a call that is answered later.
+	// 系统消息不影响工具调用配对。出现在调用与结果之间的系统消息延后到所有结果（包括补出的结果）之后发出，避免为稍后才收到结果的调用重复补齐。
 	const heldSystemMessages: Message[] = [];
 	const closePendingToolCalls = () => {
 		if (pendingToolCalls.length > 0) {
@@ -210,20 +202,17 @@ export function transformMessages<TApi extends Api>(
 		const msg = transformed[i];
 
 		if (msg.role === "assistant") {
-			// If we have pending orphaned tool calls from a previous assistant, insert synthetic results now
+			// 为上一条助手消息中尚未配对的工具调用补齐结果。
 			closePendingToolCalls();
 
-			// Skip errored/aborted assistant messages entirely.
-			// These are incomplete turns that shouldn't be replayed:
-			// - May have partial content (reasoning without message, incomplete tool calls)
-			// - Replaying them can cause API errors (e.g., OpenAI "reasoning without following item")
-			// - The model should retry from the last valid state
+			// 跳过出错或中断的助手消息。此类轮次可能只有推理而无正文，或工具调用尚未完成。
+			// 回放可能触发 OpenAI 等服务端的配对错误，应从最近的有效状态重试。
 			const assistantMsg = msg as AssistantMessage;
 			if (assistantMsg.stopReason === "error" || assistantMsg.stopReason === "aborted") {
 				continue;
 			}
 
-			// Track tool calls from this assistant message
+			// 记录本条助手消息中的工具调用。
 			const toolCalls = assistantMsg.content.filter((b) => b.type === "toolCall") as ToolCall[];
 			if (toolCalls.length > 0) {
 				pendingToolCalls = toolCalls;
@@ -241,7 +230,7 @@ export function transformMessages<TApi extends Api>(
 				result.push(msg);
 			}
 		} else if (msg.role === "user") {
-			// A new user turn interrupts tool flow - insert synthetic results for orphaned calls
+			// 新一轮用户消息打断了工具处理，为尚未配对的调用补齐结果。
 			closePendingToolCalls();
 			result.push(msg);
 		} else {
@@ -249,7 +238,7 @@ export function transformMessages<TApi extends Api>(
 		}
 	}
 
-	// If the conversation ends with unresolved tool calls, synthesize results now.
+	// 对话结束时仍有调用缺少结果，则在此补齐。
 	closePendingToolCalls();
 
 	return result;

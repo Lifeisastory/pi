@@ -69,14 +69,14 @@ function createUserMessage(text: string): UserMessage {
 	};
 }
 
-// Simple identity converter for tests - just passes through standard messages
+// 测试用的简单转换器，原样保留标准消息。
 function identityConverter(messages: AgentMessage[]): Message[] {
 	return messages.filter(
 		(m) => m.role === "system" || m.role === "user" || m.role === "assistant" || m.role === "toolResult",
 	) as Message[];
 }
 
-/** Run one turn whose assistant message calls `tool` three times, then a final text turn. */
+/** 第一轮让助手调用三次 `tool`，最后一轮返回文本。 */
 async function runToolBatch(
 	tool: AgentTool,
 	config: Partial<AgentLoopConfig>,
@@ -195,12 +195,12 @@ describe("agentLoop with AgentMessage", () => {
 
 		const messages = await stream.result();
 
-		// Should have user message and assistant message
+		// 结果应同时包含用户消息和助手消息。
 		expect(messages.length).toBe(2);
 		expect(messages[0].role).toBe("user");
 		expect(messages[1].role).toBe("assistant");
 
-		// Verify event sequence
+		// 检查事件顺序。
 		const eventTypes = events.map((e) => e.type);
 		expect(eventTypes).toContain("agent_start");
 		expect(eventTypes).toContain("turn_start");
@@ -231,7 +231,7 @@ describe("agentLoop with AgentMessage", () => {
 			config,
 			undefined,
 			(_model, providerContext) => {
-				// The provider receives a transcript: no top-level prompt or tool fields.
+				// 提供商收到的是对话历史，顶层没有独立的提示词或工具字段。
 				expect(Object.keys(providerContext)).toEqual(["messages"]);
 				expect(providerContext.messages[0]).toBe(initialSystem);
 				const response = createAssistantMessageEventStream();
@@ -250,7 +250,7 @@ describe("agentLoop with AgentMessage", () => {
 	});
 
 	it("should handle custom message types via convertToLlm", async () => {
-		// Create a custom message type
+		// 定义自定义消息类型。
 		interface CustomNotification {
 			role: "notification";
 			text: string;
@@ -264,7 +264,7 @@ describe("agentLoop with AgentMessage", () => {
 		};
 
 		const context: AgentContext = {
-			messages: [notification as unknown as AgentMessage], // Custom message in context
+			messages: [notification as unknown as AgentMessage], // 将自定义消息放入上下文。
 			tools: [],
 		};
 
@@ -274,7 +274,7 @@ describe("agentLoop with AgentMessage", () => {
 		const config: AgentLoopConfig = {
 			model: createModel(),
 			convertToLlm: (messages) => {
-				// Filter out notifications, convert rest
+				// 过滤通知，转换其他消息。
 				convertedMessages = messages
 					.filter((m) => (m as { role: string }).role !== "notification")
 					.filter((m) => m.role === "user" || m.role === "assistant" || m.role === "toolResult") as Message[];
@@ -298,8 +298,8 @@ describe("agentLoop with AgentMessage", () => {
 			events.push(event);
 		}
 
-		// The notification should have been filtered out in convertToLlm
-		expect(convertedMessages.length).toBe(1); // Only user message
+		// convertToLlm 应已过滤通知。
+		expect(convertedMessages.length).toBe(1); // 只剩用户消息。
 		expect(convertedMessages[0].role).toBe("user");
 	});
 
@@ -322,7 +322,7 @@ describe("agentLoop with AgentMessage", () => {
 		const config: AgentLoopConfig = {
 			model: createModel(),
 			transformContext: async (messages) => {
-				// Keep only last 2 messages (prune old ones)
+				// 裁剪历史，只保留最后两条消息。
 				transformedMessages = messages.slice(-2);
 				return transformedMessages;
 			},
@@ -346,12 +346,12 @@ describe("agentLoop with AgentMessage", () => {
 		const stream = agentLoop([userPrompt], context, config, undefined, streamFn);
 
 		for await (const _ of stream) {
-			// consume
+			// 消费事件流。
 		}
 
-		// transformContext should have been called first, keeping only last 2
+		// 先调用 transformContext，只保留最后两条消息。
 		expect(transformedMessages.length).toBe(2);
-		// Then convertToLlm receives the pruned messages
+		// 随后 convertToLlm 收到裁剪后的消息。
 		expect(convertedMessages.length).toBe(2);
 	});
 
@@ -411,14 +411,14 @@ describe("agentLoop with AgentMessage", () => {
 			const stream = createAssistantMessageEventStream();
 			queueMicrotask(() => {
 				if (callIndex === 0) {
-					// First call: return tool call
+					// 首次请求返回工具调用。
 					const message = createAssistantMessage(
 						[{ type: "toolCall", id: "tool-1", name: "echo", arguments: { value: "hello" } }],
 						"toolUse",
 					);
 					stream.push({ type: "done", reason: "toolUse", message });
 				} else {
-					// Second call: return final response
+					// 第二次请求返回最终回复。
 					const message = createAssistantMessage([{ type: "text", text: "done" }]);
 					stream.push({ type: "done", reason: "stop", message });
 				}
@@ -434,10 +434,10 @@ describe("agentLoop with AgentMessage", () => {
 			events.push(event);
 		}
 
-		// Tool should have been executed
+		// 工具应已执行。
 		expect(executed).toEqual(["hello"]);
 
-		// Should have tool execution events
+		// 应当发出工具执行事件。
 		const toolStart = events.find((e) => e.type === "tool_execution_start");
 		const toolEnd = events.find((e) => e.type === "tool_execution_end");
 		expect(toolStart).toBeDefined();
@@ -494,7 +494,7 @@ describe("agentLoop with AgentMessage", () => {
 		};
 		const stream = agentLoop([createUserMessage("go")], { messages: [], tools: [tool] }, config, undefined, streamFn);
 		for await (const _event of stream) {
-			// drain
+			// 读完剩余事件。
 		}
 		const results = (await stream.result()).filter(
 			(message): message is ToolResultMessage => message.role === "toolResult",
@@ -538,9 +538,8 @@ describe("agentLoop with AgentMessage", () => {
 			const stream = createAssistantMessageEventStream();
 			queueMicrotask(() => {
 				if (callIndex === 0) {
-					// Output hit the token limit mid tool call. The salvage parser can
-					// produce arguments that validate but are silently truncated, so
-					// nothing in this message may execute.
+					// 输出在工具调用中途达到令牌上限。修复后的参数可能通过校验却仍不完整，
+					// 因此该消息中的任何调用都不能执行。
 					const message = createAssistantMessage(
 						[{ type: "toolCall", id: "tool-1", name: "echo", arguments: { value: "hel" } }],
 						"length",
@@ -561,7 +560,7 @@ describe("agentLoop with AgentMessage", () => {
 			events.push(event);
 		}
 
-		// The tool must never execute with potentially truncated arguments.
+		// 禁止使用可能被截断的参数执行工具。
 		expect(executed).toEqual([]);
 
 		const toolEnd = events.find((e) => e.type === "tool_execution_end");
@@ -572,7 +571,7 @@ describe("agentLoop with AgentMessage", () => {
 			expect(text && "text" in text ? text.text : "").toContain("output token limit");
 		}
 
-		// The loop continues so the model can re-issue the tool call.
+		// 循环继续，让模型有机会重新发起调用。
 		expect(callIndex).toBe(2);
 		const messages = await stream.result();
 		expect(messages[messages.length - 1].role).toBe("assistant");
@@ -633,7 +632,7 @@ describe("agentLoop with AgentMessage", () => {
 
 		const stream = agentLoop([userPrompt], context, config, undefined, streamFn);
 		for await (const _event of stream) {
-			// consume
+			// 消费事件流。
 		}
 
 		expect(executed).toEqual([123]);
@@ -712,7 +711,7 @@ describe("agentLoop with AgentMessage", () => {
 
 		const stream = agentLoop([userPrompt], context, config, undefined, streamFn);
 		for await (const _event of stream) {
-			// consume
+			// 消费事件流。
 		}
 
 		expect(executed).toEqual([[{ oldText: "before", newText: "after" }]]);
@@ -846,7 +845,7 @@ describe("agentLoop with AgentMessage", () => {
 			convertToLlm: identityConverter,
 			toolExecution: "sequential",
 			getSteeringMessages: async () => {
-				// Return steering message after tool execution has started.
+				// 工具开始执行后再提供补充指令。
 				if (executed.length >= 1 && !queuedDelivered) {
 					queuedDelivered = true;
 					return [queuedUserMessage];
@@ -857,7 +856,7 @@ describe("agentLoop with AgentMessage", () => {
 
 		const events: AgentEvent[] = [];
 		const stream = agentLoop([userPrompt], context, config, undefined, (_model, ctx, _options) => {
-			// Check if interrupt message is in context on second call
+			// 检查第二次请求的上下文是否包含补充指令。
 			if (callIndex === 1) {
 				sawInterruptInContext = ctx.messages.some(
 					(m) => m.role === "user" && typeof m.content === "string" && m.content === "interrupt",
@@ -867,7 +866,7 @@ describe("agentLoop with AgentMessage", () => {
 			const mockStream = createAssistantMessageEventStream();
 			queueMicrotask(() => {
 				if (callIndex === 0) {
-					// First call: return two tool calls
+					// 首次请求返回两个工具调用。
 					const message = createAssistantMessage(
 						[
 							{ type: "toolCall", id: "tool-1", name: "echo", arguments: { value: "first" } },
@@ -877,7 +876,7 @@ describe("agentLoop with AgentMessage", () => {
 					);
 					mockStream.push({ type: "done", reason: "toolUse", message });
 				} else {
-					// Second call: return final response
+					// 第二次请求返回最终回复。
 					const message = createAssistantMessage([{ type: "text", text: "done" }]);
 					mockStream.push({ type: "done", reason: "stop", message });
 				}
@@ -890,7 +889,7 @@ describe("agentLoop with AgentMessage", () => {
 			events.push(event);
 		}
 
-		// Both tools should execute before steering is injected
+		// 注入补充指令之前，两个工具都应执行完毕。
 		expect(executed).toEqual(["first", "second"]);
 
 		const toolEnds = events.filter(
@@ -900,7 +899,7 @@ describe("agentLoop with AgentMessage", () => {
 		expect(toolEnds[0].isError).toBe(false);
 		expect(toolEnds[1].isError).toBe(false);
 
-		// Queued message should appear in events after both tool result messages
+		// 队列消息的事件应排在两条工具结果消息之后。
 		const eventSequence = events.flatMap((event) => {
 			if (event.type !== "message_start") return [];
 			if (event.message.role === "toolResult") return [`tool:${event.message.toolCallId}`];
@@ -913,7 +912,7 @@ describe("agentLoop with AgentMessage", () => {
 		expect(eventSequence.indexOf("tool:tool-1")).toBeLessThan(eventSequence.indexOf("interrupt"));
 		expect(eventSequence.indexOf("tool:tool-2")).toBeLessThan(eventSequence.indexOf("interrupt"));
 
-		// Interrupt message should be in context when second LLM call is made
+		// 第二次模型请求的上下文应包含补充指令。
 		expect(sawInterruptInContext).toBe(true);
 	});
 
@@ -953,7 +952,7 @@ describe("agentLoop with AgentMessage", () => {
 		};
 
 		const userPrompt: AgentMessage = createUserMessage("run both");
-		// config is parallel (default), but tool forces sequential
+		// 全局采用默认并发模式，但该工具强制串行。
 		const config: AgentLoopConfig = {
 			model: createModel(),
 			convertToLlm: identityConverter,
@@ -987,7 +986,7 @@ describe("agentLoop with AgentMessage", () => {
 			events.push(event);
 		}
 
-		// With sequential execution, second tool should NOT start before first finishes
+		// 串行模式下，第一个工具完成前不得启动第二个工具。
 		expect(parallelObserved).toBe(false);
 
 		const toolResultIds = events.flatMap((event) => {
@@ -1012,7 +1011,7 @@ describe("agentLoop with AgentMessage", () => {
 			executionMode: "sequential",
 			async execute(_toolCallId, params) {
 				executed.push(params.value);
-				// The user aborts while the first call runs.
+				// 用户在第一次调用执行期间取消任务。
 				controller.abort();
 				throw new Error("interrupted");
 			},
@@ -1045,7 +1044,7 @@ describe("agentLoop with AgentMessage", () => {
 				return { content: [{ type: "text", text: params.value }], details: { value: params.value } };
 			},
 		};
-		// The user aborts while a hook decides about the second call, for example at a permission prompt.
+		// 用户在钩子判断是否允许第二次调用时取消任务，例如在等待权限确认时。
 		const hookCalls: string[] = [];
 		const config: Partial<AgentLoopConfig> = {
 			beforeToolCall: async ({ toolCall }) => {
@@ -1058,7 +1057,7 @@ describe("agentLoop with AgentMessage", () => {
 		const { events, messages } = await runToolBatch(tool, config, controller.signal);
 
 		expect(executed).toEqual([]);
-		// The hook is not asked about a call that will not run.
+		// 不会执行的调用不应再触发预检钩子。
 		expect(hookCalls).toEqual(["tool-1", "tool-2"]);
 		expect(toolResultTexts(messages)).toEqual([
 			["tool-1", "Operation aborted"],
@@ -1100,7 +1099,7 @@ describe("agentLoop with AgentMessage", () => {
 			label: "Fast",
 			description: "Fast tool",
 			parameters: toolSchema,
-			// no executionMode = defaults to parallel
+			// 省略 executionMode，默认允许并发。
 			async execute(_toolCallId, params) {
 				executionOrder.push(`fast:${params.value}`);
 				return {
@@ -1119,7 +1118,7 @@ describe("agentLoop with AgentMessage", () => {
 		const config: AgentLoopConfig = {
 			model: createModel(),
 			convertToLlm: identityConverter,
-			// parallel by default, but slowTool forces sequential
+			// 默认允许并发，但 slowTool 要求串行。
 		};
 
 		let callIndex = 0;
@@ -1150,7 +1149,7 @@ describe("agentLoop with AgentMessage", () => {
 			events.push(event);
 		}
 
-		// Fast tool should NOT run before slow tool finishes
+		// 慢工具完成之前，快工具不得启动。
 		expect(executionOrder[0]).toBe("slow:a");
 		expect(executionOrder).toContain("fast:b");
 	});
@@ -1224,7 +1223,7 @@ describe("agentLoop with AgentMessage", () => {
 			events.push(event);
 		}
 
-		// With executionMode=parallel, second tool should start before first finishes
+		// executionMode 为 parallel 时，第二个工具应在第一个工具完成前启动。
 		expect(parallelObserved).toBe(true);
 	});
 
@@ -1619,7 +1618,7 @@ describe("agentLoop with AgentMessage", () => {
 
 		expect(requestIncludedSteering).toEqual([false, true]);
 		expect(requestPreparations).toBe(2);
-		// Startup, post-turn delivery, then the final natural-stop check.
+		// 依次在启动时、轮次结束后交付消息时以及自然停止前检查队列。
 		expect(steeringPolls).toBe(3);
 	});
 
@@ -1692,7 +1691,7 @@ describe("agentLoop with AgentMessage", () => {
 		});
 
 		for await (const _event of stream) {
-			// consume
+			// 消费事件流。
 		}
 
 		expect(llmCalls).toBe(2);
@@ -1832,7 +1831,7 @@ describe("agentLoop with AgentMessage", () => {
 		expect(followUpPolls).toBe(0);
 		expect(callbackToolResultIds).toEqual(["tool-1"]);
 		expect(callbackContextRoles).toEqual(["system", "user", "assistant", "toolResult"]);
-		// The context declares no tools, so the loop announces the loadout with a system message.
+		// 上下文未声明工具，循环会通过系统消息告知模型当前可用的工具。
 		expect(messages.map((message) => message.role)).toEqual(["system", "user", "assistant", "toolResult"]);
 		expect(events.map((event) => event.type)).toEqual([
 			"agent_start",
@@ -1947,7 +1946,7 @@ describe("agentLoop with AgentMessage", () => {
 		});
 
 		for await (const _event of stream) {
-			// consume
+			// 消费事件流。
 		}
 
 		const messages = await stream.result();
@@ -2012,7 +2011,7 @@ describe("agentLoop with AgentMessage", () => {
 		});
 
 		for await (const _event of stream) {
-			// consume
+			// 消费事件流。
 		}
 
 		expect(executed).toEqual(["second"]);
@@ -2069,7 +2068,7 @@ describe("agentLoop with AgentMessage", () => {
 		});
 
 		for await (const _event of stream) {
-			// consume
+			// 消费事件流。
 		}
 
 		const messages = await stream.result();
@@ -2125,7 +2124,7 @@ describe("agentLoop with AgentMessage", () => {
 		});
 
 		for await (const _event of stream) {
-			// consume
+			// 消费事件流。
 		}
 
 		expect(llmCalls).toBe(1);
@@ -2182,18 +2181,18 @@ describe("agentLoopContinue with AgentMessage", () => {
 
 		const messages = await stream.result();
 
-		// Should only return the new assistant message (not the existing user message)
+		// 只返回新增的助手消息，不重复返回已有用户消息。
 		expect(messages.length).toBe(1);
 		expect(messages[0].role).toBe("assistant");
 
-		// Should NOT have user message events (that's the key difference from agentLoop)
+		// 续跑时不应再次发出用户消息事件，这是与 agentLoop 的关键区别。
 		const messageEndEvents = events.filter((e) => e.type === "message_end");
 		expect(messageEndEvents.length).toBe(1);
 		expect((messageEndEvents[0] as any).message.role).toBe("assistant");
 	});
 
 	it("should allow custom message types as last message (caller responsibility)", async () => {
-		// Custom message that will be converted to user message by convertToLlm
+		// convertToLlm 会把这条自定义消息转换为用户消息。
 		interface CustomMessage {
 			role: "custom";
 			text: string;
@@ -2214,7 +2213,7 @@ describe("agentLoopContinue with AgentMessage", () => {
 		const config: AgentLoopConfig = {
 			model: createModel(),
 			convertToLlm: (messages) => {
-				// Convert custom to user message
+				// 将自定义消息转换为用户消息。
 				return messages
 					.map((m) => {
 						if ((m as any).role === "custom") {
@@ -2239,7 +2238,7 @@ describe("agentLoopContinue with AgentMessage", () => {
 			return stream;
 		};
 
-		// Should not throw - the custom message will be converted to user message
+		// 自定义消息会转换成用户消息，因此不应抛出异常。
 		const stream = agentLoopContinue(context, config, undefined, streamFn);
 
 		const events: AgentEvent[] = [];
@@ -2324,13 +2323,13 @@ describe("runToolCall", () => {
 			result: { content: [{ type: "text", text: "Tool missing not found" }] },
 			isError: true,
 		});
-		// Error results keep their details.
+		// 错误结果仍应保留详情。
 		expect(await runToolCall(call("e", "failing", {}), options)).toMatchObject({
 			result: { details: { partial: true } },
 			isError: true,
 		});
 		expect(updates).toEqual([{ content: [{ type: "text", text: "partial" }], details: {} }]);
-		// Validation failures and unknown tools never reach the hooks; blocked calls skip afterToolCall.
+		// 校验失败或找不到工具时不调用钩子，被拦截的调用跳过 afterToolCall。
 		expect(hookCalls).toEqual(["before a", "after a", "before c", "before e", "after e"]);
 	});
 

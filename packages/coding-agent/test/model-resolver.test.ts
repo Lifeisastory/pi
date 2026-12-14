@@ -10,7 +10,7 @@ import {
 	resolveModelScopeWithDiagnostics,
 } from "../src/core/model-resolver.ts";
 
-// Mock models for testing
+// 测试用的模拟模型。
 const mockModels: Model<"anthropic-messages">[] = [
 	{
 		id: "claude-sonnet-4-5",
@@ -27,7 +27,7 @@ const mockModels: Model<"anthropic-messages">[] = [
 	{
 		id: "gpt-4o",
 		name: "GPT-4o",
-		api: "anthropic-messages", // Using same type for simplicity
+		api: "anthropic-messages", // 为简化测试，使用相同的类型。
 		provider: "openai",
 		baseUrl: "https://api.openai.com",
 		reasoning: false,
@@ -38,7 +38,7 @@ const mockModels: Model<"anthropic-messages">[] = [
 	},
 ];
 
-// Mock OpenRouter models with colons in IDs
+// 模拟 ID 中含冒号的 OpenRouter 模型。
 const mockOpenRouterModels: Model<"anthropic-messages">[] = [
 	{
 		id: "qwen/qwen3-coder:exacto",
@@ -89,7 +89,7 @@ const referenceCatalog = [
 	referenceModel("anthropic", "claude-sonnet-4-5-20250929"),
 	referenceModel("anthropic", "claude-opus-4-8"),
 	referenceModel("anthropic", "exact"),
-	// Fuzzy-matches "shared"; an ambiguous exact "shared" must not fall through to it.
+	// 可模糊匹配 "shared"。精确匹配 "shared" 出现歧义时，不能回退到这个模型。
 	referenceModel("anthropic", "shared-pro"),
 	referenceModel("openai", "gpt-4o"),
 	referenceModel("openrouter", "qwen/qwen3-coder:exacto"),
@@ -104,9 +104,9 @@ const referenceCatalog = [
 	referenceModel("gw-b", "claude-opus-4-8"),
 	referenceModel("gw-b", "gw-b/free"),
 	referenceModel("gw-b", "zz:free"),
-	// URL-derived provider id containing "/" (#11394)
+	// 从 URL 派生且含有 "/" 的提供商 ID（#11394）。
 	referenceModel("llama=http://host:10800", "unsloth/qwen-gguf:BF16"),
-	// llama.cpp's entries for one preset: the preset, its model file from the cache, and its draft.
+	// llama.cpp 为同一预设列出的各条目，包括预设本身、缓存中的模型文件和草稿模型。
 	referenceModel("llama.cpp", "qwen3.8-27b"),
 	referenceModel("llama.cpp", "unsloth/Qwen3.8-27B-GGUF:Q4_K_M", 2),
 	referenceModel("llama.cpp", "z-lab/Qwen3.8-27B-DFlash2-GGUF:Q4_K_M", 3),
@@ -128,7 +128,7 @@ interface ReferenceCase {
 }
 
 const referenceCases: ReferenceCase[] = [
-	// Reference syntax
+	// 模型引用语法。
 	{ name: "exact id", text: "claude-sonnet-4-5", expected: { model: "anthropic/claude-sonnet-4-5" } },
 	{ name: "exact id is case-insensitive", text: "GPT-4O", expected: { model: "openai/gpt-4o" } },
 	{ name: "fuzzy prefers aliases over dated ids", text: "sonnet", expected: { model: "anthropic/claude-sonnet-4-5" } },
@@ -184,8 +184,7 @@ const referenceCases: ReferenceCase[] = [
 	{ name: "exact-only skips fuzzy matches", text: "sonnet", fuzzy: false, expected: "not-found" },
 	{ name: "empty text", text: "  ", expected: "not-found" },
 
-	// Exact matches across providers
-	// #7327
+	// 跨提供商精确匹配（#7327）。
 	{ name: "sole usable provider wins", text: "shared", usable: ["gw-b"], expected: { model: "gw-b/shared" } },
 	{
 		name: "no usable provider is ambiguous instead of falling through to fuzzy",
@@ -238,7 +237,8 @@ const referenceCases: ReferenceCase[] = [
 	},
 
 	{
-		// Like `mistral/codestral` -> mistral/codestral-latest despite gateway id `mistral/codestral`
+		// 例如即使网关有 ID `mistral/codestral`，
+		// `mistral/codestral` 也应解析为 mistral/codestral-latest。
 		name: "named provider's usable fuzzy match beats a raw id elsewhere",
 		text: "anthropic/claude-opus",
 		usable: ["anthropic"],
@@ -261,7 +261,7 @@ const referenceCases: ReferenceCase[] = [
 		expected: { model: "gw-b/gw-b/free" },
 	},
 
-	// Fuzzy matches across providers
+	// 跨提供商模糊匹配。
 	{
 		name: "fuzzy prefers usable providers",
 		text: "opus",
@@ -281,7 +281,7 @@ const referenceCases: ReferenceCase[] = [
 		expected: { model: "anthropic/claude-opus-4-8" },
 	},
 
-	// Explicit provider constraint
+	// 显式限制提供商。
 	{
 		name: "explicit provider ignores usable providers elsewhere",
 		text: "shared",
@@ -302,7 +302,7 @@ const referenceCases: ReferenceCase[] = [
 		expected: { model: "openai/gpt-4o" },
 	},
 	{ name: "explicit provider never leaves the provider", text: "gpt-4o", provider: "gw-a", expected: "not-found" },
-	// Reverse ID order alone would pick the draft (z-lab/...).
+	// 仅按 ID 倒序排列会误选草稿模型（z-lab/...）。
 	{ name: "fuzzy matches prefer the lowest rank", text: "qwen3.8", expected: { model: "llama.cpp/qwen3.8-27b" } },
 	{
 		name: "rank orders fuzzy matches inside an explicit provider",
@@ -324,7 +324,7 @@ describe("resolveModelReference", () => {
 			thinkingSuffix: testCase.thinkingSuffix ?? "strict",
 			fuzzy: testCase.fuzzy ?? true,
 		};
-		// Catalog order must never decide the result.
+		// 目录顺序绝不能决定匹配结果。
 		for (const models of [referenceCatalog, [...referenceCatalog].reverse()]) {
 			const result = resolveModelReference(request, models, (provider) => usable.has(provider));
 			const expected = testCase.expected;
@@ -557,8 +557,7 @@ describe("resolveCliModel", () => {
 	});
 
 	describe("custom model fallback with :thinking suffix (#5552)", () => {
-		// Models for a provider that has registered models but the specific model ID
-		// is not in the registry (triggers buildFallbackModel path).
+		// 提供商已注册部分模型，但注册表中没有指定 ID，用来触发 buildFallbackModel 分支。
 		const neuralwattModel: Model<"anthropic-messages"> = {
 			id: "some-base-model",
 			name: "Some Base Model",
@@ -586,7 +585,7 @@ describe("resolveCliModel", () => {
 
 			expect(result.error).toBeUndefined();
 			expect(result.model?.provider).toBe("neuralwatt");
-			// The :high suffix must NOT leak into the model id sent to the API
+			// 发给 API 的模型 ID 不应包含 :high 后缀。
 			expect(result.model?.id).toBe("zai-org/GLM-5.1-FP8");
 			expect(result.model?.reasoning).toBe(true);
 			expect(result.thinkingLevel).toBe("high");
@@ -637,7 +636,7 @@ describe("resolveCliModel", () => {
 
 			expect(result.error).toBeUndefined();
 			expect(result.model?.provider).toBe("neuralwatt");
-			// Invalid suffix stays in the id (it's not a thinking level)
+			// 无效后缀不表示思考级别，仍留在 ID 中。
 			expect(result.model?.id).toBe("zai-org/GLM-5.1-FP8:banana");
 			expect(result.thinkingLevel).toBeUndefined();
 		});
@@ -672,7 +671,7 @@ describe("resolveCliModel", () => {
 
 			expect(result.error).toBeUndefined();
 			expect(result.model?.provider).toBe("neuralwatt");
-			// :high is kept as part of the model id since --thinking was explicit
+			// 已显式指定 --thinking，因此 :high 仍属于模型 ID。
 			expect(result.model?.id).toBe("zai-org/GLM-5.1-FP8:high");
 			expect(result.thinkingLevel).toBeUndefined();
 		});

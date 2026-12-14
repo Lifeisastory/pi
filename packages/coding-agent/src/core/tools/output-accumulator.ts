@@ -11,13 +11,13 @@ export interface OutputAccumulatorOptions {
 export interface OutputSnapshot {
 	content: string;
 	truncation: TruncationResult;
-	/** Set once the full output goes to a file. While output streams in, `saved` means the file is being written. */
+	/** 开始将完整输出写入文件时设置。流式输出期间，`saved` 表示仍在写入。 */
 	fullOutputFile?: OutputFileResult;
 }
 
 export interface FullOutput {
 	content: string;
-	/** Whether `content` omits part of the output. */
+	/** `content` 是否省略了部分输出。 */
 	truncated: boolean;
 }
 
@@ -26,11 +26,8 @@ function byteLength(text: string): number {
 }
 
 /**
- * Incrementally tracks streaming output with bounded memory.
- *
- * Appends decode chunks with a streaming UTF-8 decoder, keeps only a decoded
- * tail for display snapshots, and opens a temp file when the full output needs
- * to be preserved.
+ * 在有限内存中增量收集流式输出。使用流式 UTF-8 解码器处理各数据块，仅保留解码后的尾部用于显示快照，
+ * 需要保留完整输出时再打开临时文件。
  */
 export class OutputAccumulator {
 	private readonly maxLines: number;
@@ -112,17 +109,15 @@ export class OutputAccumulator {
 		return { content: truncation.content, truncation, fullOutputFile: this.tempFile?.result };
 	}
 
-	/** Flush and close the temp file. Never rejects: a failed file shows up as `failed` in later snapshots. */
+	/** 刷新并关闭临时文件。此操作不会拒绝 Promise，失败时后续快照会标记为 `failed`。 */
 	async closeTempFile(): Promise<void> {
 		await this.tempFile?.close();
 	}
 
 	/**
-	 * The complete output, for callers that can take more than the display snapshot. Call after
-	 * `finish()` and `closeTempFile()`. Output longer than `maxBytes` raw bytes keeps its first and
-	 * last `maxBytes / 2` bytes around an omission marker. When the temp file could not be saved, only
-	 * the retained tail is left: up to its last `maxBytes` bytes, behind the same marker when output is
-	 * missing.
+	 * 供需要更多内容的调用方读取完整输出。应在 `finish()` 和 `closeTempFile()` 之后调用。
+	 * 原始输出长于 `maxBytes` 字节时，首尾各保留 `maxBytes / 2` 字节，中间插入省略标记。若临时文件保存失败，
+	 * 只剩内存中保留的尾部，最多返回末尾 `maxBytes` 字节，并在有缺失时前置相同的省略标记。
 	 */
 	async readFullOutput(maxBytes: number): Promise<FullOutput> {
 		const fullOutputFile = this.tempFile?.result;
@@ -144,8 +139,7 @@ export class OutputAccumulator {
 			const tail = Buffer.alloc(tailBytes);
 			await file.read(head, 0, headBytes, 0);
 			await file.read(tail, 0, tailBytes, size - tailBytes);
-			// Cut at character boundaries: streaming decode holds back an incomplete trailing sequence,
-			// and the tail skips leading continuation bytes.
+			// 在字符边界处切分。流式解码器暂存末尾不完整的序列，读取尾部时跳过开头的 UTF-8 续字节。
 			const headText = new TextDecoder().decode(head, { stream: true });
 			let tailStart = 0;
 			while (tailStart < tail.length && (tail[tailStart] & 0xc0) === 0x80) tailStart++;
@@ -210,16 +204,15 @@ export class OutputAccumulator {
 	}
 
 	/**
-	 * The retained tail, for display and as the fallback of `readFullOutput()`. Clipping drops the partial
-	 * first line of the tail. When the tail is only the end of one over-long line (plus blank lines),
-	 * nothing is left, so it keeps the end of that line instead.
+	 * 返回保留的末尾内容，用于显示和 `readFullOutput()` 失败时的回退。截取后会丢弃开头不完整的一行。
+	 * 若尾部只有一条超长行的后半段和空行，丢弃后将没有内容，此时保留那条长行的末尾。
 	 */
 	private getRetainedText(): string {
 		const clippedText = this.getSnapshotText();
 		return clippedText.trim().length === 0 ? this.tailText : clippedText;
 	}
 
-	/** The retained tail within `maxBytes`, marked as truncated only when output is missing. */
+	/** 在 `maxBytes` 限额内保留尾部，仅在确实缺失输出时标记截断。 */
 	private readRetainedOutput(maxBytes: number): FullOutput {
 		let bytes = Buffer.from(this.getRetainedText(), "utf-8");
 		if (bytes.length > maxBytes) {

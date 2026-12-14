@@ -1,7 +1,4 @@
-/**
- * Proxy stream function for apps that route LLM calls through a server.
- * The server manages auth and proxies requests to LLM providers.
- */
+/** 供应用通过代理服务器调用模型的流式适配器。服务器负责认证并向模型提供商转发请求。 */
 
 import {
 	type AssistantMessage,
@@ -16,9 +13,7 @@ import {
 	type TranscriptContext,
 } from "@earendil-works/pi-ai";
 
-/**
- * Proxy event types - server sends these with partial field stripped to reduce bandwidth.
- */
+/** 代理服务器发送的事件类型。服务端省略 partial 字段，减少重复传输。 */
 export type ProxyAssistantMessageEvent =
 	| { type: "start" }
 	| { type: "text_start"; contentIndex: number }
@@ -61,33 +56,15 @@ type ProxySerializableStreamOptions = Pick<
 >;
 
 export interface ProxyStreamOptions extends ProxySerializableStreamOptions {
-	/** Local abort signal for the proxy request */
+	/** 本地用于取消代理请求的信号。 */
 	signal?: AbortSignal;
-	/** Auth token for the proxy server */
+	/** 代理服务器的认证令牌。 */
 	authToken: string;
-	/** Proxy server URL (e.g., "https://genai.example.com") */
+	/** 代理服务器地址，例如 "https://genai.example.com"。 */
 	proxyUrl: string;
 }
 
-/**
- * Stream function that proxies through a server instead of calling LLM providers directly.
- * The server strips the partial field from delta events to reduce bandwidth.
- * We reconstruct the partial message client-side.
- *
- * Use this as the `streamFn` option when creating an Agent that needs to go through a proxy.
- *
- * @example
- * ```typescript
- * const agent = new Agent({
- *   streamFn: (model, context, options) =>
- *     streamProxy(model, context, {
- *       ...options,
- *       authToken: await getAuthToken(),
- *       proxyUrl: "https://genai.example.com",
- *     }),
- * });
- * ```
- */
+/** 只将可序列化的请求选项写入请求体。认证令牌通过请求头发送，取消信号留在本地。 */
 function buildProxyRequestOptions(options: ProxyStreamOptions): ProxySerializableStreamOptions {
 	return {
 		temperature: options.temperature,
@@ -105,6 +82,22 @@ function buildProxyRequestOptions(options: ProxyStreamOptions): ProxySerializabl
 	};
 }
 
+/**
+ * 通过服务器转发模型请求。服务端在增量事件中省略 partial 字段以节省带宽，客户端逐步重建消息。
+ * 创建 Agent 时可将这个适配器用作 `streamFn`。
+ *
+ * @example
+ * ```typescript
+ * const agent = new Agent({
+ *   streamFn: async (model, context, options) =>
+ *     streamProxy(model, context, {
+ *       ...options,
+ *       authToken: await getAuthToken(),
+ *       proxyUrl: "https://genai.example.com",
+ *     }),
+ * });
+ * ```
+ */
 export function streamProxy(
 	model: Model<any>,
 	context: TranscriptContext,
@@ -113,7 +106,7 @@ export function streamProxy(
 	const stream = createAssistantMessageEventStream();
 
 	(async () => {
-		// Initialize the partial message that we'll build up from events
+		// 初始化临时助手消息，随后根据代理事件逐步填充。
 		const partial: AssistantMessage = {
 			role: "assistant",
 			stopReason: "pending",
@@ -167,7 +160,7 @@ export function streamProxy(
 						errorMessage = `Proxy error: ${errorData.error}`;
 					}
 				} catch {
-					// Couldn't parse error response
+					// 无法解析错误响应时保留 HTTP 状态信息。
 				}
 				throw new Error(errorMessage);
 			}
@@ -176,7 +169,7 @@ export function streamProxy(
 			const decoder = new TextDecoder();
 			let buffer = "";
 			let sawTerminalEvent = false;
-			// Argument streams of open tool calls by content index, kept off the content blocks.
+			// 按内容索引单独保存尚未完成的工具参数流，避免把解析状态写进消息内容。
 			const toolArguments = new Map<number, ToolCallArgumentsStream>();
 
 			const processLine = (line: string): void => {
@@ -199,7 +192,7 @@ export function streamProxy(
 					throw new Error("Request aborted by user");
 				}
 
-				// Split only the new text, so a long line arriving in many chunks is not rescanned per chunk.
+				// 只拆分新收到的文本，避免长行分多次抵达时反复扫描整行。
 				const lines = decoder.decode(value, { stream: true }).split("\n");
 				lines[0] = buffer + lines[0];
 				buffer = lines.pop() || "";
@@ -213,17 +206,15 @@ export function streamProxy(
 				throw new Error("Request aborted by user");
 			}
 
-			// The final event may not be newline-terminated; flush the decoder and
-			// process whatever is left in the buffer.
+			// 末尾事件可能没有换行符，需先取出解码器中的剩余字符，再处理缓冲区。
 			buffer += decoder.decode();
 			if (buffer) {
 				processLine(buffer);
 			}
 
 			if (!sawTerminalEvent) {
-				// A clean EOF without a done/error event means the server dropped the
-				// response mid-stream. Surface it as an error instead of leaving
-				// consumers waiting on a result that never arrives.
+				// 即便正常读到文件尾，缺少 done 或 error 也意味着服务端提前关闭了响应。
+				// 主动发出错误事件，避免调用方一直等待最终结果。
 				partial.stopReason = "error";
 				partial.errorMessage = "Connection closed by proxy server before the response completed";
 				stream.push({
@@ -255,9 +246,7 @@ export function streamProxy(
 	return stream;
 }
 
-/**
- * Process a proxy event and update the partial message.
- */
+/** 将代理事件还原成模型事件，并同步更新尚未完成的助手消息。 */
 function processProxyEvent(
 	proxyEvent: ProxyAssistantMessageEvent,
 	partial: AssistantMessage,
@@ -345,7 +334,7 @@ function processProxyEvent(
 			const content = partial.content[proxyEvent.contentIndex];
 			const args = toolArguments.get(proxyEvent.contentIndex);
 			if (content?.type === "toolCall" && args !== undefined) {
-				// A new block object, so reactive consumers see the change.
+				// 替换整个内容块对象，使依赖引用变化的界面能检测到更新。
 				partial.content[proxyEvent.contentIndex] = { ...content, arguments: args.append(proxyEvent.delta) };
 				return {
 					type: "toolcall_delta",

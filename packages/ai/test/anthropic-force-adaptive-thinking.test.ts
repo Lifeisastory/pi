@@ -22,8 +22,7 @@ function makeContext(): Context {
 
 function makeCustomModel(compat?: Model<"anthropic-messages">["compat"]): Model<"anthropic-messages"> {
 	return {
-		// Id intentionally does not match any built-in adaptive substring. This
-		// mirrors corporate proxy schemes such as `anthropic--claude-opus-latest`.
+		// 特意让 ID 不匹配任何内置自适应思考标识，模拟 anthropic--claude-opus-latest 等企业代理命名方式。
 		id: "vendor--claude-opus-latest",
 		name: "Vendor Proxy Opus Latest",
 		api: "anthropic-messages",

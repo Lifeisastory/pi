@@ -1,20 +1,20 @@
-// OpenRouter's `native_finish_reason`: the upstream provider's own finish reason, which OpenRouter
-// sends next to the OpenAI-style `finish_reason` it normalizes it into. Recorded for diagnostics, and
-// used to catch upstream failures that OpenRouter reports as an empty `stop`.
+// OpenRouter 的 native_finish_reason 保留上游的原始结束原因，
+// 同时提供规范化的 OpenAI 风格 finish_reason。
+// 保留原值供诊断，识别被 OpenRouter 表示为空 stop 的上游失败。
 import type { AssistantMessage } from "../types.ts";
 
-/** Returns OpenRouter's `native_finish_reason` from a streamed chat completion choice, when present. */
+/** 读取 OpenRouter 流式对话补全候选项中可选的 `native_finish_reason`。 */
 export function readOpenRouterNativeFinishReason(choice: object): string | undefined {
-	// Wire input: an OpenRouter extension that the OpenAI SDK types do not declare.
+	// 此字段来自 OpenRouter 的网络响应扩展，OpenAI SDK 的类型未声明。
 	const native = (choice as { native_finish_reason?: unknown }).native_finish_reason;
 	return typeof native === "string" && native.length > 0 ? native : undefined;
 }
 
 /**
- * Records a native finish reason that differs from `finishReason` on a message whose stop reason was
- * already mapped from `finishReason`: `rawStopReason` becomes e.g. "stop.MALFORMED_RESPONSE" (the
- * format of openai-responses' "incomplete.max_output_tokens"), and an error message gets the native
- * reason appended. The stop reason itself is unchanged.
+ * 消息的停止原因已由 `finishReason` 映射，不再修改。原生结束原因不同时，
+ * 写入 `rawStopReason`（如 stop.MALFORMED_RESPONSE，
+ * 沿用 openai-responses 的 incomplete.max_output_tokens 格式），
+ * 并在错误消息末尾追加原生原因。
  */
 export function applyOpenRouterNativeFinishReason(
 	message: AssistantMessage,
@@ -24,20 +24,18 @@ export function applyOpenRouterNativeFinishReason(
 	if (nativeReason === finishReason) return;
 	message.rawStopReason = `${finishReason}.${nativeReason}`;
 	if (message.stopReason === "error" && message.errorMessage) {
-		// Appended, not replaced: retry matching relies on the finish_reason message prefix.
+		// 只追加，不替换。重试判断依赖 finish_reason 消息前缀。
 		message.errorMessage += ` (native_finish_reason: ${nativeReason})`;
 	}
 }
 
 /**
- * Turns an OpenRouter `stop` with `native_finish_reason: "MALFORMED_RESPONSE"` and no visible output
- * into a retryable error.
- *
- * OpenRouter reports Gemini's transient `MALFORMED_RESPONSE` as `finish_reason: "stop"` when
- * reasoning has already streamed, which would otherwise end the turn silently with only a thinking
- * block. Matching `malformed_response` directly avoids maintaining OpenRouter's unpublished
- * clean-stop mapping; other empty stops keep `stop` with `rawStopReason` recorded for diagnostics.
- * The message matches the retry pattern for OpenRouter's own "Provider returned an empty response".
+ * OpenRouter 返回 `stop` 且 native_finish_reason 为 `MALFORMED_RESPONSE`、没有可见输出时，
+ * 将它转换为可重试错误。
+ * Gemini 已流式输出推理后发生此暂时故障，OpenRouter 仍可能报告 `stop`，导致轮次只留下思考块便静默结束。
+ * 直接匹配 `malformed_response`，避免维护 OpenRouter 未公开的停止原因映射。
+ * 其他空回复保留 `stop` 和 `rawStopReason` 供诊断。
+ * 错误文本与 OpenRouter 的 “Provider returned an empty response” 使用同一重试规则。
  */
 export function flagOpenRouterEmptyStop(message: AssistantMessage, nativeReason: string): void {
 	if (message.stopReason !== "stop" || nativeReason.toLowerCase() !== "malformed_response") return;

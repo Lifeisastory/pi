@@ -19,7 +19,7 @@ const codexConnectionLimitError =
 	"Codex error: Responses websocket connection limit reached (60 minutes). Create a new websocket connection to continue.";
 
 describe("provider retry classification", () => {
-	// Regression for #12124: the Codex WebSocket lifetime limit is recoverable on a fresh connection.
+	// #12124 回归测试：Codex WebSocket 连接达到寿命上限后可用新连接恢复。
 	it.each([codexConnectionLimitError, "Codex error: websocket_connection_limit_reached"])(
 		"matches the Codex websocket connection lifetime limit: %s",
 		(errorMessage) => {
@@ -82,7 +82,7 @@ describe("provider retry classification", () => {
 	});
 
 	it.each([
-		// Regression for #12128: bare Node socket error codes.
+		// #12128 回归测试：只有 Node.js 套接字错误码的情况。
 		"read ECONNRESET",
 		"connect ETIMEDOUT 140.82.113.3:443",
 		"write EPIPE",
@@ -103,22 +103,22 @@ describe("provider retry classification", () => {
 	it.each(["The pending stream has been canceled", "The pending stream has been canceled (caused by: socket closed)"])(
 		"matches HTTP/2 pending stream cancellation: %s",
 		(errorMessage) => {
-			// Regression for #10379.
+			// #10379 回归测试。
 			expect(isRetryableAssistantError(fauxAssistantMessage("", { stopReason: "error", errorMessage }))).toBe(true);
 		},
 	);
 
 	it.each([
-		// Regression for #10965 (provider unknown, no status code in the message).
+		// #10965 回归测试：提供商未知，消息中没有状态码。
 		"The service is temporarily unavailable. Please retry later.",
-		// Bedrock ServiceUnavailableException as formatted by formatBedrockError.
+		// 经 formatBedrockError 格式化后的 Bedrock ServiceUnavailableException。
 		"Service unavailable: The service is temporarily unavailable.",
 	])("matches service unavailable wording: %s", (errorMessage) => {
 		expect(isRetryableAssistantError(fauxAssistantMessage("", { stopReason: "error", errorMessage }))).toBe(true);
 	});
 
 	it.each([
-		// Regression for #10996: node-fetch errors from the google-vertex OAuth token refresh.
+		// #10996 回归测试：google-vertex 刷新 OAuth 令牌时的 node-fetch 错误。
 		"request to https://oauth2.googleapis.com/token failed, reason:",
 		"request to https://oauth2.googleapis.com/token failed, reason: connect ECONNREFUSED 127.0.0.1:9",
 	])("matches node-fetch request failure wording: %s", (errorMessage) => {
@@ -126,25 +126,25 @@ describe("provider retry classification", () => {
 	});
 
 	it.each([
-		// Regression for #10920: gateway upstream failures sent as `response.failed` error codes.
+		// #10920 回归测试：网关通过 response.failed 错误码转发上游故障。
 		"unknown: Unable to forward upstream stream",
 		"upstream_error: Upstream request failed",
 		"upstream_stream_read_error: Upstream response stream was interrupted",
 		"Upstream HTTP/2 stream failed",
-		// Regression for #12605.
+		// #12605 回归测试。
 		"upstream_error: upstream SSE stream failed",
 	])("matches gateway upstream failure wording: %s", (errorMessage) => {
 		expect(isRetryableAssistantError(fauxAssistantMessage("", { stopReason: "error", errorMessage }))).toBe(true);
 	});
 
 	it("matches gateway wording for a stream cut short mid-reply", () => {
-		// Regression for #11879.
+		// #11879 回归测试。
 		const errorMessage = "Claude Code's stream from Anthropic was cut short after the reply had begun";
 		expect(isRetryableAssistantError(fauxAssistantMessage("", { stopReason: "error", errorMessage }))).toBe(true);
 	});
 
 	it.each([
-		// Regression for #12227: gateway mid-stream `event: error` frames without a status code.
+		// #12227 回归测试：网关在流中途发送不带状态码的 event: error 帧。
 		"The provider is temporarily unavailable. Retry shortly.",
 		"The upstream provider is temporarily unavailable. Try again shortly.",
 		"The provider ended the response before it was complete.",
@@ -162,7 +162,7 @@ describe("provider retry classification", () => {
 	);
 
 	it("matches gateway wording for a closed connection", () => {
-		// Regression for #12064.
+		// #12064 回归测试。
 		const errorMessage = '{"type":"error","error":{"type":"api_error","message":"Connection closed."}}';
 		expect(isRetryableAssistantError(fauxAssistantMessage("", { stopReason: "error", errorMessage }))).toBe(true);
 	});
@@ -171,7 +171,7 @@ describe("provider retry classification", () => {
 		"Your request rate increased too quickly",
 		"Request rate increased too quickly. To ensure system stability, please adjust your client logic to scale requests more smoothly over time.",
 	])("matches request-rate throttle wording: %s", (errorMessage) => {
-		// Regression for #12240 and #2952.
+		// #12240 和 #2952 的回归测试。
 		expect(isRetryableAssistantError(fauxAssistantMessage("", { stopReason: "error", errorMessage }))).toBe(true);
 	});
 
@@ -184,7 +184,7 @@ describe("provider retry classification", () => {
 	});
 
 	it("matches Azure peak-load capacity errors", () => {
-		// Regression for #9669.
+		// #9669 回归测试。
 		expect(
 			isRetryableAssistantError(fauxAssistantMessage("", { stopReason: "error", errorMessage: azurePeakLoadError })),
 		).toBe(true);
@@ -221,7 +221,7 @@ describe("provider retry classification", () => {
 		expect(
 			isRetryableAssistantError(fauxAssistantMessage("", { stopReason: "error", errorMessage: "overloaded_error" })),
 		).toBe(true);
-		// Regression for #9627.
+		// #9627 回归测试。
 		expect(
 			isRetryableAssistantError(
 				fauxAssistantMessage("", { stopReason: "error", errorMessage: "520 status code (no body)" }),
@@ -244,7 +244,7 @@ describe("provider retry classification", () => {
 	});
 
 	it.each([
-		// Regression for #11057: status codes inside ids or other numbers are not status codes.
+		// #11057 回归测试：ID 或其他数值内的数字片段不得识别为状态码。
 		'401 {"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"},"request_id":"req_011CU503xyz"}',
 		"400 image exceeds 5 MB maximum: 5316784 bytes > 5242880 bytes",
 	])("does not match status codes inside ids or longer numbers: %s", (errorMessage) => {
@@ -256,7 +256,7 @@ describe("provider retry classification", () => {
 		"waited 73.4s in queue, reaching this model's admission ceiling of 60s; retry after the hinted delay",
 		'{"type":"error","error":{"details":null,"type":"api_error","message":"Unable to complete this request right now. Please try again."},"request_id":"req_011CgfE1bTgPTDsor4TsApFv"}',
 		"Provider finish_reason: error",
-		// Regression for #12622: transient Gemini malformed-response stops on native Google adapters.
+		// #12622 回归测试：原生 Google 适配器收到 Gemini 暂时性响应格式错误导致的停止。
 		"Provider stopped with: MALFORMED_RESPONSE",
 		"Provider returned an empty response",
 		"Upstream error from Relace: The model stopped before completing the response.",
@@ -264,7 +264,7 @@ describe("provider retry classification", () => {
 		expect(isRetryableAssistantError(fauxAssistantMessage("", { stopReason: "error", errorMessage }))).toBe(true);
 	});
 
-	// Regression for #12573: the token throttle was not retried, while the request throttle was.
+	// #12573 回归测试：此前只有请求限流会触发重试，token 限流未触发。
 	it.each([
 		"Throttling error: Too many tokens, please wait before trying again.",
 		"Throttling error: Too many requests, please wait before trying again.",
@@ -273,18 +273,18 @@ describe("provider retry classification", () => {
 	});
 
 	it.each([
-		// #12573: the Bedrock throttle prefix must start the message.
+		// #12573：Bedrock 的限流前缀必须出现在消息开头。
 		"Validation error: unexpected Throttling error: prefix",
-		// A cancellation, usually the user's.
+		// 取消操作，通常由用户发起。
 		"The operation was aborted",
-		// Only Anthropic's internal error is retried, not other error types.
+		// 仅对 Anthropic 的内部错误重试，跳过其他错误类型。
 		'{"type":"error","error":{"type":"invalid_request_error","message":"messages: at least one message is required"}}',
-		// A refusal ends the stream with a finish reason other than `error`.
+		// 拒答会以 error 之外的结束原因终止流。
 		"Provider finish_reason: content_filter",
-		// Non-transient native Google finish reasons (#12622).
+		// Google 原生协议中的非暂时性结束原因（#12622）。
 		"Provider stopped with: MALFORMED_FUNCTION_CALL",
 		"Provider stopped with: SAFETY",
-		// The quota exclusions are checked before the retryable patterns.
+		// 先排除配额不足，再匹配可重试的错误。
 		'{"type":"error","error":{"type":"api_error","message":"Monthly quota exceeded"}}',
 	])("does not retry: %s", (errorMessage) => {
 		expect(isRetryableAssistantError(fauxAssistantMessage("", { stopReason: "error", errorMessage }))).toBe(false);
@@ -293,7 +293,7 @@ describe("provider retry classification", () => {
 
 describe("retryDelayMs", () => {
 	it("caps agent retry delay", () => {
-		// Regression for #8826.
+		// #8826 回归测试。
 		expect(retryDelayMs({ baseDelayMs: 2000 }, 6)).toBe(60000);
 		expect(retryDelayMs({ baseDelayMs: 2000, maxAgentDelayMs: 5000 }, 5)).toBe(5000);
 		expect(retryDelayMs({ baseDelayMs: 2000, maxAgentDelayMs: 0 }, 5)).toBe(0);
@@ -339,13 +339,13 @@ describe("retryAssistantCall", () => {
 		const onRetryFinished = vi.fn();
 		const res = await retryAssistantCall(produce, enabled, undefined, { onRetryScheduled, onRetryFinished });
 		expect(res.stopReason).toBe("error");
-		expect(produce).toHaveBeenCalledTimes(4); // 1 initial + 3 retries
+		expect(produce).toHaveBeenCalledTimes(4); // 首次调用 1 次，重试 3 次。
 		expect(onRetryScheduled).toHaveBeenCalledTimes(3);
 		expect(onRetryFinished).toHaveBeenCalledWith(false, 3, "terminated");
 	});
 
 	it("reports capped retry delays", async () => {
-		// Regression for #8826.
+		// #8826 回归测试。
 		let n = 0;
 		const policy: RetryPolicy = { enabled: true, maxRetries: 4, baseDelayMs: 10, maxAgentDelayMs: 15 };
 		const produce = vi.fn(async () => {
@@ -361,7 +361,7 @@ describe("retryAssistantCall", () => {
 		expect(onRetryScheduled.mock.calls.map((call) => call[2])).toEqual([10, 15, 15, 15]);
 	});
 
-	// Regression for #10506.
+	// #10506 回归测试。
 	it("stops retrying once a call succeeds and removes backoff abort listeners", async () => {
 		const controller = new AbortController();
 		let n = 0;
@@ -442,7 +442,7 @@ describe("retryAssistantCall", () => {
 		const policy: RetryPolicy = { enabled: true, maxRetries: 5, baseDelayMs: 10_000 };
 		const onRetryFinished = vi.fn();
 		const p = retryAssistantCall(produce, policy, controller.signal, { onRetryFinished });
-		// Let one error call resolve and the first backoff sleep start, then abort.
+		// 等首次调用返回错误并开始第一次退避等待，再取消请求。
 		await vi.waitFor(() => expect(produce).toHaveBeenCalled());
 		controller.abort();
 		const res = await p;

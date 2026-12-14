@@ -8,7 +8,7 @@ interface NodeOsModule {
 	homedir(): string;
 }
 
-// Variable specifier so browser bundlers do not try to resolve node builtins.
+// 使用变量指定模块名，避免浏览器打包器尝试解析 Node.js 内置模块。
 const importNodeModule = (specifier: string): Promise<unknown> => import(specifier);
 
 function getProcessEnv(): Record<string, string | undefined> | undefined {
@@ -17,8 +17,8 @@ function getProcessEnv(): Record<string, string | undefined> | undefined {
 }
 
 /**
- * Default auth context: env vars from `process.env` (undefined in browsers),
- * file existence via node:fs (always false in browsers).
+ * 默认认证上下文从 `process.env` 读取环境变量，使用 node:fs 检查文件。
+ * 在浏览器中分别返回 undefined 和 false。
  */
 export function defaultProviderAuthContext(): AuthContext {
 	return {

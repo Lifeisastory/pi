@@ -30,29 +30,29 @@ function createErrorMessage(errorMessage: string, provider = "ollama"): Assistan
 }
 
 describe("isContextOverflow", () => {
-	// The 413 pattern is provider-agnostic, so a single Copilot-prefixed string and a single
-	// non-Copilot string cover both branches of the regex; the bare forms cover the raw SDK output.
+	// HTTP 413 规则不区分提供商。带 Copilot 前缀和不带此前缀的样例各一个即可覆盖两个正则分支，无前缀格式覆盖 SDK 原始输出。
 	it.each([
-		'github-copilot API error (413): {"message":"failed to parse request","code":""}', // formatProviderError prefix
-		"custom-provider API error (413): Payload Too Large", // any provider, not just Copilot
-		'413 {"error":{"message":"failed to parse request","code":""}}', // raw SDK error
-		'413: {"code":"plugin_request_too_large","message":"request too large"}', // status alone indicates overflow
-		"413", // bare status at end of string
+		'github-copilot API error (413): {"message":"failed to parse request","code":""}', // formatProviderError 的前缀。
+		"custom-provider API error (413): Payload Too Large", // 任意提供商均适用，包括 Copilot。
+		'413 {"error":{"message":"failed to parse request","code":""}}', // SDK 原始错误。
+		'413: {"code":"plugin_request_too_large","message":"request too large"}', // 仅凭状态码即可判断溢出。
+		"413", // 字符串末尾只有状态码。
 	])("detects provider-independent request-size overflow: %s", (errorMessage) => {
-		// The request can exceed the byte limit even with zero usage and a large token window.
+		// 即使用量为零且 token 窗口很大，请求也可能超过字节数上限。
 		expect(isContextOverflow(createErrorMessage(errorMessage), 1_000_000)).toBe(true);
 		expect(isContextOverflow(createErrorMessage(errorMessage))).toBe(true);
 	});
 
-	// OpenCode Go reports its request body cap as HTTP 400. The "Upstream request failed" prefix also
-	// matches a transient retry pattern, so overflow must win to compact instead of resending (#12625).
+	// OpenCode Go 在请求正文超限时返回 HTTP 400。
+	// “Upstream request failed” 前缀也匹配暂时故障重试规则，必须优先判断溢出才能触发压缩，
+	// 避免原样重发（#12625）。
 	it("detects OpenCode Go request body size overflow sent as HTTP 400", () => {
 		const errorMessage =
 			'400: {"param":null,"type":"invalid_request_error","code":"invalid_request_error","message":"Upstream request failed: [invalid_request_error] decoded body exceeds 50331648 bytes (request_id: gw-ede9672ddf8c-33635dd)"}';
 		expect(isContextOverflow(createErrorMessage(errorMessage, "opencode-go"), 1_000_000)).toBe(true);
 	});
 
-	// Regression for #12343: request_too_large must be a complete error code, not part of another identifier.
+	// #12343 回归测试：request_too_large 必须是完整错误码，不能仅为其他标识符的子串。
 	it.each([
 		"request_too_large",
 		'400 {"error":{"type":"request_too_large","message":"Request exceeds the maximum size"}}',
@@ -68,17 +68,17 @@ describe("isContextOverflow", () => {
 		"Unknown error code request_too_large2",
 		"Unknown error code request_too_large_flag",
 	])("does not match request-size error codes inside longer identifiers: %s", (errorMessage) => {
-		// Regression for #12343.
+		// #12343 回归测试。
 		expect(isContextOverflow(createErrorMessage(errorMessage), 200000)).toBe(false);
 	});
 
 	it.each([
-		'github-copilot API error (400): {"message":"failed to parse request","code":""}', // other status, same body
+		'github-copilot API error (400): {"message":"failed to parse request","code":""}', // 正文相同，状态码不同。
 		"custom-provider API error (429): Too many requests",
-		'github-copilot API error (400): {"message":"failed to parse request: invalid value 413"}', // 413 in the body only
-		"custom-provider API error (400): upstream mentioned OpenAI API error (413): invalid input", // 413 not at start
-		"custom-provider API error (4130): invalid input", // 413 is a prefix, not the status
-		"4130 failed to parse request", // bare 4130 is not 413
+		'github-copilot API error (400): {"message":"failed to parse request: invalid value 413"}', // 仅正文中出现 413。
+		"custom-provider API error (400): upstream mentioned OpenAI API error (413): invalid input", // 开头没有 413。
+		"custom-provider API error (4130): invalid input", // 数字 413 是前缀而非状态码。
+		"4130 failed to parse request", // 单独的 4130 不匹配 413。
 	])("does not mistake unrelated errors for request-size overflow: %s", (errorMessage) => {
 		expect(isContextOverflow(createErrorMessage(errorMessage))).toBe(false);
 	});
@@ -95,13 +95,13 @@ describe("isContextOverflow", () => {
 	});
 
 	it("detects z.ai prompt-too-long errors", () => {
-		// Regression for #9805.
+		// #9805 回归测试。
 		const message = createErrorMessage('400 {"code":"1261","message":"Prompt too long"}', "zai");
 		expect(isContextOverflow(message, 1048576)).toBe(true);
 	});
 
 	it("detects z.ai CN endpoint prompt-exceeds-max-length errors", () => {
-		// Regression for #10208.
+		// #10208 回归测试。
 		const message = createErrorMessage('400 {"code":"1261","message":"Prompt exceeds max length"}', "zai");
 		expect(isContextOverflow(message, 1048576)).toBe(true);
 	});
@@ -121,7 +121,7 @@ describe("isContextOverflow", () => {
 	});
 
 	it("detects LiteLLM pre-call ContextWindowExceededError", () => {
-		// Regression for #11492.
+		// #11492 回归测试。
 		const message = createErrorMessage(
 			'400: {"message":"litellm.ContextWindowExceededError: litellm.BadRequestError: litellm._pre_call_checks: Context Window exceeded for given call. No models have context window large enough for this call.\nModel=Qwen3.8-Flash-Next, Max Input Tokens=262144, Got=265262\nmodel=Qwen3.8-Flash-Next. context_window_fallbacks=None. fallbacks=[]."}',
 		);
@@ -160,16 +160,15 @@ describe("isContextOverflow", () => {
 	});
 
 	it("only treats bodyless 400 errors as overflow for Cerebras", () => {
-		// Regression for #9482. HTTP 413 is a request-size error for every provider,
-		// but a bodyless HTTP 400 is only known to indicate overflow for Cerebras.
+		// #9482 回归测试：所有提供商的 HTTP 413 都表示请求过大，但目前只确认 Cerebras 的无正文 HTTP 400 表示溢出。
 		const errorMessage = "400 status code (no body)";
 		expect(isContextOverflow(createErrorMessage(errorMessage, "cerebras"), 131072)).toBe(true);
 		expect(isContextOverflow(createErrorMessage(errorMessage, "opencode-go"), 1000000)).toBe(false);
 	});
 
 	it("does not treat Bedrock throttling 'Too many tokens' as overflow", () => {
-		// Bedrock returns this for HTTP 429 rate limiting, NOT context overflow.
-		// formatBedrockError uses a human-readable prefix for ThrottlingException.
+		// 此处 Bedrock 返回 HTTP 429 表示限流，与上下文溢出无关。
+		// formatBedrockError 为 ThrottlingException 添加可读前缀。
 		const message = createErrorMessage("Throttling error: Too many tokens, please wait before trying again.");
 		expect(isContextOverflow(message, 200000)).toBe(false);
 	});

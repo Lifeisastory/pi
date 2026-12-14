@@ -2,7 +2,7 @@ import type { ImageContent, SystemMessage, TextContent, ThinkingContent, ToolCal
 
 type Content = TextContent | ImageContent | ThinkingContent | ToolCall;
 
-/** Extract and join text from message content. */
+/** 从消息内容中提取并拼接文本。 */
 export function contentText(content: string | readonly Content[], separator = "\n"): string {
 	if (typeof content === "string") return content;
 	return content
@@ -11,7 +11,7 @@ export function contentText(content: string | readonly Content[], separator = "\
 		.join(separator);
 }
 
-/** Render a system message as a complete prompt: its content followed by its sections. */
+/** 以正文在前、各段落在后的顺序将系统消息渲染为完整提示词。 */
 export function getSystemMessageText(message: SystemMessage): string {
 	const parts = [contentText(message.content)];
 	for (const text of Object.values(message.sections ?? {})) {
@@ -21,9 +21,8 @@ export function getSystemMessageText(message: SystemMessage): string {
 }
 
 /**
- * Render a later system message for APIs that accept system messages mid-conversation.
- * Section changes are framed by name so the model can relate them to the leading prompt.
- * This framing is request-time only and may change between versions.
+ * 为支持对话中途插入系统消息的 API 渲染后续系统消息。
+ * 按段落名标示变更，便于模型与初始提示词对应。此格式仅在请求时生成，可能随版本变化。
  */
 export function renderSystemMessageUpdate(message: SystemMessage): string {
 	const parts: string[] = [];
@@ -40,10 +39,9 @@ export function renderSystemMessageUpdate(message: SystemMessage): string {
 }
 
 /**
- * `text.slice(start, end)` as a string of its own. V8 represents a slice of 13 or more characters as a view that keeps
- * all of `text` alive, so a short excerpt kept from a large text (a 500-character error message cut from a megabyte
- * response body) would keep the whole text alive as long as the excerpt lives. Appending a character and slicing it off
- * again makes V8 copy just the slice.
+ * 让 `text.slice(start, end)` 成为独立字符串。V8 对长度至少为 13 的切片使用视图，
+ * 导致原始字符串在切片存活期间一直无法释放。
+ * 例如从数 MB 的响应正文中截取 500 个字符的错误消息，仍会保留整个正文。先追加一个字符再切掉，可让 V8 只复制截取的部分。
  */
 export function ownedSlice(text: string, start: number, end = text.length): string {
 	return `${text.slice(start, end)} `.slice(0, -1);

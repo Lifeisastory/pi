@@ -272,7 +272,7 @@ describe("findMostRecentSession", () => {
 			file1,
 			'{"type":"session","version":3,"id":"old","timestamp":"2025-01-01T00:00:00Z","cwd":"/tmp"}\n',
 		);
-		// Small delay to ensure different mtime
+		// 短暂等待，确保文件修改时间不同。
 		await new Promise((r) => setTimeout(r, 10));
 		writeFileSync(
 			file2,
@@ -433,7 +433,7 @@ describe("SessionManager session directory", () => {
 		return session.getSessionFile()!;
 	}
 
-	// "Continue in current cwd" at the missing-cwd prompt opens the session with another cwd.
+	// 原工作目录不存在时，选择在当前目录继续会用另一个 cwd 打开会话。
 	it("creates new sessions in the default directory of the cwd a session is opened with", () => {
 		const reopened = SessionManager.open(createSessionFile(projectA), undefined, projectB);
 
@@ -498,12 +498,12 @@ describe("SessionManager.setSessionFile with corrupted files", () => {
 
 		const sm = SessionManager.open(emptyFile, tempDir);
 
-		// Should have created a new session with valid header
+		// 应已创建带有效文件头的新会话。
 		expect(sm.getSessionId()).toBeTruthy();
 		expect(sm.getHeader()).toBeTruthy();
 		expect(sm.getHeader()?.type).toBe("session");
 
-		// File should now contain a valid header
+		// 文件现在应包含有效的会话头。
 		const content = readFileSync(emptyFile, "utf-8");
 		const lines = content.trim().split("\n").filter(Boolean);
 		expect(lines.length).toBe(1);
@@ -541,7 +541,7 @@ describe("SessionManager.setSessionFile with corrupted files", () => {
 
 		const sm = SessionManager.open(explicitPath, tempDir);
 
-		// The session file path should be preserved
+		// 应保留会话文件路径。
 		expect(sm.getSessionFile()).toBe(explicitPath);
 	});
 
@@ -577,7 +577,7 @@ describe("SessionManager session file creation", () => {
 		expect(existsSync(session.getSessionFile()!)).toBe(false);
 	});
 
-	// #10000: the first prompt must survive a first turn that never produces an assistant message
+	// #10000：即使首轮始终没有助手回复，也必须保存首条用户提示。
 	it("creates the file when the first user message is appended", () => {
 		const session = SessionManager.create(tempDir, tempDir);
 		session.appendModelChange("anthropic", "claude-sonnet-4-5");
@@ -597,7 +597,7 @@ describe("SessionManager session file creation", () => {
 		expect(readSessionFileRoles(session.getSessionFile()!)).toEqual(["session", "user", "custom", "assistant"]);
 	});
 
-	// #10166, #10661, #11460: a failed write must not leave later entries pointing to a missing parent
+	// #10166、#10661、#11460：写入失败后，后续记录不得引用缺失的父记录。
 	it("does not keep an entry in memory when writing it fails", () => {
 		const session = SessionManager.create(tempDir, tempDir);
 		const firstId = session.appendMessage(userMsg("first question"));
@@ -650,7 +650,7 @@ describe("SessionManager listing abort", () => {
 
 	// #11956
 	it("does not crash when aborted after a file that is not a session was skipped", async () => {
-		// Larger than one 64 KB stream chunk, so the file is still being read when the listing skips it.
+		// 文件大于单个 64 KiB 数据块，确保列举会话时跳过它的那一刻仍在读取。
 		writeFileSync(join(tempDir, "other.jsonl"), `{"type":"other"}\n${"x".repeat(1024 * 1024)}\n`);
 		const controller = new AbortController();
 		const uncaught: unknown[] = [];
@@ -658,7 +658,7 @@ describe("SessionManager listing abort", () => {
 		process.on("uncaughtException", onUncaught);
 		try {
 			expect(await SessionManager.listAll(tempDir, undefined, controller.signal)).toEqual([]);
-			// The session picker aborts its loads when it closes, after files were skipped.
+			// 会话选择器关闭时会中止加载，此时已有部分文件被跳过。
 			controller.abort();
 			await new Promise((resolve) => setTimeout(resolve, 20));
 		} finally {

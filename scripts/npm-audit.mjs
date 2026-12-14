@@ -1,8 +1,6 @@
-// Runs `npm audit --omit=dev` and fails on advisories at or above the audit
-// level, except for advisories that were reviewed and accepted below. Every
-// accepted advisory must name the affected package and explain why it does not
-// apply. Remove an entry once a fixed version is installed; the script warns
-// about entries that no longer match.
+// 运行 `npm audit --omit=dev`。达到或超过审计级别的漏洞会导致检查失败，已审查并接受的例外除外。
+// 每条例外都要注明受影响的包并解释为何不适用。安装修复版本后请移除对应条目。
+// 脚本会对已不再匹配的条目发出警告。
 
 import { spawnSync } from "node:child_process";
 
@@ -38,7 +36,7 @@ const failures = new Map();
 
 for (const vulnerability of Object.values(report.vulnerabilities ?? {})) {
 	for (const via of vulnerability.via) {
-		// String entries point at another vulnerable package, which is reported on its own.
+		// 字符串条目指向另一个有漏洞的包，该包会单独报告。
 		if (typeof via === "string") {
 			continue;
 		}

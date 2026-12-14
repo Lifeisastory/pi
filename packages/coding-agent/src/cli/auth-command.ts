@@ -1,3 +1,5 @@
+/** 解析认证检查和密钥输出命令。先剥离检查专用选项，再由通用解析器处理提供商与模型参数。 */
+
 import type { AuthResult } from "@earendil-works/pi-ai";
 import type { Args } from "./args.ts";
 export type AuthCommandKind = "check" | "api_key";

@@ -1,3 +1,4 @@
+// 只接入一个提供商，用这个最小入口检查打包器能否移除未使用的模型和适配器。
 import { Agent } from "@earendil-works/pi-agent-core";
 import { createModels } from "@earendil-works/pi-ai";
 import { anthropicProvider } from "@earendil-works/pi-ai/providers/anthropic";

@@ -1,7 +1,7 @@
 import type { TelemetryContext, TelemetryMetrics, TelemetryPropagation } from "../index.ts";
 import type { RecordedTelemetryMeasurement, RecordedTelemetrySpan } from "../memory.ts";
 
-/** A fresh adapter instance and normalized snapshot reader owned by one conformance case. */
+/** 单个一致性测试用例独享的新适配器实例和标准化快照读取器。 */
 export interface TelemetryAdapterFixture extends AsyncDisposable {
 	readonly context: TelemetryContext;
 	readonly propagation?: TelemetryPropagation;
@@ -10,10 +10,10 @@ export interface TelemetryAdapterFixture extends AsyncDisposable {
 	getSpans(): Promise<readonly RecordedTelemetrySpan[]>;
 }
 
-/** Creates an isolated adapter fixture for one conformance case. */
+/** 为单个一致性用例创建隔离的适配器测试环境。 */
 export type TelemetryAdapterFixtureFactory = () => Promise<TelemetryAdapterFixture>;
 
-/** A runner-independent conformance case that can be registered with any test framework. */
+/** 不依赖运行器的一致性测试用例，可注册到任意测试框架。 */
 export interface TelemetryAdapterConformanceCase {
 	readonly group: string;
 	readonly name: string;

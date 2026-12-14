@@ -10,7 +10,7 @@ import {
 	type TextReplacement,
 } from "../src/core/tools/edit-diff.ts";
 
-/** Small deterministic generator (mulberry32), using the high bits. */
+/** 小型确定性伪随机数生成器（mulberry32），取高位。 */
 function createRandom(seed: number): (max: number) => number {
 	let state = seed;
 	return (max) => {
@@ -31,7 +31,7 @@ function applyReplacements(content: string, replacements: TextReplacement[]): st
 	return result + content.slice(position);
 }
 
-/** Random content and sorted, disjoint, non-empty replacements; `distinct` makes every line unique. */
+/** 生成随机内容以及有序、互不重叠且非空的替换区间。`distinct` 使每一行都不同。 */
 function randomCase(random: (max: number) => number, distinct: boolean) {
 	const lineCount = random(400);
 	const lines = Array.from({ length: lineCount }, (_, i) => (distinct ? `line ${i}` : ["a", "b", "", "}"][random(4)]));
@@ -85,7 +85,7 @@ describe("generateEditDiff", () => {
 	});
 
 	it("diffs a small change in a 20 MB file with a 96 MB heap", () => {
-		// A child process, so a regression to diffing the whole file runs out of memory instead of passing.
+		// 在子进程中执行。若退化到对整个文件计算差异，测试会因内存耗尽而失败。
 		const sourceResolverUrl = pathToFileURL(resolve(__dirname, "../src/experimental/source-resolver.ts")).href;
 		const editDiffUrl = pathToFileURL(resolve(__dirname, "../src/core/tools/edit-diff.ts")).href;
 		const script = `

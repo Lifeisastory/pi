@@ -18,7 +18,7 @@ export function calculate(expression: string): CalculateResult {
 
 const calculateSchema = obj(
 	{ expression: str({ description: "The mathematical expression to evaluate" }) },
-	// Open, as the tool accepted extra arguments before it moved from TypeBox.
+	// 保留开放模式，因为从 TypeBox 迁移前该工具允许额外参数。
 	{ open: true },
 );
 

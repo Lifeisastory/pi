@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// 根据命令行包的运行时依赖生成安装锁。检查模式只比对结果，不覆盖已提交的快照。
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, posix, resolve } from "node:path";
@@ -154,6 +155,7 @@ function getInternalWorkspaces(lockPackages) {
 	return workspaces;
 }
 
+/** 从引用点逐级向上查找依赖，保留嵌套安装的版本。找不到时，仅当整个锁中有唯一候选项才采用它。 */
 function resolveExternalDependency(lockPackages, packageName, fromLockPath) {
 	const candidateDirs = [];
 	let current = fromLockPath;
@@ -197,6 +199,7 @@ function resolveExternalDependency(lockPackages, packageName, fromLockPath) {
 	);
 }
 
+/** 安装锁不能依赖本地工作区链接，内部包按清单中的精确版本生成注册表地址，再继续遍历运行时依赖。 */
 function addInternalWorkspace(installLockPackages, addedPaths, queue, name, workspace) {
 	const packageJson = workspace.packageJson;
 	const outputPath = `node_modules/${name}`;
@@ -271,6 +274,7 @@ function createRootLockEntry(installerPackageJson) {
 	return sortedPackageEntry(entry);
 }
 
+/** 写入前检查清单和锁文件是否一致，同时核对安装脚本允许列表，防止新增依赖悄然执行脚本。 */
 function validateGeneratedFiles(installerPackageJson, installLock, internalNames) {
 	const errors = [];
 	const rootEntry = installLock.packages[""];

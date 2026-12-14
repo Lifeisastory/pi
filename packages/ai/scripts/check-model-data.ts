@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 
+// 离线校验生成的模型数据。缺失或过期时报告修复命令，并以非零状态退出。
+
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { validateGeneratedModelData } from "./model-data.ts";

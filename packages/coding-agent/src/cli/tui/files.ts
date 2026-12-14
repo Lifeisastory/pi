@@ -1,3 +1,5 @@
+/** 终端中的文件引用和 Git 查询。仅提交时展开附件，浏览差异的内容留在本地。 */
+
 import { execFile } from "node:child_process";
 import { open, readdir, realpath, stat } from "node:fs/promises";
 import { relative, resolve } from "node:path";
@@ -15,12 +17,13 @@ const execute = promisify(execFile);
 const attachmentLimit = 128 * 1024;
 const attachmentHeader = "\n\n<attached-files>\n";
 
+/** 回放时只显示用户原始输入，避免在界面重复展开已附加的文件全文。 */
 export function originalPrompt(text: string): string {
 	const index = text.indexOf(attachmentHeader);
 	return index < 0 ? text : text.slice(0, index);
 }
 
-/** Only explicit references from the submitted input are expanded, never nested file contents. */
+/** 只展开用户本次提交的显式引用，不递归展开文件内容中的引用。 */
 export async function attachFiles(text: string, cwd: string): Promise<string> {
 	const files = new Map<string, string>();
 	let remaining = attachmentLimit;
@@ -59,7 +62,7 @@ export async function attachFiles(text: string, cwd: string): Promise<string> {
 export function completions(commands: SlashCommand[], cwd: string): CombinedAutocompleteProvider {
 	const fd = getToolPath("fd");
 	if (fd) return new CombinedAutocompleteProvider(commands, cwd, fd);
-	// Without fd, complete one directory at a time without installing a binary.
+	// 没有 fd 时逐级补全目录，无需安装额外的可执行文件。
 	class DirectoryCompletion extends CombinedAutocompleteProvider {
 		override async getSuggestions(
 			lines: string[],
@@ -102,7 +105,7 @@ export async function branchName(cwd: string): Promise<string> {
 	}
 }
 
-/** Show staged and unstaged edits together. Never invoke external diff programs or text converters. */
+/** 合并显示暂存和未暂存的改动，不调用外部差异程序或文本转换器。 */
 export async function workingDiff(cwd: string, signal: AbortSignal, path = ""): Promise<string> {
 	const target = resolve(cwd, path);
 	if (!isPathWithin(cwd, target)) throw new Error("只能查看当前工作目录内的差异");

@@ -1,6 +1,6 @@
-// The whole repository's vitest suites as one run: every package's config is a project, so one pool schedules all test
-// files (no package waits for another to finish), longest first (`LongestFirst`). A new package's vitest config is added
-// to `projects`. Each package can run its own config. `scripts/test-suite.sh` selects projects for parallel CI jobs.
+// 将各包的 Vitest 配置注册为独立项目，使用同一进程池跨包调度，避免包之间相互等待。
+// 通过 `LongestFirst` 优先执行耗时最长的文件。新包的配置应加入 `projects`。
+// 每个包仍可使用自身配置独立运行。CI 通过 `scripts/test-suite.sh` 选择并行任务对应的项目。
 
 import { availableParallelism } from "node:os";
 import { relative } from "node:path";
@@ -8,9 +8,9 @@ import { BaseSequencer, type TestSpecification } from "vitest/node";
 import { defineConfig } from "vitest/config";
 
 /**
- * Orders the test files of every project together, the longest first by the last run's durations (files without one,
- * new or never run, first, larger files first): the run ends when its last file does, so the long ones must not start
- * last. Vitest's own sequencer orders by project first, which leaves a later project's long files to the end.
+ * 按上次运行耗时对所有项目的测试文件统一排序，耗时长的优先。
+ * 没有历史耗时的新文件或从未运行的文件排在最前面，按文件从大到小排列。
+ * 整个测试要等最后一个文件完成，若沿用 Vitest 默认的项目优先排序，后面项目的耗时测试可能启动太晚。
  */
 class LongestFirst extends BaseSequencer {
 	override async sort(files: TestSpecification[]): Promise<TestSpecification[]> {

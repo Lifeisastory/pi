@@ -24,9 +24,8 @@ function toolResult(toolCallId: string, toolName: string): ToolResultMessage {
 }
 
 describe("OpenAI Responses tool call replay", () => {
-	// #12367: OpenAI returns tool calls with status "completed". Replaying them without it changes the input
-	// before later reasoning items, which GPT-6.2 then drops as prefix_mismatch once a Codex WebSocket
-	// continuation ends and the full input is sent again.
+	// #12367：OpenAI 返回带有 completed 状态的工具调用。回放缺少该状态时会改变后续推理项之前的输入，
+	// 使 GPT-6.2 在 Codex WebSocket 续接结束、重发完整输入时以 prefix_mismatch 为由丢弃这些推理项。
 	it("replays function and custom tool calls with the status the API returned", () => {
 		const model = getModel("openai", "gpt-6.2-sol");
 		const assistant: AssistantMessage = {

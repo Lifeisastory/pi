@@ -1,44 +1,43 @@
-// Coercion: turns a loosely typed value (a model's tool call arguments, form input, query strings) into the value a
-// schema most likely meant, before it is checked. Only validators compiled with `{ coerce: true }` have it, and they
-// build it on their first coerce() or parse(); the check path never runs it.
+// 类型转换在验证前处理模型工具调用参数、表单和查询字符串等弱类型输入，尽量得到模式期望的值。只有指定
+// `{ coerce: true }` 的验证器才提供转换能力。首次调用 coerce() 或 parse()
+// 时才构建转换器，check() 不会调用它。
 //
-// Three passes, in this order:
-// 1. Optional nulls: a `null` in an optional property whose schema rejects null is dropped, as if omitted.
-// 2. Conversion rules ported from TypeBox 1.3.27's Value.Convert (MIT), keyed on JSON Schema structure (`$ref`, `const`,
-//    `enum`, `anyOf`/`oneOf`, `allOf`, `type`, `items`/`prefixItems`, `properties`/`patternProperties`) instead of
-//    TypeBox's kind marks: `null` becomes "null" for a string, `"3.5"` becomes 3 for an integer, a single value becomes
-//    a one-item array, and a union takes the first branch whose conversion passes.
-// 3. Primitive coercion by `type` (also type arrays), as in Ajv's `coerceTypes`: what pass 2 left, for example a type
-//    array `["integer", "null"]`, or `""` for `null`.
-// A value that cannot be coerced is left as it is; the check then reports it.
+// 按顺序执行三轮处理。
+// 1. 清理可选属性。若该属性为 null 且模式拒绝 null，就将其删除，效果与省略相同。
+// 2. 应用移植自 TypeBox 1.3.27 的 Value.Convert（MIT）的规则。按 JSON Schema
+// 结构选择规则，包括 `$ref`、`const`、`enum`、`anyOf`/`oneOf`、`allOf`、
+// `type`、`items`/`prefixItems` 和
+// `properties`/`patternProperties`，无需 TypeBox 的类型标记。例如字符串模式将
+// null 转为 "null"，整数模式将 "3.5" 转为 3，数组模式把单值包装为单元素数组，
+// 联合类型采用第一个转换后通过检查的分支。
+// 3. 参照 Ajv 的 `coerceTypes`，按 `type`（含类型数组）转换基本类型，处理第二轮未覆盖的情况，
+// 例如 `["integer", "null"]` 或将空字符串转为 null。无法转换的值保持原样，交给后续检查报告错误。
 //
-// Every pass is copy-on-write: an object or array is copied only when one of its members changes, so an unchanged
-// value comes back as the same reference and the input is never modified. All passes walk the same keywords for
-// members: `properties`, then `patternProperties`, then `additionalProperties` for keys neither names; tuple items by
-// `prefixItems` (or a draft-7 `items` array), the rest by `items`. Draft 7's `additionalItems` is not coerced.
+// 三轮都采用写时复制。对象或数组仅在成员变化时才复制，未变的值沿用原引用，输入始终保持不变。
+// 三轮都先处理 `properties`，再处理 `patternProperties`，两者均未覆盖的键才交给
+// `additionalProperties`。元组按 `prefixItems`（或草案 7 的 `items`
+// 数组）处理，剩余项按 `items` 处理。草案 7 的 `additionalItems` 不参与转换。
 
 import type { Compiler } from "./compiler.ts";
 import { isSchemaObject } from "./resolver.ts";
 import { sharedRegex } from "./shared.ts";
 import type { SchemaObject } from "./types.ts";
 
-/** Coerces values for one compiled schema. */
+/** 为一个已编译的模式转换输入值。 */
 export class Coercer {
 	private readonly c: Compiler;
 	private readonly schema: unknown;
 	/**
-	 * The (schema node, value) pairs pass 2 is converting through a re-entry point, as a stack. Conversion can enter
-	 * a node again with the same value only through a `$ref` or by wrapping a single value into an array (also for
-	 * schemas that cycle through shared JS objects): a recursive schema that meets a value no branch accepts would
-	 * convert it without end. A pair already on the stack (primitives by value, objects by reference) leaves the value
-	 * unchanged. Only those two points push, so schemas without references or wraps pay nothing.
+	 * 第二轮转换的重入栈，记录正在处理的（模式节点，值）对。只有跟随 `$ref` 或将单值包装成数组时，
+	 * 才可能再次用同一值进入同一节点，模式通过共享 JS 对象成环时也一样。递归模式若没有分支接受某个值，就可能无限转换。
+	 * 已在栈中的组合直接保留原值，基本类型按值比较，对象按引用比较。只有这两个重入点需要入栈，其他模式无需承担栈操作的开销。
 	 */
 	private readonly entered: unknown[] = [];
-	/** How often a re-entry was cut short in this coerce() call; results computed across one are not memoized. */
+	/** 本次 coerce() 提前终止重入的次数。若计算期间发生过这种中断，则不缓存该结果。 */
 	private cuts = 0;
 	/**
-	 * Results of `$ref` targets by (node, value) within one coerce() call: a recursive union whose branches all
-	 * convert the same children (and all fail) would convert them once per branch, exponentially in the depth.
+	 * 在一次 coerce() 调用中按（节点，值）缓存 `$ref` 目标的转换结果。
+	 * 递归联合类型的各分支可能都转换相同的子节点并全部失败，若重复计算，开销会随深度呈指数增长。
 	 */
 	private memo: Map<object, Map<unknown, unknown>> | undefined = undefined;
 
@@ -47,14 +46,14 @@ export class Coercer {
 		this.schema = schema;
 	}
 
-	/** `value` coerced: a copy along the changed paths only, or `value` itself when nothing changes. */
+	/** 转换 `value`，仅复制发生变化的路径。没有变化时直接返回 `value`。 */
 	coerce(value: unknown): unknown {
 		const base = this.c.r.rootBase;
 		const withoutNulls = this.dropOptionalNulls(value, this.schema, base);
 		return this.coerceTypes(this.convertOnly(withoutNulls), this.schema, base);
 	}
 
-	/** Pass 2 alone, as TypeBox's `Value.Convert` (the TypeBox conformance tests run it). */
+	/** 仅执行第二轮，即 TypeBox 的 `Value.Convert` 规则，供 TypeBox 一致性测试调用。 */
 	convertOnly(value: unknown): unknown {
 		try {
 			return this.convert(this.schema, this.c.r.rootBase, value);
@@ -64,7 +63,7 @@ export class Coercer {
 		}
 	}
 
-	/** `node` converted for `value` at a re-entry point: unchanged when that pair is already being converted. */
+	/** 在重入点按 `node` 转换 `value`。若正在处理这一组合，就保留原值。 */
 	private reenter(node: object, base: string, value: unknown, memoize: boolean): unknown {
 		const entered = this.entered;
 		for (let i = 0; i < entered.length; i += 2) {
@@ -95,7 +94,7 @@ export class Coercer {
 		return result;
 	}
 
-	/** Whether `value` passes the schema `node`; undefined when `node` cannot be compiled. */
+	/** 判断 `value` 是否通过模式 `node` 的检查。`node` 无法编译时返回 undefined。 */
 	private passes(node: unknown, base: string, value: unknown): boolean | undefined {
 		try {
 			return this.c.check(node, this.baseOf(node, base))(value);
@@ -109,7 +108,7 @@ export class Coercer {
 	}
 
 	// ---------------------------------------------------------------------------------------------------------------
-	// Pass 1: optional nulls
+	// 第一轮，清理可选属性中的 null
 	// ---------------------------------------------------------------------------------------------------------------
 
 	private dropOptionalNulls(value: unknown, schema: unknown, base: string): unknown {
@@ -145,8 +144,7 @@ export class Coercer {
 			}
 			set(key, this.dropOptionalNulls(value[key], property, b));
 		}
-		// Values of pattern and additional properties are walked for their own optional nulls; the keys themselves
-		// are not optional properties, so they stay.
+		// 正则属性和额外属性的值也可能含有需要清理的可选属性，但对应的键本身不属于可选属性，必须保留。
 		if (patterns.length > 0 || additional !== undefined) {
 			for (const key of Object.keys(value)) {
 				let matched = Object.hasOwn(properties, key);
@@ -162,9 +160,10 @@ export class Coercer {
 	}
 
 	// ---------------------------------------------------------------------------------------------------------------
-	// Pass 2: TypeBox's conversion rules
+	// 第二轮，应用 TypeBox 的转换规则
 	// ---------------------------------------------------------------------------------------------------------------
 
+	/** 沿引用进入目标节点时启用递归保护。解析失败则保留输入，交给后续验证报告错误。 */
 	private convert(node: unknown, base: string, value: unknown): unknown {
 		if (!isSchemaObject(node)) return value;
 		const b = this.baseOf(node, base);
@@ -180,12 +179,11 @@ export class Coercer {
 		return this.convertNode(node, b, value);
 	}
 
-	/** One schema node's conversion: its first keyword among `const`, `enum`, the unions, `allOf` and `type`. */
+	/** 按 `const`、`enum`、联合类型、`allOf`、`type` 的顺序，为当前模式节点应用首个适用的转换规则。 */
 	private convertNode(node: SchemaObject, b: string, value: unknown): unknown {
 		if (Object.hasOwn(node, "const")) return convertLiteral(node.const, value);
 		if (Array.isArray(node.enum)) return this.convertEnum(node, node.enum, b, value);
-		// A union or intersection node may also declare members (plain JSON Schema; TypeBox's never do): they convert
-		// after the branches.
+		// 普通 JSON Schema 的联合或交叉类型节点还可以声明成员，处理完分支后再转换这些成员。TypeBox 不会生成这种结构。
 		if (Array.isArray(node.anyOf)) return this.convertUnion(node, node.anyOf, b, value);
 		if (Array.isArray(node.oneOf)) return this.convertUnion(node, node.oneOf, b, value);
 		if (Array.isArray(node.allOf)) {
@@ -225,7 +223,7 @@ export class Coercer {
 		}
 	}
 
-	/** An enum is a union of its values: a member stays, else the first value the input converts to. */
+	/** 枚举等价于枚举成员的联合。输入已是成员时保持原值，否则采用首个能由输入转换得到的成员。 */
 	private convertEnum(node: SchemaObject, values: readonly unknown[], base: string, value: unknown): unknown {
 		if (values.some((member) => member === value)) return value;
 		for (const member of values) {
@@ -236,10 +234,9 @@ export class Coercer {
 	}
 
 	/**
-	 * A value one branch accepts stays; else the first branch's conversion that the whole union accepts. Branches are
-	 * converted in order and only until one is accepted, so a later recursive branch is not entered needlessly. A node
-	 * that also declares members (plain JSON Schema; TypeBox's never do) converts them into each candidate before it is
-	 * checked, so a branch is not discarded for a sibling property that is converted after it.
+	 * 任一分支已接受原值时直接保留，否则按顺序转换分支，直到整个联合类型接受某个候选值。这样无需进入后续的递归分支。普通
+	 * JSON Schema 的节点还可能声明成员（TypeBox 不会），要先对每个候选值转换这些成员再检查，
+	 * 避免因同级属性尚未转换而错误排除分支。
 	 */
 	private convertUnion(node: SchemaObject, branches: readonly unknown[], base: string, value: unknown): unknown {
 		if (branches.some((branch) => this.passes(branch, base, value) === true))
@@ -251,7 +248,7 @@ export class Coercer {
 		return this.convertMembers(node, base, value);
 	}
 
-	/** The object members of a union or intersection node, when it declares any. */
+	/** 转换联合或交叉类型节点上声明的对象成员（如果有）。 */
 	private convertMembers(node: SchemaObject, base: string, value: unknown): unknown {
 		const declares =
 			node.properties !== undefined ||
@@ -267,7 +264,7 @@ export class Coercer {
 				? node.prefixItems
 				: undefined;
 		if (prefix !== undefined) {
-			// A tuple converts its items and never wraps a single value.
+			// 元组只转换已有元素，不把单值包装成数组。
 			if (!Array.isArray(value)) return value;
 			const rest = Array.isArray(node.items) ? undefined : node.items;
 			return mapItems(value, (item, i) => {
@@ -278,7 +275,7 @@ export class Coercer {
 		if (Array.isArray(value)) {
 			return node.items === undefined ? value : mapItems(value, (item) => this.convert(node.items, base, item));
 		}
-		// The wrapped single value is converted by the item schema with the same value: a re-entry point.
+		// 包装后的单值还要以原值进入元素模式，因此这里也是重入点。
 		const item = node.items;
 		return [isSchemaObject(item) ? this.reenter(item, base, value, false) : value];
 	}
@@ -292,7 +289,7 @@ export class Coercer {
 		const additional = isSchemaObject(node.additionalProperties) ? node.additionalProperties : undefined;
 		let out: Record<string, unknown> | undefined;
 		for (const key of Object.keys(value)) {
-			// An undefined property counts as absent.
+			// 值为 undefined 的属性视为缺失。
 			if (value[key] === undefined) continue;
 			let next: unknown = value[key];
 			let matched = Object.hasOwn(properties, key);
@@ -312,7 +309,7 @@ export class Coercer {
 	}
 
 	// ---------------------------------------------------------------------------------------------------------------
-	// Pass 3: primitive coercion by type
+	// 第三轮，按类型转换基本类型值
 	// ---------------------------------------------------------------------------------------------------------------
 
 	private coerceTypes(value: unknown, schema: unknown, base: string): unknown {
@@ -387,8 +384,9 @@ export class Coercer {
 }
 
 /**
- * The schema of an array's item at `index`: a tuple's (`prefixItems`, or a draft-7 `items` array) for its prefix,
- * `items` after `prefixItems`, or `items` for every item. Undefined when nothing applies.
+ * 返回数组第 `index` 项适用的模式。元组前缀使用 `prefixItems` 或草案 7 的 `items` 数组，
+ * `prefixItems` 之后的项使用 `items`。普通数组的每一项都使用 `items`。
+ * 无适用模式时返回 undefined。
  */
 function itemSchemaAt(schema: SchemaObject, index: number): unknown {
 	if (Array.isArray(schema.items)) return schema.items[index];
@@ -396,7 +394,7 @@ function itemSchemaAt(schema: SchemaObject, index: number): unknown {
 	return schema.items;
 }
 
-/** `items` mapped by `map`; the same array when every item maps to itself. */
+/** 用 `map` 逐项转换 `items`，所有项都保持不变时返回原数组。 */
 function mapItems(items: unknown[], map: (item: unknown, index: number) => unknown): unknown[] {
 	let out: unknown[] | undefined;
 	for (let i = 0; i < items.length; i++) {
@@ -409,7 +407,7 @@ function mapItems(items: unknown[], map: (item: unknown, index: number) => unkno
 }
 
 // -------------------------------------------------------------------------------------------------------------------
-// TypeBox's conversions of one value (value/convert/try in TypeBox 1.3.27): a result, or undefined when there is none
+// TypeBox 的单值转换（1.3.27 的 value/convert/try），无转换结果时返回 undefined
 // -------------------------------------------------------------------------------------------------------------------
 
 type Converted<T> = { readonly value: T } | undefined;
@@ -418,7 +416,7 @@ function orValue(result: Converted<unknown>, value: unknown): unknown {
 	return result === undefined ? value : result.value;
 }
 
-/** A literal (`const`, an enum value) taken from a value of another type that converts to exactly it. */
+/** 仅当其他类型的输入可准确转成目标字面量时，才采用该字面量（`const` 或枚举成员）。 */
 function convertLiteral(literal: unknown, value: unknown): unknown {
 	if (literal === value) return value;
 	const result =
@@ -462,7 +460,10 @@ function tryNumber(value: unknown): Converted<number> {
 	return big !== undefined && big <= MAX_BIGINT && big >= MIN_BIGINT ? { value: Number(big) } : undefined;
 }
 
-/** TypeBox's TryBigInt of a string: `12n`, `12.5` (truncated) or `12`; true and false are not reached from tryNumber. */
+/**
+ * TypeBox 的字符串 TryBigInt 规则，支持 `12n`、`12.5`（截断）和 `12`。从
+ * tryNumber 进入时不会遇到 true 和 false。
+ */
 function bigIntOfString(value: string): bigint | undefined {
 	if (/^-?(0|[1-9]\d*)n$/.test(value)) return BigInt(value.slice(0, -1));
 	if (/^-?(0|[1-9]\d*)\.\d+$/.test(value)) return BigInt(value.split(".")[0]);
@@ -470,7 +471,10 @@ function bigIntOfString(value: string): bigint | undefined {
 	return undefined;
 }
 
-/** TypeBox's TryBigInt: booleans to 1n/0n, numbers truncated, null and undefined to 0n, bigint-like strings. */
+/**
+ * TypeBox 的 TryBigInt 规则将布尔值转为 1n 或 0n，截断数值，将 null 和 undefined
+ * 转为 0n，并解析表示 bigint 的字符串。
+ */
 function tryBigInt(value: unknown): Converted<bigint> {
 	if (typeof value === "bigint") return { value };
 	if (typeof value === "boolean") return { value: value ? 1n : 0n };
@@ -483,7 +487,10 @@ function tryBigInt(value: unknown): Converted<bigint> {
 	return lowercase === "false" ? { value: 0n } : lowercase === "true" ? { value: 1n } : undefined;
 }
 
-/** TypeBox's TryUndefined: 0n, false, 0, null, `"undefined"`, `"null"`, `""` and `"0"` to undefined. */
+/**
+ * TypeBox 的 TryUndefined 规则将 0n、false、0、null、`"undefined"`、
+ * `"null"`、`""` 和 `"0"` 转为 undefined。
+ */
 function tryUndefined(value: unknown): Converted<undefined> {
 	if (value === undefined || value === null || value === 0n || value === false || value === 0)
 		return { value: undefined };
@@ -523,7 +530,7 @@ function isFiniteNumber(value: unknown): value is number {
 }
 
 // -------------------------------------------------------------------------------------------------------------------
-// Primitive coercion by type (pass 3)
+// 按类型转换基本类型值（第三轮）
 // -------------------------------------------------------------------------------------------------------------------
 
 function typesOf(schema: SchemaObject): string[] {

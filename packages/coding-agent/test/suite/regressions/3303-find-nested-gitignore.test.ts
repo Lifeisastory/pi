@@ -5,14 +5,11 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createFindTool } from "../../../src/core/tools/find.ts";
 
 /**
- * Regression test for https://github.com/earendil-works/pi/issues/3303
+ * 回归测试，详见 https://github.com/earendil-works/pi/issues/3303
  *
- * The `find` tool previously collected every `.gitignore` under the search
- * path and passed them to `fd` via `--ignore-file`. fd treats `--ignore-file`
- * entries as a single global ignore source, so rules from `a/.gitignore`
- * also filtered files under sibling `b/`. The fix switches to fd's
- * hierarchical `.gitignore` handling via `--no-require-git` and drops the
- * manual collection.
+ * 之前 `find` 将搜索路径下的每个 `.gitignore` 都通过 `--ignore-file` 传给 `fd`。
+ * fd 把这些规则视为全局规则，导致 `a/.gitignore` 也过滤同级 `b/` 中的文件。
+ * 修复后通过 `--no-require-git` 让 fd 自行分层处理 `.gitignore`，无需手动收集。
  */
 describe("issue #3303 nested .gitignore rules leak into sibling directories", () => {
 	let tempRoot: string;
@@ -74,9 +71,8 @@ describe("issue #3303 nested .gitignore rules leak into sibling directories", ()
 
 		it("scopes each .gitignore to its own subtree", async () => {
 			const files = await runFind("**/*.txt");
-			// a/.gitignore ignores 'ignored.txt' within a/ and a/deep/.
-			// a/deep/.gitignore additionally ignores 'secret.txt' within a/deep/.
-			// b/ is untouched by either.
+			// a/.gitignore 在 a/ 和 a/deep/ 下忽略 'ignored.txt'。
+			// a/deep/.gitignore 在 a/deep/ 下额外忽略 'secret.txt'。两者都不影响 b/。
 			expect(files).toEqual(["a/deep/kept.txt", "a/kept.txt", "b/ignored.txt", "b/kept.txt", "root.txt"]);
 		});
 	});

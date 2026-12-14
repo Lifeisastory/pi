@@ -27,7 +27,7 @@ THE SOFTWARE.
 ---------------------------------------------------------------------------*/
 
 /**
- * Returns true if the value is a valid Uniform Resource Locator
+ * 判断值是否为有效的统一资源定位符（URL）。
  * @specification https://datatracker.ietf.org/doc/html/rfc3986
  * @specification https://datatracker.ietf.org/doc/html/rfc3987
  */

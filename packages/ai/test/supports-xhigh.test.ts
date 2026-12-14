@@ -94,7 +94,7 @@ describe("getSupportedThinkingLevels", () => {
 		},
 	);
 
-	// OpenAI reject reasoning.effort "none" for GPT-6.1 Sol, GPT-6.2, and GPT-6.3 Astra.
+	// OpenAI 对 GPT-6.1 Sol、GPT-6.2 和 GPT-6.3 Astra 拒绝 reasoning.effort 为 none 的请求。
 	it.each(["gpt-6.1-sol", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.3-astra"] as const)(
 		"does not support off for %s",
 		(modelId) => {
@@ -110,7 +110,7 @@ describe("getSupportedThinkingLevels", () => {
 		},
 	);
 
-	// GPT-6.1 Terra accepts reasoning.effort "none" but, like GPT-6.1 Sol, rejects "minimal".
+	// GPT-6.1 Terra 接受 reasoning.effort 为 none，但与 GPT-6.1 Sol 一样拒绝 minimal。
 	it("supports off but not minimal for GPT-6.1 Terra", () => {
 		for (const provider of ["openai"] as const) {
 			const model = getModel(provider, "gpt-6.1-terra");
@@ -123,7 +123,7 @@ describe("getSupportedThinkingLevels", () => {
 	it.each([
 		["gpt-6-sol", { input: 2, output: 10, cacheRead: 0.2, cacheWrite: 2.5 }],
 		["gpt-6-luna", { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125 }],
-		// Codex serves GPT-6.1 Sol with a 500K default context window (#10840)
+		// Codex 提供的 GPT-6.1 Sol 默认上下文窗口为 500K（#10840）。
 		["gpt-6.1-sol", { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 }],
 		["gpt-6.1-terra", { input: 1, output: 5, cacheRead: 0.05, cacheWrite: 1.25 }],
 		["gpt-6.2-astra", { input: 8, output: 40, cacheRead: 0.4, cacheWrite: 10 }],

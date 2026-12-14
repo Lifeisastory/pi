@@ -26,5 +26,6 @@ THE SOFTWARE.
 
 ---------------------------------------------------------------------------*/
 
+// 统一导出 ASCII 主机名和国际化主机名的验证函数。
 export * from "./hostname.ts";
 export * from "./idn-hostname.ts";

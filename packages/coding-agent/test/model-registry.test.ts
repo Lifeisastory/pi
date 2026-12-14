@@ -30,7 +30,7 @@ describe("ModelRegistry", () => {
 		vi.restoreAllMocks();
 	});
 
-	/** Create minimal provider config  */
+	/** 创建最小提供商配置。 */
 	function providerConfig(
 		baseUrl: string,
 		models: Array<{ id: string; name?: string }>,
@@ -64,12 +64,12 @@ describe("ModelRegistry", () => {
 		return value.replace(/\\/g, "/").replace(/"/g, '\\"');
 	}
 
-	/** Create a baseUrl-only override (no custom models) */
+	/** 仅覆盖 baseUrl，不添加自定义模型。 */
 	function overrideConfig(baseUrl: string, headers?: Record<string, string>) {
 		return { baseUrl, ...(headers && { headers }) };
 	}
 
-	/** Write raw providers config (for mixed override/replacement scenarios) */
+	/** 写入原始提供商配置，用于同时测试覆盖和替换。 */
 	function writeRawModelsJson(providers: Record<string, unknown>) {
 		writeFileSync(modelsJsonPath, JSON.stringify({ providers }));
 	}
@@ -100,7 +100,7 @@ describe("ModelRegistry", () => {
 			const registry = await createModelRegistry(authStorage, modelsJsonPath);
 			const anthropicModels = getModelsForProvider(registry, "anthropic");
 
-			// Should have multiple built-in models, not just one
+			// 应含有多个内置模型，不能只有一个。
 			expect(anthropicModels.length).toBeGreaterThan(1);
 			expect(anthropicModels.some((m) => m.id.includes("claude"))).toBe(true);
 		});
@@ -113,7 +113,7 @@ describe("ModelRegistry", () => {
 			const registry = await createModelRegistry(authStorage, modelsJsonPath);
 			const anthropicModels = getModelsForProvider(registry, "anthropic");
 
-			// All models should have the new baseUrl
+			// 所有模型均应使用新的 baseUrl。
 			for (const model of anthropicModels) {
 				expect(model.baseUrl).toBe("https://my-proxy.example.com/v1");
 			}
@@ -182,16 +182,16 @@ describe("ModelRegistry", () => {
 			const registry = await createModelRegistry(authStorage, modelsJsonPath);
 			const deepseekModels = getModelsForProvider(registry, "deepseek");
 
-			// Google models should still have their original baseUrl
+			// DeepSeek 模型应保留原来的 baseUrl。
 			expect(deepseekModels.length).toBeGreaterThan(0);
 			expect(deepseekModels[0].baseUrl).not.toBe("https://my-proxy.example.com/v1");
 		});
 
 		test("can mix baseUrl override and models merge", async () => {
 			writeRawModelsJson({
-				// baseUrl-only for anthropic
+				// 只覆盖 Anthropic 的 baseUrl。
 				anthropic: overrideConfig("https://anthropic-proxy.example.com/v1"),
-				// Add custom model for deepseek (merged with built-ins)
+				// 为 DeepSeek 添加自定义模型，与内置模型合并。
 				deepseek: providerConfig(
 					"https://deepseek-proxy.example.com/v1",
 					[{ id: "deepseek-custom" }],
@@ -201,12 +201,12 @@ describe("ModelRegistry", () => {
 
 			const registry = await createModelRegistry(authStorage, modelsJsonPath);
 
-			// Anthropic: multiple built-in models with new baseUrl
+			// Anthropic 的多个内置模型使用新的 baseUrl。
 			const anthropicModels = getModelsForProvider(registry, "anthropic");
 			expect(anthropicModels.length).toBeGreaterThan(1);
 			expect(anthropicModels[0].baseUrl).toBe("https://anthropic-proxy.example.com/v1");
 
-			// Google: built-ins plus custom model
+			// DeepSeek 既有内置模型，也有自定义模型。
 			const deepseekModels = getModelsForProvider(registry, "deepseek");
 			expect(deepseekModels.length).toBeGreaterThan(1);
 			expect(deepseekModels.some((m) => m.id === "deepseek-custom")).toBe(true);
@@ -220,7 +220,7 @@ describe("ModelRegistry", () => {
 
 			expect(getModelsForProvider(registry, "anthropic")[0].baseUrl).toBe("https://first-proxy.example.com/v1");
 
-			// Update and refresh
+			// 更新配置并刷新。
 			writeRawModelsJson({
 				anthropic: overrideConfig("https://second-proxy.example.com/v1"),
 			});
@@ -232,8 +232,7 @@ describe("ModelRegistry", () => {
 
 	describe("custom models merge behavior", () => {
 		test("built-in provider custom models inherit api and baseUrl without explicit fields", async () => {
-			// Built-in providers already have api/baseUrl on every model, and auth
-			// comes from env vars / auth storage. No need to specify them.
+			// 内置提供商的各模型已有 api 和 baseUrl，认证信息来自环境变量或凭据存储，无需另行指定。
 			writeRawModelsJson({
 				deepseek: {
 					models: [
@@ -675,7 +674,7 @@ describe("ModelRegistry", () => {
 			const registry = await createModelRegistry(authStorage, modelsJsonPath);
 			expect(getModelsForProvider(registry, "anthropic").some((m) => m.id === "claude-custom")).toBe(true);
 
-			// Update and refresh
+			// 更新配置并刷新。
 			writeModelsJson({
 				anthropic: providerConfig("https://second-proxy.example.com/v1", [{ id: "claude-custom-2" }]),
 			});
@@ -694,7 +693,7 @@ describe("ModelRegistry", () => {
 			const registry = await createModelRegistry(authStorage, modelsJsonPath);
 			expect(getModelsForProvider(registry, "anthropic").some((m) => m.id === "claude-custom")).toBe(true);
 
-			// Remove custom models and refresh
+			// 移除自定义模型并刷新。
 			writeModelsJson({});
 			await registry.refresh();
 
@@ -722,7 +721,7 @@ describe("ModelRegistry", () => {
 			const pro = models.find((m) => m.id === "deepseek-v4-pro");
 			expect(pro?.name).toBe("Custom Pro Name");
 
-			// Other models should be unchanged
+			// 其他模型应保持不变。
 			const flash = models.find((m) => m.id === "deepseek-flash");
 			expect(flash?.name).not.toBe("Custom Pro Name");
 		});
@@ -818,7 +817,7 @@ describe("ModelRegistry", () => {
 			expect(pro?.samplingParams).toEqual({ top_p: 0.9 });
 			expect(pro?.samplingParamsByThinkingLevel).toEqual({ high: { temperature: 0.8 } });
 
-			// Models without sampling config keep it unset.
+			// 未配置采样参数的模型仍保持未设置状态。
 			const flash = models.find((m) => m.id === "deepseek-flash");
 			expect(flash?.samplingParams).toBeUndefined();
 			expect(flash?.samplingParamsByThinkingLevel).toBeUndefined();
@@ -848,11 +847,11 @@ describe("ModelRegistry", () => {
 			expect(deepseek.find((m) => m.id === "custom/cached-model")?.promptCache).toEqual({ short: 120 });
 			expect(deepseek.find((m) => m.id === "deepseek-v4-pro")?.promptCache).toEqual({ short: 300 });
 			expect(deepseek.find((m) => m.id === "deepseek-flash")?.promptCache).toBeUndefined();
-			// Overrides merge per tier with the built-in catalog.
+			// 覆盖值按档位与内置目录合并。
 			expect(registry.find("anthropic", "claude-sonnet-4-6")?.promptCache).toEqual({ short: 300, long: 1800 });
 		});
 
-		// Regression test for https://github.com/earendil-works/pi/issues/9631
+		// 回归测试，详见 https://github.com/earendil-works/pi/issues/9631
 		test("model override deep-merges image resize limits", async () => {
 			writeRawModelsJson({
 				test: {
@@ -974,7 +973,7 @@ describe("ModelRegistry", () => {
 			const models = getModelsForProvider(registry, "deepseek");
 			const pro = models.find((m) => m.id === "deepseek-v4-pro");
 
-			// Should have both the new routing AND preserve other compat settings
+			// 新路由应生效，同时保留其他兼容性设置。
 			const compat = pro?.compat as OpenAICompletionsCompat | undefined;
 			expect(compat?.openRouterRouting).toEqual({ order: ["anthropic", "together"] });
 		});
@@ -1021,11 +1020,11 @@ describe("ModelRegistry", () => {
 			const models = getModelsForProvider(registry, "deepseek");
 			const pro = models.find((m) => m.id === "deepseek-v4-pro");
 
-			// Both overrides should apply
+			// 两处覆盖应同时生效。
 			expect(pro?.baseUrl).toBe("https://my-proxy.example.com/v1");
 			expect(pro?.name).toBe("Proxied Sonnet");
 
-			// Other models should have the baseUrl but not the name override
+			// 其他模型只应用 baseUrl 覆盖，不应用名称覆盖。
 			const flash = models.find((m) => m.id === "deepseek-flash");
 			expect(flash?.baseUrl).toBe("https://my-proxy.example.com/v1");
 			expect(flash?.name).not.toBe("Proxied Sonnet");
@@ -1045,9 +1044,9 @@ describe("ModelRegistry", () => {
 			const registry = await createModelRegistry(authStorage, modelsJsonPath);
 			const models = getModelsForProvider(registry, "deepseek");
 
-			// Should not create a new model
+			// 不应创建新模型。
 			expect(models.find((m) => m.id === "nonexistent/model-id")).toBeUndefined();
-			// Should not crash or show error
+			// 不应崩溃或显示错误。
 			expect(registry.getError()).toBeUndefined();
 		});
 
@@ -1066,9 +1065,9 @@ describe("ModelRegistry", () => {
 			const models = getModelsForProvider(registry, "deepseek");
 			const pro = models.find((m) => m.id === "deepseek-v4-pro");
 
-			// Input cost should be overridden
+			// 应覆盖输入费用。
 			expect(pro?.cost.input).toBe(99);
-			// Other cost fields should be preserved from built-in
+			// 其他费用字段应保留内置值。
 			expect(pro?.cost.output).toBeGreaterThan(0);
 		});
 
@@ -1111,7 +1110,7 @@ describe("ModelRegistry", () => {
 				"First Name",
 			);
 
-			// Update and refresh
+			// 更新配置并刷新。
 			writeRawModelsJson({
 				deepseek: {
 					modelOverrides: {
@@ -1143,7 +1142,7 @@ describe("ModelRegistry", () => {
 			const customName = getModelsForProvider(registry, "deepseek").find((m) => m.id === "deepseek-v4-pro")?.name;
 			expect(customName).toBe("Custom Name");
 
-			// Remove override and refresh
+			// 移除覆盖配置并刷新。
 			writeRawModelsJson({});
 			await registry.refresh();
 
@@ -1489,7 +1488,7 @@ describe("ModelRegistry", () => {
 	});
 
 	describe("API key resolution", () => {
-		/** Create provider config with custom apiKey */
+		/** 创建带自定义 apiKey 的提供商配置。 */
 		function providerWithApiKey(apiKey: string) {
 			return {
 				baseUrl: "https://example.com/v1",
@@ -1708,7 +1707,7 @@ describe("ModelRegistry", () => {
 		});
 
 		test("apiKey as literal value is used directly when not an env var", async () => {
-			// Make sure this isn't an env var
+			// 确保它不会被当成环境变量。
 			delete process.env.literal_api_key_value;
 
 			writeRawModelsJson({

@@ -29,7 +29,7 @@ export async function getCurrentTime(timezone?: string): Promise<GetCurrentTimeR
 
 const getCurrentTimeSchema = obj(
 	{ timezone: opt(str({ description: "Optional timezone (e.g., 'America/New_York', 'Europe/London')" })) },
-	// Open, as the tool accepted extra arguments before it moved from TypeBox.
+	// 保留开放模式，因为从 TypeBox 迁移前该工具允许额外参数。
 	{ open: true },
 );
 

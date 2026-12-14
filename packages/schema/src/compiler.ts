@@ -1,6 +1,5 @@
-// The compiler: a schema to one check closure, built once. Keywords group by the type they constrain, so a value
-// is classified once per schema, and the common shapes (closed objects, arrays of one item schema, tagged unions,
-// leaf schemas) get one specialized closure each.
+// 模式编译器将每个模式一次性编译为检查闭包。按约束的类型归类关键字，使每个模式只需判断一次值的类型。封闭对象、同类元素数组、
+// 带标签的联合类型和叶节点等常见结构各有专用闭包。
 
 import {
 	ANNOTATING_FALSE,
@@ -68,15 +67,15 @@ import { documentOf, isSchemaObject, Resolver, resolveUri } from "./resolver.ts"
 import { sharedRegex } from "./shared.ts";
 import type { Check, CompileOptions, FormatCheck, JsonSchema, SchemaObject } from "./types.ts";
 
-/** Thrown when a compile without dynamic scope tracking meets a bookended `$dynamicRef`: compile again with it. */
+/** 未跟踪动态作用域时，若遇到指向同名动态锚点的 `$dynamicRef`，抛出此信号，启用跟踪后重新编译。 */
 export const RESTART = Symbol("restart");
 
-/** One compile of a schema. Its caches and indexes are garbage once the root check is built. */
+/** 负责一次模式编译。通常在根检查函数建好后即可回收缓存和索引。 */
 export class Compiler {
 	readonly r: Resolver;
 	readonly draft: "2020-12" | "7";
 	readonly formats: Readonly<Record<string, FormatCheck>> | undefined;
-	/** Whether checks track the dynamic scope (the schema has a bookended `$dynamicRef`). */
+	/** 检查时是否跟踪动态作用域，取决于模式中是否有指向同名动态锚点的 `$dynamicRef`。 */
 	readonly dynamic: boolean;
 	private readonly schema: JsonSchema;
 	private readonly scope: string[];
@@ -92,12 +91,12 @@ export class Compiler {
 		this.scope = [];
 	}
 
-	/** The check of the root schema. */
+	/** 编译根模式的检查函数。 */
 	root(): Check {
 		return this.check(this.schema, this.r.rootBase);
 	}
 
-	/** The check of a schema (cached by schema object; a recursive reference goes through an indirection). */
+	/** 按模式对象缓存检查函数，递归引用通过间接调用解析。 */
 	check(node: unknown, base: string): Check {
 		if (node === true) return ALWAYS;
 		if (node === false) return NEVER;
@@ -107,6 +106,7 @@ export class Compiler {
 		if (cached !== undefined) return cached;
 		const bare = this.bareType(node);
 		if (bare !== undefined) return bare;
+		// 先登记占位函数，再递归编译子模式。指回当前节点的引用可立即命中缓存，避免无限展开。
 		const slot: { check: Check | undefined } = { check: undefined };
 		this.cache.set(node, indirect(slot));
 		const check = this.build(node, this.r.baseFor(node, base));
@@ -125,8 +125,8 @@ export class Compiler {
 	}
 
 	/**
-	 * The module-level check of a schema that is only a `type` (with annotations), `ALWAYS` for one with no assertion
-	 * at all; undefined for every other schema. These are the most common subschemas and cost nothing to share.
+	 * 若模式仅有 `type` 和注解，返回模块级检查函数。没有断言则返回 `ALWAYS`，其他情况返回 undefined。
+	 * 这两类子模式最常见，可直接共享已有函数。
 	 */
 	private bareType(node: SchemaObject): Check | undefined {
 		let type: unknown;
@@ -138,7 +138,7 @@ export class Compiler {
 		return typeof type === "string" ? TYPE_CHECKS.get(type) : undefined;
 	}
 
-	/** Every keyword of `node`, not tracking annotations. */
+	/** 编译 `node` 的全部关键字，不跟踪注解。 */
 	private plain(node: SchemaObject, base: string): Check {
 		const parts: Check[] = [];
 		const types = node.type === undefined ? undefined : Array.isArray(node.type) ? node.type : [node.type];
@@ -169,7 +169,7 @@ export class Compiler {
 		return and(parts);
 	}
 
-	// The keywords that apply to the value itself, whatever its type.
+	// 无论值属于何种类型，这些关键字都直接作用于该值。
 	private inPlace(node: SchemaObject, base: string, parts: Check[]): void {
 		if (Array.isArray(node.enum)) parts.push(enumCheck(node.enum));
 		if (Object.hasOwn(node, "const")) parts.push(constCheck(node.const));
@@ -188,6 +188,7 @@ export class Compiler {
 		}
 	}
 
+	/** 优先将联合类型编译成枚举或按标签分派的检查，无法简化时再逐个检查分支。 */
 	private union(branches: readonly unknown[], base: string, exactlyOne: boolean): Check {
 		const checks = () => branches.map((s) => this.check(s, base));
 		return (
@@ -203,6 +204,7 @@ export class Compiler {
 		return this.dynamic && target.base !== base ? scopedCheck(this.scope, target.base, check) : check;
 	}
 
+	/** 先从动态作用域最外层开始寻找同名锚点，找不到时使用初次解析得到的目标。 */
 	private dynamicRef(ref: string, base: string): Check {
 		const resolved = this.bookended(ref, base);
 		if (resolved === undefined) return this.ref(ref, base);
@@ -219,7 +221,7 @@ export class Compiler {
 		};
 	}
 
-	/** The initial target and anchor name of a `$dynamicRef` that resolves dynamically, or undefined for a plain ref. */
+	/** 动态解析的 `$dynamicRef` 的初始目标和锚点名。普通引用返回 undefined。 */
 	private bookended(
 		ref: string,
 		base: string,
@@ -233,7 +235,7 @@ export class Compiler {
 		return { initial, name };
 	}
 
-	// Resolved at run time against the dynamic scope, so a schema with a bookended $dynamicRef keeps its compiler.
+	// 运行时需要在动态作用域内解析目标，所以指向同名动态锚点的 $dynamicRef 会保留编译器。
 	private dynamicLookup<T>(name: string, compile: (node: SchemaObject, base: string) => T): (uri: string) => T | null {
 		const found = new Map<string, T | null>();
 		return (uri) => {
@@ -248,7 +250,7 @@ export class Compiler {
 		};
 	}
 
-	/** anyOf/oneOf whose branches are all objects with a distinct required const on one key: the tag picks the branch. */
+	/** 若 anyOf/oneOf 的所有对象分支都在同一必填键上声明各不相同的 const，就可根据标签直接选择分支。 */
 	private tagged(branches: readonly unknown[], base: string): Check | undefined {
 		if (branches.length < 2) return undefined;
 		const resolved: SchemaObject[] = [];
@@ -298,7 +300,7 @@ export class Compiler {
 
 	private objectGroup(node: SchemaObject, base: string, strict: boolean): Check | undefined {
 		const onlyCore = OBJECT_EXTRAS.every((k) => node[k] === undefined);
-		// A schema with only the core object keywords gets one closure that also does the type guard.
+		// 仅含对象核心关键字的模式只需一个闭包，类型检查也在其中完成。
 		const core = this.objectCore(node, base, onlyCore ? (strict ? GUARD_STRICT : GUARD_LOOSE) : GUARD_NONE);
 		if (core !== undefined && onlyCore) return core;
 		const parts: Check[] = core === undefined ? [] : [core];
@@ -338,8 +340,8 @@ export class Compiler {
 		) {
 			return undefined;
 		}
-		// One array per object: key, check (or a leaf's argument), flags (leaf code, required, key also names an
-		// Object.prototype member).
+		// 每个对象用一个数组记录属性名、检查函数（或叶节点参数）和标志位。标志位包括叶节点操作码、是否必填、键名是否也是
+		// Object.prototype 的成员。
 		const entries: unknown[] = [];
 		for (const k of keys) {
 			const check = this.check(properties[k], base);
@@ -377,7 +379,7 @@ export class Compiler {
 			node.uniqueItems !== true &&
 			(prefixChecks.length > 0 || restCheck !== undefined)
 		) {
-			// The common array: one closure for the guard, the length bounds and the items.
+			// 常见数组用一个闭包完成类型、长度和元素检查。
 			const guard = strict ? GUARD_STRICT : GUARD_LOOSE;
 			return listCheck(guard, minItems ?? 0, maxItems ?? Number.POSITIVE_INFINITY, prefixChecks, restCheck);
 		}
@@ -397,7 +399,10 @@ export class Compiler {
 		return guardArray(and(parts), strict);
 	}
 
-	/** The annotating check of a schema evaluated in place (only below `unevaluatedProperties`/`unevaluatedItems`). */
+	/**
+	 * 编译在原位置求值且跟踪注解的检查函数，仅供 `unevaluatedProperties` 和
+	 * `unevaluatedItems` 的子模式使用。
+	 */
 	annotating(node: unknown, base: string): AnnotatingCheck {
 		if (node === true) return ANNOTATING_TRUE;
 		if (node === false) return ANNOTATING_FALSE;
@@ -512,7 +517,7 @@ export class Compiler {
 	}
 }
 
-/** Keywords that never affect a check. */
+/** 不影响检查结果的关键字。 */
 export const NEUTRAL_KEYWORDS = new Set([
 	"$schema",
 	"$comment",
@@ -532,7 +537,8 @@ export const NEUTRAL_KEYWORDS = new Set([
 	"$vocabulary",
 ]);
 
-// The object keywords besides the core (properties, required, patternProperties, additionalProperties).
+// 除 properties、required、patternProperties 和
+// additionalProperties 以外的对象关键字。
 const OBJECT_EXTRAS = [
 	"propertyNames",
 	"minProperties",
@@ -542,7 +548,7 @@ const OBJECT_EXTRAS = [
 	"dependencies",
 ];
 
-// The keywords an annotating check handles itself; every other keyword compiles into its plain part.
+// 跟踪注解的检查函数自行处理这些关键字，其余关键字编译到普通检查部分。
 const ANNOTATING = new Set([
 	"properties",
 	"patternProperties",
@@ -566,7 +572,7 @@ const ANNOTATING = new Set([
 	"unevaluatedItems",
 ]);
 
-/** anyOf/oneOf whose branches are all `{ const: primitive }`: an enum (distinct values make oneOf the same). */
+/** 若 anyOf/oneOf 各分支均为 `{ const: 基本类型值 }`，就可以按枚举检查。oneOf 还要求这些值互不相同。 */
 function constUnion(branches: readonly unknown[], exactlyOne: boolean): Check | undefined {
 	const values: unknown[] = [];
 	for (const branch of branches) {
@@ -579,7 +585,7 @@ function constUnion(branches: readonly unknown[], exactlyOne: boolean): Check | 
 	return enumCheck(values);
 }
 
-/** `anyOf`: its bare-type branches (`nullable` gives one) run as one type test. */
+/** 把 `anyOf` 中只约束类型的分支合并成一次类型检查，`nullable` 就会生成这样的分支。 */
 function anyOf(checks: readonly Check[]): Check {
 	const types: string[] = [];
 	const rest: Check[] = [];
@@ -593,7 +599,7 @@ function anyOf(checks: readonly Check[]): Check {
 
 const BARE_TYPES: ReadonlyMap<Check, string> = new Map([...TYPE_CHECKS].map(([type, check]) => [check, type]));
 
-// The tag of a tagged-union branch: a primitive const on a required property of an object schema.
+// 带标签的联合分支在对象模式的某个必填属性上用基本类型常量作为标签。
 function tagOf(branch: SchemaObject, key: string): unknown {
 	const properties = branch.properties;
 	if (branch.type !== "object" || !Array.isArray(branch.required) || !branch.required.includes(key)) return undefined;
@@ -602,7 +608,7 @@ function tagOf(branch: SchemaObject, key: string): unknown {
 	return typeof tag.const === "object" && tag.const !== null ? undefined : tag.const;
 }
 
-/** A number keyword's value: a number, or a bigint (TypeBox's `Type.BigInt` bounds). */
+/** 数值关键字接受 number 或 bigint，后者用于 TypeBox 的 `Type.BigInt` 边界。 */
 function bound(value: unknown): Bound | undefined {
 	return typeof value === "number" || typeof value === "bigint" ? value : undefined;
 }

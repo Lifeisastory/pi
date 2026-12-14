@@ -1,36 +1,28 @@
 /**
- * Incremental, tolerant parsing of JSON text that arrives in pieces, such as streamed tool-call arguments.
+ * 增量、容错地解析分片到达的 JSON，例如流式工具调用参数。
+ * `StreamingJsonParser.append()` 仅读取每个分片一次，总耗时和内存用量随输入长度线性增长。
+ * `snapshot()` 返回已读内容的普通 JSON 值。
+ * 快照返回后不再改变。每份新快照复制尚未闭合的容器（开放路径），复用已完成的容器和字符串。
  *
- * `StreamingJsonParser.append()` reads each piece once, so a stream costs time and memory linear in its length, and
- * `snapshot()` returns the value of the text read so far. Snapshots are plain JSON values and never change once
- * returned: the parser copies the containers that are still open (the "open path") into every new snapshot and shares
- * completed containers and strings. The rules for incomplete text follow `parseStreamingJson()`:
+ * 不完整文本遵循 `parseStreamingJson()` 的规则。
+ * - 未闭合字符串显示已读字符，未完成的转义序列等收齐后再显示。
+ * - 未闭合容器显示已读成员和元素。键或值尚未开始的成员暂时省略。
+ * - 未读完的字面量只要匹配 `true`、`false` 或 `null` 的前缀，即显示相应值。已读数字能组成数值时即显示，忽略尚无数字的指数部分。
  *
- * - An unterminated string shows the characters read so far; an unterminated escape is held back until complete.
- * - An unterminated container shows the members and elements read so far.
- * - A member whose key or value has not started is omitted.
- * - An unterminated literal shows its value once it is a prefix of `true`, `false` or `null`; an unterminated number
- *   shows its value when the digits read so far form a number (an exponent without digits is ignored).
+ * 与 `repairJson()` 和 `parseStreamingJson()` 一样宽容地处理错误输入。
+ * 保留字符串中的原始控制字符与非法转义（如 `\d`），容忍缺失的逗号和冒号，丢弃位置错误的值和未知单词，忽略根值之后的文本。
+ * 解析器从不抛错。若需要最终精确值，请在接收完后用 `parseToolCallArguments()` 等完整解析一次。
  *
- * Malformed text is read leniently, the way `repairJson()` and `parseStreamingJson()` treat it: raw control characters
- * in strings are kept, an invalid escape such as `\d` stays literal text, missing commas and colons are tolerated,
- * values in invalid positions and unknown words are dropped, and text after the root value is ignored. The parser never
- * throws. Callers that need the exact value of the finished text parse it once, e.g. with `parseToolCallArguments()`.
+ * 与 `parseStreamingJson()` 处理未完成文本的差异：保留未闭合字符串末尾的空白；
+ * 含原始控制字符或非法转义的字符串在接收期间就可见；丢弃 `NaN` 和 `Infinity`。
  *
- * Differences from `parseStreamingJson()` on incomplete text: trailing whitespace inside an unterminated string is
- * kept (it was trimmed), a string that contains a raw control character or an invalid escape stays visible while it
- * streams (it was dropped until the document was complete), and `NaN` and `Infinity` words are dropped.
+ * `append()` 还按顺序返回本次变更，供维护独立副本的调用方增量更新。
+ * 键、数组项或完整值出现时报告 `set`（新字符串用首段文本设置一次，新容器先设为空），已有字符串延长时报告 `append`。
+ * 未结束的数字和字面量暂不报告。嵌套超过 32 层的容器在闭合时才以一次 `set` 报告完整值，以限制路径长度。
  *
- * `append()` also returns the changes the piece made, for a writer that keeps its own copy of the value and applies
- * them instead of re-assigning snapshots: `set` when a key, an array item or a finished value appears (a new string is
- * set once with its first text, a container empty), `append` when the piece extended an open string. Unterminated
- * numbers and literals are not reported until they end. A container nested more than 32 levels deep is reported as one
- * `set` of its whole value when it closes, so paths stay short.
- *
- * Cost: copying the open path costs its member and element count. Each `append()` earns copy credit proportional to its
- * length plus a constant; `snapshot()` spends it and returns the previous snapshot while the open path costs more than
- * the credit. So a document that keeps a very large container open (thousands of elements) shows a preview that lags
- * a little behind the text, and no input makes the total work grow faster than the text.
+ * 复制开放路径的成本取决于其中的成员和元素数量。每次 `append()` 按文本长度加固定值累积复制额度，
+ * `snapshot()` 消耗额度，不足时返回上一份快照。
+ * 因此含有数千元素的大容器长时间未闭合时，预览可能稍有延迟，但总工作量仍随输入长度线性增长。
  */
 
 import type { JsonValue, ToolCall } from "../types.ts";
@@ -38,61 +30,61 @@ import { parseToolCallArguments } from "./json-parse.ts";
 
 type JsonContainer = { [key: string]: JsonValue } | JsonValue[];
 
-/** Where a value sits in its parent; absent for a value in an invalid position, which is read but dropped. */
+/** 值在父容器中的位置。位置非法时无此字段，此值会被读取后丢弃。 */
 type Slot =
 	| { readonly kind: "root" }
 	| { readonly kind: "member"; readonly key: string }
 	| { readonly kind: "element"; readonly index: number };
 
-/** A path from the root value: member keys and array indices. */
+/** 从根值出发的路径，由对象键和数组索引组成。 */
 export type JsonPath = readonly (string | number)[];
 
-/** One change a piece of text made to the value; see the module comment. */
+/** 一段文本对值产生的一次变更，详见文件说明。 */
 export type JsonChange =
 	| { readonly kind: "set"; readonly path: JsonPath; readonly value: JsonValue }
 	| { readonly kind: "append"; readonly path: JsonPath; readonly text: string };
 
-/** A change still being extended by the piece being read. */
+/** 当前文本片段仍在扩展的变更。 */
 type OpenChange =
 	| { kind: "set"; readonly path: JsonPath; value: JsonValue }
 	| { kind: "append"; readonly path: JsonPath; text: string };
 
-/** An open object or array. Its `container` is never handed out while open; snapshots get copies. */
+/** 未闭合的对象或数组。闭合前绝不暴露 `container` 本身，快照只获取副本。 */
 type Frame = {
 	readonly container: JsonContainer;
 	readonly slot: Slot | undefined;
-	/** Where the container sits, when its changes are reported. */
+	/** 报告容器变更时使用的容器位置。 */
 	readonly path: JsonPath | undefined;
-	/** Whether changes inside it are reported; when not, its whole value is reported as it closes. */
+	/** 是否报告内部变更。若关闭，等容器闭合后一次报告完整值。 */
 	readonly reportsInside: boolean;
-	/** Members or elements; what a copy of the container costs. */
+	/** 成员或元素数量，即复制该容器的成本。 */
 	size: number;
-	/** Objects: the key read last, where the member value goes. */
+	/** 对象中最近读取的键，用于存放对应的成员值。 */
 	key: string | undefined;
 	phase: "key" | "colon" | "value" | "comma";
 };
 
-/** An unterminated string. */
+/** 未闭合的字符串。 */
 type OpenString = {
 	readonly target: "key" | "value";
 	readonly slot: Slot | undefined;
 	text: string;
-	/** Escape read so far: "" for none, otherwise a backslash and up to five more characters. */
+	/** 已读的转义内容。空字符串表示没有转义，否则为反斜杠和其后最多五个字符。 */
 	escape: string;
-	/** Where a value string sits, when its changes are reported. */
+	/** 报告字符串值变更时使用的位置。 */
 	readonly path: JsonPath | undefined;
-	/** The change this string extends, while it is the newest change of the piece. */
+	/** 只要该变更仍是当前分片的最后一项，字符串就继续扩展它。 */
 	change: OpenChange | undefined;
 };
 
-// Changes are reported at most this deep, so a path costs O(1) to build.
+// 限制变更报告的最大深度，使构建路径的成本为 O(1)。
 const MAX_REPORTED_DEPTH = 32;
 
 const ROOT_SLOT: Slot = { kind: "root" };
-// Copy credit per append and per appended character. The floor keeps small documents fresh at every snapshot.
+// 每次追加和每个新增字符带来的复制额度。固定额度保证小文档每次都能获得最新快照。
 const CREDIT_PER_APPEND = 256;
 const CREDIT_PER_CHARACTER = 8;
-// An unterminated number longer than this is not shown until it ends, so `snapshot()` stays cheap.
+// 尚未结束的数字长度超过此值时，待结束后再显示，限制 snapshot() 的成本。
 const MAX_PENDING_SCALAR_LENGTH = 64;
 const NUMBER = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/;
 const NUMBER_WITHOUT_EXPONENT_DIGITS = /^(-?(?:0|[1-9]\d*)(?:\.\d+)?)[eE][+-]?$/;
@@ -105,7 +97,7 @@ const LITERALS: readonly [string, JsonValue][] = [
 const QUOTE = 0x22;
 const BACKSLASH = 0x5c;
 
-/** Incremental, tolerant JSON parser; see the module comment for its rules and costs. */
+/** 增量容错 JSON 解析器。规则与复杂度见文件说明。 */
 export class StreamingJsonParser {
 	#root: JsonValue | undefined = undefined;
 	#done = false;
@@ -113,17 +105,15 @@ export class StreamingJsonParser {
 	#string: OpenString | undefined = undefined;
 	#scalar = "";
 	#scalarSlot: Slot | undefined = undefined;
-	/** Sum of `size + 1` over the open path: what a fresh snapshot copies. */
+	/** 开放路径中各容器 `size + 1` 之和，即生成新快照需要复制的量。 */
 	#pathCost = 0;
 	#credit = 0;
 	#dirty = false;
 	#snapshot: JsonValue | undefined = undefined;
-	/** Changes of the piece being read. */
+	/** 当前文本片段产生的变更。 */
 	#changes: OpenChange[] = [];
 
-	/**
-	 * Read the next piece of text; returns the changes it made, in order. Costs time linear in `text.length`.
-	 */
+	/** 读取下一段文本，按顺序返回产生的变更。耗时与 `text.length` 成正比。 */
 	append(text: string): readonly JsonChange[] {
 		this.#credit += CREDIT_PER_APPEND + CREDIT_PER_CHARACTER * text.length;
 		this.#changes = [];
@@ -139,9 +129,8 @@ export class StreamingJsonParser {
 	}
 
 	/**
-	 * The value of the text read so far: `undefined` before a value starts, otherwise a plain JSON value that never
-	 * changes afterwards. Returns the previous snapshot while the text read since did not change the value, or while a
-	 * fresh copy of the open path is not yet paid for (see the module comment).
+	 * 返回当前已读文本对应的值。值尚未开始时为 `undefined`，否则返回此后不再变化的普通 JSON 值。
+	 * 若新增文本未改变值或额度不足以复制开放路径，则复用上一份快照（详见文件说明）。
 	 */
 	snapshot(): JsonValue | undefined {
 		if (!this.#dirty) return this.#snapshot;
@@ -154,7 +143,7 @@ export class StreamingJsonParser {
 		return this.#snapshot;
 	}
 
-	/** Read string characters from `start` until the string ends or the text does; returns the next index. */
+	/** 从 `start` 读取字符串内容，直至字符串或本段文本结束，返回下一位置。 */
 	#readString(open: OpenString, text: string, start: number): number {
 		let runStart = start;
 		for (let index = start; index < text.length; index++) {
@@ -164,7 +153,7 @@ export class StreamingJsonParser {
 					runStart = index + 1;
 					continue;
 				}
-				// Not part of the escape: read it as a normal string character below.
+				// 不属于转义序列，下方按普通字符串字符读取。
 				runStart = index;
 			}
 			if (code === QUOTE) {
@@ -182,7 +171,7 @@ export class StreamingJsonParser {
 		return text.length;
 	}
 
-	/** Read number or literal characters from `start` up to the next delimiter; returns the delimiter's index. */
+	/** 从 `start` 读取数字或字面量直至下一个分隔符，返回分隔符的位置。 */
 	#readScalar(text: string, start: number): number {
 		let end = start;
 		while (end < text.length && !isDelimiter(text[end]!)) end++;
@@ -194,7 +183,7 @@ export class StreamingJsonParser {
 		return end;
 	}
 
-	/** Handle one character outside strings. */
+	/** 处理字符串以外的一个字符。 */
 	#structural(char: string): void {
 		switch (char) {
 			case " ":
@@ -231,12 +220,12 @@ export class StreamingJsonParser {
 		}
 	}
 
-	/** Where a value starting now goes, or `undefined` when this position takes no value. */
+	/** 当前开始的值应放置的位置。此处不接受值时返回 `undefined`。 */
 	#valueSlot(): Slot | undefined {
 		const frame = this.#stack.at(-1);
 		if (frame === undefined) return this.#root === undefined ? ROOT_SLOT : undefined;
 		if (Array.isArray(frame.container)) return { kind: "element", index: frame.container.length };
-		// A missing colon is tolerated: `{"a" 1}` reads as `{"a": 1}`.
+		// 容忍缺少冒号，将 {"a" 1} 解析为 {"a": 1}。
 		if ((frame.phase === "value" || frame.phase === "colon") && frame.key !== undefined) {
 			return { kind: "member", key: frame.key };
 		}
@@ -245,7 +234,7 @@ export class StreamingJsonParser {
 
 	#startString(): void {
 		const frame = this.#stack.at(-1);
-		// A missing comma is tolerated: `{"a": 1 "b": 2}` reads the second member.
+		// 容忍缺少逗号，仍读取 {"a": 1 "b": 2} 中的第二个成员。
 		if (
 			frame !== undefined &&
 			!Array.isArray(frame.container) &&
@@ -261,7 +250,7 @@ export class StreamingJsonParser {
 		if (path !== undefined) this.#string.change = this.#report({ kind: "set", path, value: "" });
 	}
 
-	/** The path of a value at `slot` in the innermost open container, when its changes are reported. */
+	/** 报告变更时，最内层未闭合容器中 `slot` 对应值的路径。 */
 	#reportedPath(slot: Slot | undefined): JsonPath | undefined {
 		if (slot === undefined) return undefined;
 		if (slot.kind === "root") return [];
@@ -275,7 +264,7 @@ export class StreamingJsonParser {
 		return change;
 	}
 
-	/** Continue an escape with `char`; returns false when `char` is not part of it and must be read normally. */
+	/** 用 `char` 继续读取转义序列。若它不属于该序列且需按普通字符处理，返回 false。 */
 	#continueEscape(open: OpenString, char: string): boolean {
 		if (open.escape === "\\") {
 			const decoded = SIMPLE_ESCAPES[char];
@@ -288,7 +277,7 @@ export class StreamingJsonParser {
 				open.escape = "\\u";
 				return true;
 			}
-			// Invalid escape: keep the backslash as text and read the character normally, as repairJson() does.
+			// 非法转义时与 repairJson() 一致，保留反斜杠并按普通字符读取后续字符。
 			open.escape = "";
 			this.#appendString(open, "\\");
 			return false;
@@ -301,7 +290,7 @@ export class StreamingJsonParser {
 			this.#appendString(open, decoded);
 			return true;
 		}
-		// `\u` without four hex digits: keep it as text and read the character normally, as repairJson() does.
+		// \u 后不足四个十六进制数字时，与 repairJson() 一致，保留原文并正常读取该字符。
 		const literal = open.escape;
 		open.escape = "";
 		this.#appendString(open, literal);
@@ -313,7 +302,7 @@ export class StreamingJsonParser {
 		if (open.target !== "value") return;
 		this.#place(open.slot, open.text);
 		if (open.path === undefined) return;
-		// Extend this string's newest change while nothing came after it; otherwise report an append.
+		// 此字符串产生的变更仍为最新项时直接扩展它，否则另报一次 append。
 		const change = open.change;
 		if (change !== undefined && this.#changes.at(-1) === change) {
 			if (change.kind === "set") change.value = (change.value as string) + text;
@@ -349,7 +338,7 @@ export class StreamingJsonParser {
 		this.#valueEnded(this.#stack.at(-1));
 	}
 
-	/** The value of the unterminated scalar at the end of the text, if it shows. */
+	/** 文本末尾尚未结束的标量当前可展示的值。 */
 	#pendingScalar(): { readonly slot: Slot; readonly value: JsonValue } | undefined {
 		const slot = this.#scalarSlot;
 		const token = this.#scalar;
@@ -373,34 +362,34 @@ export class StreamingJsonParser {
 		});
 		this.#pathCost += 1;
 		this.#dirty = true;
-		// A fresh container: the working one keeps changing, and a change never does.
+		// 使用新容器。工作中的容器仍会改变，已报告的变更必须保持不变。
 		if (path !== undefined) this.#report({ kind: "set", path, value: Array.isArray(container) ? [] : {} });
 	}
 
 	#closeContainer(): void {
 		const frame = this.#stack.pop();
-		// A stray closer outside any container is ignored.
+		// 忽略容器外多余的闭合符。
 		if (frame === undefined) return;
 		this.#pathCost -= frame.size + 1;
 		this.#dirty = true;
-		// Too deep to report inside: the whole value, final now that it is closed.
+		// 嵌套过深时不报告内部变更，闭合后再返回完整值。
 		if (frame.path !== undefined && !frame.reportsInside) {
 			this.#report({ kind: "set", path: frame.path, value: frame.container });
 		}
 		this.#valueEnded(this.#stack.at(-1));
 	}
 
-	/** A value in `frame`, or the root value when there is no frame, has ended. */
+	/** `frame` 中的值已结束。没有 `frame` 时表示根值已结束。 */
 	#valueEnded(frame: Frame | undefined): void {
 		if (frame === undefined) {
-			// Text after the root value is ignored, but only once a root value exists.
+			// 仅在根值出现后才忽略其后的文本。
 			if (this.#root !== undefined) this.#done = true;
 			return;
 		}
 		frame.phase = "comma";
 	}
 
-	/** Set the value at `slot` in the open path; nothing for a value in an invalid position. */
+	/** 在开放路径的 `slot` 处写入值。值的位置非法则跳过。 */
 	#place(slot: Slot | undefined, value: JsonValue): void {
 		if (slot === undefined) return;
 		this.#dirty = true;
@@ -426,7 +415,7 @@ export class StreamingJsonParser {
 		setMember(members, slot.key, value);
 	}
 
-	/** A fresh snapshot: copies of the open containers, innermost first, each holding the copy of its open child. */
+	/** 从内向外复制开放容器生成快照，每层都引用其尚未闭合的子容器的副本。 */
 	#copyOpenPath(pending: { readonly slot: Slot; readonly value: JsonValue } | undefined): JsonValue | undefined {
 		if (this.#stack.length === 0) return pending?.slot.kind === "root" ? pending.value : this.#root;
 		let child: JsonValue | undefined;
@@ -439,15 +428,14 @@ export class StreamingJsonParser {
 			child = copy;
 			childSlot = frame.slot;
 		}
-		// The outermost open container is the root unless it sits in an invalid position.
+		// 最外层的开放容器即根值，除非它位于非法位置。
 		return childSlot?.kind === "root" ? child : this.#root;
 	}
 }
 
 /**
- * The arguments of one streaming tool call: the raw text, for the one full parse when the call ends, and a
- * `StreamingJsonParser` for the partial arguments in between. Providers keep one per call in their own stream state,
- * never on the content block, so the raw text never reaches partial messages or transcripts.
+ * 单次流式工具调用的参数状态。保留原文供结束时完整解析一次，期间用 `StreamingJsonParser` 生成部分参数。
+ * 各提供商为每次调用单独保存状态，不将它写到内容块上，以免原文进入增量消息或会话记录。
  */
 export class ToolCallArgumentsStream {
 	#text = "";
@@ -455,12 +443,12 @@ export class ToolCallArgumentsStream {
 	#snapshot: JsonValue | undefined = undefined;
 	#arguments: ToolCall["arguments"] = {};
 
-	/** The raw argument text received so far. */
+	/** 目前已收到的参数原文。 */
 	get text(): string {
 		return this.#text;
 	}
 
-	/** Append a piece of argument text; returns the partial arguments, a new object whenever they changed. */
+	/** 追加参数文本片段，返回部分参数。只要参数有变就返回新对象。 */
 	append(delta: string): ToolCall["arguments"] {
 		this.#text += delta;
 		this.#parser.append(delta);
@@ -468,8 +456,8 @@ export class ToolCallArgumentsStream {
 	}
 
 	/**
-	 * Take the provider's complete argument text. When it continues the text so far, returns the missing piece as
-	 * `delta`; otherwise starts over with `text`. Either way returns the partial arguments of `text`.
+	 * 接收提供商给出的完整参数文本。若延续此前的文本，返回缺少的片段作为 `delta`；否则用 `text` 从头解析。
+	 * 两种情况都返回 `text` 的部分参数。
 	 */
 	replace(text: string): { readonly delta: string | undefined; readonly arguments: ToolCall["arguments"] } {
 		if (text.startsWith(this.#text)) {
@@ -481,7 +469,7 @@ export class ToolCallArgumentsStream {
 		return { delta: undefined, arguments: this.append(text) };
 	}
 
-	/** The final arguments: one full parse of the complete text, which reports malformed arguments. */
+	/** 完整解析一次最终参数文本，并报告格式错误。 */
 	finish(): Pick<ToolCall, "arguments" | "argumentsError"> {
 		return parseToolCallArguments(this.#text);
 	}
@@ -490,7 +478,7 @@ export class ToolCallArgumentsStream {
 		const snapshot = this.#parser.snapshot();
 		if (snapshot === this.#snapshot) return this.#arguments;
 		this.#snapshot = snapshot;
-		// Tool arguments are an object; any other partial value shows as no arguments yet.
+		// 工具参数必须是对象，其他类型的部分值均视为尚无参数。
 		this.#arguments =
 			typeof snapshot === "object" && snapshot !== null && !Array.isArray(snapshot)
 				? (snapshot as ToolCall["arguments"])
@@ -530,13 +518,13 @@ function isHexDigit(char: string): boolean {
 	return (char >= "0" && char <= "9") || (char >= "a" && char <= "f") || (char >= "A" && char <= "F");
 }
 
-/** The value of a complete number or literal token; `undefined` for anything else, which is dropped. */
+/** 完整数字或字面量的值。其他内容返回 `undefined` 并丢弃。 */
 function scalarValue(token: string): JsonValue | undefined {
 	for (const [literal, value] of LITERALS) if (token === literal) return value;
 	return NUMBER.test(token) ? Number(token) : undefined;
 }
 
-/** The value an unterminated number or literal token shows. */
+/** 尚未结束的数字或字面量当前显示的值。 */
 function pendingScalarValue(token: string): JsonValue | undefined {
 	for (const [literal, value] of LITERALS) if (literal.startsWith(token)) return value;
 	if (NUMBER.test(token)) return Number(token);
@@ -550,7 +538,7 @@ function setSlot(container: JsonContainer, slot: Slot, value: JsonValue): void {
 }
 
 function setMember(members: { [key: string]: JsonValue }, key: string, value: JsonValue): void {
-	// `__proto__` must become an own member, as in JSON.parse(), not the prototype.
+	// 与 JSON.parse() 一致，__proto__ 必须成为自身属性，不能修改原型。
 	if (key === "__proto__") {
 		Object.defineProperty(members, key, { value, writable: true, enumerable: true, configurable: true });
 	} else {

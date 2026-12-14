@@ -1,8 +1,8 @@
-// Reasoning replay data of the openai-completions API: the reasoning fields, OpenRouter's `reasoning_details`,
-// GitHub Copilot's `reasoning_opaque`, and how they are stored in a thinking block's `thinkingSignature`.
+// openai-completions 的推理回放数据包括推理字段、OpenRouter 的 reasoning_details 和 GitHub Copilot 的 reasoning_opaque，
+// 统一保存在思考块的 thinkingSignature 中。
 import type { JsonValue } from "../types.ts";
 
-/** Assistant message fields that carry plain reasoning text, in the order the stream prefers them. */
+/** 携带纯文本推理内容的助手消息字段，按流式处理的优先级排列。 */
 export const OPENAI_COMPLETIONS_REASONING_FIELDS = ["reasoning_content", "reasoning", "reasoning_text"] as const;
 
 export type OpenAICompletionsReasoningField = (typeof OPENAI_COMPLETIONS_REASONING_FIELDS)[number];
@@ -29,31 +29,28 @@ type OpenAIReasoningTextDetail = OpenAIReasoningDetailBase & {
 	signature?: string | null;
 };
 
-/** One entry of OpenRouter's `reasoning_details`. */
+/** OpenRouter 的一条 `reasoning_details` 记录。 */
 export type OpenAIReasoningDetail =
 	| OpenAIReasoningSummaryDetail
 	| OpenAIEncryptedReasoningDetail
 	| OpenAIReasoningTextDetail;
 
 /**
- * Replay data stored in `thinkingSignature`. Each kind has its own stored format, and sessions keep them, so
- * every format ever written must stay decodable:
- * - `field`: the field name itself, e.g. `reasoning_content`; the text is replayed in that field.
- * - `details`: a JSON array of OpenRouter `reasoning_details`, replayed as is.
- * - `opaque`: a JSON object `{ field?, reasoning_opaque }` with GitHub Copilot's opaque reasoning state, replayed
- *   next to the text. No `field` means the opaque value came without text.
+ * 会话会持久化 `thinkingSignature`，必须能解码所有历史格式。
+ * - `field`：字段名（如 `reasoning_content`），回放时用此字段发送文本。
+ * - `details`：OpenRouter 的 `reasoning_details` JSON 数组，原样回放。
+ * - `opaque`：包含 GitHub Copilot 不透明推理状态的 JSON 对象 `{ field?, reasoning_opaque }`，随文本回放。没有 `field` 表示收到状态时未附带文本。
  */
 export type CompletionsThinkingSignature =
 	| { kind: "field"; field: OpenAICompletionsReasoningField }
 	| { kind: "details"; details: OpenAIReasoningDetail[] }
 	| { kind: "opaque"; field?: OpenAICompletionsReasoningField; opaque: string };
 
-/** Decodes a stored `thinkingSignature`; undefined when it is empty or not one of the known formats. */
+/** 解码已保存的 `thinkingSignature`，值为空或格式未知时返回 undefined。 */
 export function decodeThinkingSignature(signature: string | undefined): CompletionsThinkingSignature | undefined {
 	if (!signature) return undefined;
 	if (isOpenAICompletionsReasoningField(signature)) return { kind: "field", field: signature };
-	// This runs for every thinking block of every request. Only the JSON formats start with these characters;
-	// parsing anything else would throw, which costs far more than this prefix check.
+	// 每次请求的每个思考块都会执行此检查。仅 JSON 格式以这些字符开头，先检查前缀比解析失败并抛出异常的开销小得多。
 	switch (signature[0]) {
 		case "[":
 			return decodeDetailsSignature(signature);
@@ -64,7 +61,7 @@ export function decodeThinkingSignature(signature: string | undefined): Completi
 	}
 }
 
-/** Encodes replay data for `thinkingSignature`, in the format `decodeThinkingSignature` reads. */
+/** 将回放数据编码为 `decodeThinkingSignature` 可以读取的格式。 */
 export function encodeThinkingSignature(signature: CompletionsThinkingSignature): string {
 	switch (signature.kind) {
 		case "field":
@@ -110,7 +107,7 @@ function isJsonObject(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** Whether a stored value is a well-formed `reasoning_details` entry. */
+/** 检查已保存的值是否符合 `reasoning_details` 条目的格式。 */
 function isOpenAIReasoningDetail(detail: unknown): detail is OpenAIReasoningDetail {
 	if (!isJsonObject(detail) || !hasValidCommonReasoningDetailFields(detail)) {
 		return false;
@@ -130,7 +127,7 @@ function isOpenAIReasoningDetail(detail: unknown): detail is OpenAIReasoningDeta
 	}
 }
 
-/** Validates a streamed `reasoning_details` delta, normalizing signature-only `reasoning.text` deltas to `text: ""`. */
+/** 校验 `reasoning_details` 增量。只有签名的 `reasoning.text` 增量统一补上 `text: ""`。 */
 export function parseOpenAIReasoningDetail(detail: unknown): OpenAIReasoningDetail | undefined {
 	if (isOpenAIReasoningDetail(detail)) return detail;
 	if (
@@ -155,9 +152,8 @@ function hasValidCommonReasoningDetailFields(candidate: Record<string, unknown>)
 }
 
 /**
- * Appends a streamed `reasoning_details` delta. OpenRouter streams them as deltas: consecutive text and summary
- * deltas for the same entry merge into one logical entry, while entries with a different `index` and encrypted
- * entries stay discrete.
+ * 追加 OpenRouter 流式返回的 `reasoning_details` 增量。同一条目的连续文本或摘要增量合并为一项，
+ * 不同 `index` 的条目及加密条目分别保留。
  */
 export function appendOpenAIReasoningDetail(details: OpenAIReasoningDetail[], detail: OpenAIReasoningDetail): void {
 	const lastDetail = details[details.length - 1];
@@ -188,8 +184,8 @@ function fillMissingCommonReasoningDetailFields(
 }
 
 /**
- * Reads the encrypted `reasoning_details` entry that older sessions stored in a tool call's `thoughtSignature`
- * before details moved to the thinking block.
+ * 旧会话曾将加密的 `reasoning_details` 条目存入工具调用的 `thoughtSignature`。
+ * 这里读取该旧格式，兼容后来移至思考块的存储方式。
  */
 export function decodeLegacyToolCallReasoningDetail(
 	thoughtSignature: string | undefined,

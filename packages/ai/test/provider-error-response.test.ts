@@ -1,4 +1,4 @@
-// #12376: SDK-based adapters report HTTP error responses to `onResponse`, like the fetch-based adapters do.
+// #12376：基于 SDK 的适配器也要像基于 fetch 的适配器那样，通过 onResponse 报告 HTTP 错误响应。
 import { createServer, type Server } from "node:http";
 import { afterEach, describe, expect, it } from "vitest";
 import { stream as streamAnthropic } from "../src/api/anthropic-messages.ts";
@@ -16,7 +16,7 @@ afterEach(async () => {
 	server = undefined;
 });
 
-/** Answers every request with 429 and `retry-after: 0`, counting requests. */
+/** 统计请求次数，并为每个请求返回 429 和 `retry-after: 0`。 */
 async function startRateLimitServer(): Promise<{ baseUrl: string; requests: () => number }> {
 	let requests = 0;
 	server = createServer((_req, res) => {

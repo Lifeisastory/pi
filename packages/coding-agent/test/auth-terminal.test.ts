@@ -13,7 +13,7 @@ afterEach(() => {
 function setup() {
 	const input = new PassThrough();
 	inputs.push(input);
-	// Readline only needs the readable stream; the test does not exercise TTY detection or raw mode.
+	// readline 只需可读流。本测试不涉及 TTY 检测或原始输入模式。
 	vi.spyOn(process, "stdin", "get").mockReturnValue(input as unknown as typeof process.stdin);
 	vi.spyOn(process.stdout, "write").mockReturnValue(true);
 	const controller = new AbortController();

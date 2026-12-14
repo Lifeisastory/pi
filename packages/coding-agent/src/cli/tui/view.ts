@@ -1,3 +1,5 @@
+/** 将智能体事件映射为终端组件。显示时的截断、高亮和控制字符清理不会改写会话消息。 */
+
 import type { AgentEvent, AgentMessage } from "@earendil-works/pi-agent-core";
 import type { AssistantMessage, ToolResultMessage } from "@earendil-works/pi-ai";
 import {
@@ -26,7 +28,7 @@ export const menuTheme: SelectListTheme = {
 	noMatch: gold,
 };
 
-// Terminal controls in model text, filenames and tool output must never reach the terminal.
+// 过滤模型文本、文件名和工具输出中的终端控制序列，避免终端执行它们。
 export function clean(text: string): string {
 	return stripTerminalSequences(text)
 		.replace(/\r\n?/g, "\n")
@@ -57,7 +59,7 @@ export function colorDiff(diff: string): string {
 		.join("\n");
 }
 
-// A small lexical highlighter for the common tokens in code fences.
+// 对 Markdown 代码块中的常见词法单元做简单高亮。
 function highlight(code: string, language?: string): string[] {
 	if (language === "diff" || language === "patch") return colorDiff(code).split("\n");
 	const tokens =
@@ -138,7 +140,7 @@ class Response extends Container {
 		this.addChild(this.thinking);
 		this.addChild(this.answer);
 	}
-	// Coalesce partial messages between frames before parsing Markdown and filtering controls.
+	// 先合并两帧之间收到的消息片段，再解析 Markdown 并过滤控制字符。
 	pending?: AssistantMessage;
 
 	override render(width: number) {
@@ -157,6 +159,7 @@ class Response extends Container {
 	}
 }
 
+/** 按工具调用 ID 关联开始、进度和最终结果，保证并行执行时每项输出更新到正确位置。 */
 export class Transcript extends Container {
 	private response?: Response;
 	private readonly calls = new Map<string, { line: Text; output: Text; summary: string; elapsed?: number }>();

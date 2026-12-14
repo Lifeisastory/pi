@@ -256,8 +256,7 @@ describe("Agent", () => {
 			},
 		});
 
-		// The pending message claims to add `second` and remove `first`, but the executable
-		// set still has `first` and lacks `second`: the executable set wins.
+		// 待处理消息声称新增 `second` 并移除 `first`，但可执行集合仍只有 `first`。以实际可执行的工具为准。
 		await agent.prompt([
 			{
 				role: "system",
@@ -314,18 +313,18 @@ describe("Agent", () => {
 			eventCount++;
 		});
 
-		// No initial event on subscribe
+		// 刚订阅时不会发出初始事件。
 		expect(eventCount).toBe(0);
 
-		// State mutators don't emit events
+		// 直接修改状态不会发出事件。
 		agent.state.thinkingLevel = "low";
 		expect(eventCount).toBe(0);
 		expect(agent.state.thinkingLevel).toBe("low");
 
-		// Unsubscribe should work
+		// 取消订阅后监听器应停止接收事件。
 		unsubscribe();
 		agent.state.thinkingLevel = "high";
-		expect(eventCount).toBe(0); // Should not increase
+		expect(eventCount).toBe(0); // 计数不应增加。
 	});
 
 	it("emits full lifecycle events for thrown run failures", async () => {
@@ -614,34 +613,34 @@ describe("Agent", () => {
 	it("should update state with mutators", () => {
 		const agent = new Agent({ streamFn: unusedStreamFunction });
 
-		// Test setModel
+		// 检查模型设置。
 		const newModel = getModel("deepseek", "deepseek-v4-pro");
 		agent.state.model = newModel;
 		expect(agent.state.model).toBe(newModel);
 
-		// Test setThinkingLevel
+		// 检查思考级别设置。
 		agent.state.thinkingLevel = "high";
 		expect(agent.state.thinkingLevel).toBe("high");
 
-		// Test setTools
+		// 检查工具集合赋值。
 		const tools = [{ name: "test", description: "test tool" } as any];
 		agent.state.tools = tools;
 		expect(agent.state.tools).toEqual(tools);
-		expect(agent.state.tools).not.toBe(tools); // Should be a copy
+		expect(agent.state.tools).not.toBe(tools); // 应当保存数组的副本。
 
-		// Test replaceMessages
+		// 检查替换消息列表的行为。
 		const messages = [{ role: "user" as const, content: "Hello", timestamp: Date.now() }];
 		agent.state.messages = messages;
 		expect(agent.state.messages).toEqual(messages);
-		expect(agent.state.messages).not.toBe(messages); // Should be a copy
+		expect(agent.state.messages).not.toBe(messages); // 应当保存数组的副本。
 
-		// Test appendMessage
+		// 检查追加消息的行为。
 		const newMessage = { role: "assistant" as const, content: [{ type: "text" as const, text: "Hi" }] };
 		agent.state.messages.push(newMessage as any);
 		expect(agent.state.messages).toHaveLength(2);
 		expect(agent.state.messages[1]).toBe(newMessage);
 
-		// Test clearMessages
+		// 检查清空消息的行为。
 		agent.state.messages = [];
 		expect(agent.state.messages).toEqual([]);
 	});
@@ -652,7 +651,7 @@ describe("Agent", () => {
 		const message = { role: "user" as const, content: "Steering message", timestamp: Date.now() };
 		agent.steer(message);
 
-		// The message is queued but not yet in state.messages
+		// 消息已入队，尚未加入 state.messages。
 		expect(agent.state.messages).not.toContainEqual(message);
 	});
 
@@ -662,14 +661,14 @@ describe("Agent", () => {
 		const message = { role: "user" as const, content: "Follow-up message", timestamp: Date.now() };
 		agent.followUp(message);
 
-		// The message is queued but not yet in state.messages
+		// 消息已入队，尚未加入 state.messages。
 		expect(agent.state.messages).not.toContainEqual(message);
 	});
 
 	it("should handle abort controller", () => {
 		const agent = new Agent({ streamFn: unusedStreamFunction });
 
-		// Should not throw even if nothing is running
+		// 即使没有任务在运行，也不应抛出异常。
 		expect(() => agent.abort()).not.toThrow();
 	});
 
@@ -710,13 +709,13 @@ describe("Agent", () => {
 	it("should throw when prompt() called while streaming", async () => {
 		let abortSignal: AbortSignal | undefined;
 		const agent = new Agent({
-			// Use a stream function that responds to abort
+			// 使用支持取消的流式请求函数。
 			streamFn: (_model, _context, options) => {
 				abortSignal = options?.signal;
 				const stream = createAssistantMessageEventStream();
 				queueMicrotask(() => {
 					stream.push({ type: "start", partial: createAssistantMessage("") });
-					// Check abort signal periodically
+					// 定期检查取消信号。
 					const checkAbort = () => {
 						if (abortSignal?.aborted) {
 							stream.push({ type: "error", reason: "aborted", error: createAssistantMessage("Aborted") });
@@ -730,21 +729,21 @@ describe("Agent", () => {
 			},
 		});
 
-		// Start first prompt (don't await, it will block until abort)
+		// 启动第一个请求，暂不等待，否则会一直阻塞到取消。
 		const firstPrompt = agent.prompt("First message");
 
-		// Wait a tick for isStreaming to be set
+		// 等待一个事件循环周期，让 isStreaming 更新。
 		await new Promise((resolve) => setTimeout(resolve, 10));
 		expect(agent.state.isStreaming).toBe(true);
 
-		// Second prompt should reject
+		// 第二次调用 prompt 应被拒绝。
 		await expect(agent.prompt("Second message")).rejects.toThrow(
 			"Agent is already processing a prompt. Use steer() or followUp() to queue messages, or wait for completion.",
 		);
 
-		// Cleanup - abort to stop the stream
+		// 取消请求以停止流并清理资源。
 		agent.abort();
-		await firstPrompt.catch(() => {}); // Ignore abort error
+		await firstPrompt.catch(() => {}); // 忽略预期的取消错误。
 	});
 
 	it("should throw when continue() called while streaming", async () => {
@@ -768,17 +767,17 @@ describe("Agent", () => {
 			},
 		});
 
-		// Start first prompt
+		// 启动第一个请求。
 		const firstPrompt = agent.prompt("First message");
 		await new Promise((resolve) => setTimeout(resolve, 10));
 		expect(agent.state.isStreaming).toBe(true);
 
-		// continue() should reject
+		// 此时调用 continue() 应被拒绝。
 		await expect(agent.continue()).rejects.toThrow(
 			"Agent is already processing. Wait for completion before continuing.",
 		);
 
-		// Cleanup
+		// 清理资源。
 		agent.abort();
 		await firstPrompt.catch(() => {});
 	});
@@ -1192,7 +1191,7 @@ describe("Agent", () => {
 		await agent.prompt("hello");
 		expect(receivedSessionId).toBe("session-abc");
 
-		// Test setter
+		// 检查属性赋值。
 		agent.sessionId = "session-def";
 		expect(agent.sessionId).toBe("session-def");
 

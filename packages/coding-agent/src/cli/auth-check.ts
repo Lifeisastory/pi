@@ -1,3 +1,5 @@
+/** 检查本地提供商及凭据配置。就绪状态只代表当前配置可用，未向模型端点发送验证请求。 */
+
 import type { CredentialStore } from "@earendil-works/pi-ai";
 import { resolveCliModel } from "../core/model-resolver.ts";
 import { ModelRuntime } from "../core/model-runtime.ts";
@@ -18,6 +20,7 @@ export interface AuthCheckResult {
 	authType?: "api_key";
 }
 
+/** 若用户指定模型，先解析其所属提供商。返回值区分未配置和配置无效，不包含密钥正文。 */
 export async function checkProviderAuth(
 	args: Args,
 	modelRuntime: ModelRuntime,

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Isolate user resources, credentials, temporary files, and tool configuration.
+# 将用户资源、凭据、临时文件和工具配置隔离到独立的测试环境。
 temp_parent="${TMPDIR:-/tmp}"
 temp_parent="${temp_parent%/}"
 test_root="$(mktemp -d "$temp_parent/pi-test.XXXXXX")"
@@ -9,10 +9,10 @@ git_askpass="$(type -P false)"
 readonly temp_parent test_root git_askpass
 
 mkdir -p "$test_root/home/.config" "$test_root/tmp" "$test_root/cache/npm"
-# Mark the generated root so cleanup can verify ownership before deleting it.
+# 为新建的测试根目录添加标记，清理前据此确认目录归属。
 touch "$test_root/.pi-test-owned" "$test_root/npm-userconfig" "$test_root/npm-globalconfig"
 
-# Only remove the marked directory created above, never an unverified path.
+# 只删除上面创建并标记的目录。无法确认路径时拒绝删除。
 cleanup() {
 	local status=$?
 	trap - EXIT
@@ -36,7 +36,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# Start from an empty environment and allow only required platform and test settings.
+# 从空环境开始，仅传入平台和测试必需的设置。
 test_env=(
 	"PATH=$PATH"
 	"PWD=$PWD"
@@ -63,24 +63,24 @@ test_env=(
 	"AWS_EC2_METADATA_DISABLED=true"
 )
 
-# Native Windows needs these inherited values to launch child processes.
+# 原生 Windows 需要继承这些变量才能启动子进程。
 for name in SystemRoot SYSTEMROOT WINDIR COMSPEC PATHEXT; do
 	value="${!name-}"
 	[[ -z "$value" ]] || test_env+=("$name=$value")
 done
 
-# Trust extra certificates of proxies that inspect HTTPS (corporate proxies, sandboxes).
-# Network tests fail with self-signed certificate errors without it.
+# 保留检查 HTTPS 流量的代理所用的额外证书，例如企业代理和沙箱的证书。
+# 缺少这些证书时，网络测试可能因自签名证书而失败。
 value="${NODE_EXTRA_CA_CERTS-}"
 [[ -z "$value" ]] || test_env+=("NODE_EXTRA_CA_CERTS=$value")
 
-# Preserve CI detection only for runner behavior and test reporting.
+# 保留 CI 标志，仅供测试运行器和报告工具使用。
 for name in CI GITHUB_ACTIONS; do
 	value="${!name-}"
 	[[ -z "$value" ]] || test_env+=("$name=$value")
 done
 
-# Arguments replace the command run in the isolated environment (CI runs one suite: scripts/test-suite.sh <suite>).
+# 若指定参数，则在隔离环境中运行指定命令。CI 通过 scripts/test-suite.sh <suite> 选择测试套件。
 [[ $# -gt 0 ]] || set -- npm test
 echo "Running tests without API keys in isolated home: $test_root/home"
 env -i "${test_env[@]}" "$@"

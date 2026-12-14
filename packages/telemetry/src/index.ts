@@ -1,3 +1,5 @@
+// 遥测公共接口。调用方显式传递父上下文，适配器负责记录和传播，模式为片段及事件提供静态类型约束。
+
 import type { TelemetryMetricDefinition, TelemetryMetrics } from "./metrics.ts";
 
 export type AttributeValue = string | number | boolean | readonly string[] | readonly number[] | readonly boolean[];
@@ -6,13 +8,13 @@ export interface SpanAttributes {
 	[name: string]: AttributeValue | undefined;
 }
 
-/** Opaque, JSON-serializable adapter-owned propagation data. */
+/** 由适配器管理的不透明传播数据，可序列化为 JSON。 */
 export type TelemetryCarrier = Record<string, string>;
 
-/** Optional transport capability implemented by the application's telemetry adapter. */
+/** 应用的遥测适配器可选实现的跨边界传递能力。 */
 export interface TelemetryPropagation {
 	inject(context: TelemetryContext): TelemetryCarrier | undefined;
-	/** Absent or unknown carriers use the root; recognized identifiers are opaque strings. */
+	/** 载体缺失或无法识别时使用根上下文。已识别的标识符按不透明字符串处理。 */
 	extract(carrier: TelemetryCarrier | undefined): TelemetryContext;
 }
 
@@ -30,15 +32,14 @@ export interface SpanOptions {
 export type SpanStatus = { status: "ok" } | { status: "error"; error?: { name: string; message: string } };
 
 /**
- * A settled span snapshot, independent of the recording adapter. Times are milliseconds at microsecond resolution;
- * event times are relative to span start.
+ * 已结束的追踪片段快照，独立于记录它的适配器。时间单位为毫秒，精确到微秒。事件时间相对于片段的开始时间。
  */
 export interface StoredSpan {
 	readonly id: string;
 	readonly traceId: string;
 	readonly parentId?: string;
 	readonly name: string;
-	/** Wall-clock milliseconds since the epoch (`telemetryNow`). */
+	/** 自 Unix 纪元起算的系统时间，单位为毫秒（`telemetryNow`）。 */
 	readonly startedMs: number;
 	readonly endedMs: number;
 	readonly attributes: SpanAttributes;
@@ -57,23 +58,23 @@ export interface StoredTrace {
 }
 
 export interface TraceQuery {
-	/** Name of the earliest stored span, with span ID breaking timestamp ties. */
+	/** 已存储片段中最早开始的片段名。开始时间相同时按片段 ID 决定先后。 */
 	readonly name?: string;
-	/** All equalities must match one span; that span may be anywhere in the trace. */
+	/** 所有相等条件必须同时匹配同一个片段，该片段可位于调用链中任意位置。 */
 	readonly attributes?: Readonly<Record<string, string | number | boolean>>;
 	readonly errors?: true;
-	/** Inclusive bounds on the earliest stored span's start time. */
+	/** 已存储片段中最早的开始时间所在范围，含两端。 */
 	readonly startMin?: number;
 	readonly startMax?: number;
-	/** Positive page size; defaults to 20. */
+	/** 每页记录数，必须为正数，默认 20。 */
 	readonly limit?: number;
-	/** Opaque continuation from the previous page; retain the same filters. */
+	/** 上一页返回的不透明续查游标，翻页时应保持筛选条件不变。 */
 	readonly cursor?: string;
 }
 
 export interface MetricQuery {
 	readonly name: string;
-	/** Inclusive bounds on interval start time. */
+	/** 时间区间起点的取值范围，含两端。 */
 	readonly startMin?: number;
 	readonly startMax?: number;
 	readonly attributes?: Readonly<Record<string, string | number | boolean>>;
@@ -91,21 +92,23 @@ export interface StoredMetric {
 	readonly max: number;
 }
 
-/** Read settled traces without depending on a storage backend. */
+/** 读取已结束的调用链记录，无需依赖特定存储后端。 */
 export interface TelemetryStore {
 	findTraces(query?: TraceQuery): Promise<{ traces: readonly StoredTrace[]; cursor?: string }>;
 	getTrace(traceId: string): Promise<StoredTrace | undefined>;
 	findMetrics(query: MetricQuery): Promise<readonly StoredMetric[]>;
 }
 
-/** Adapter contract for trusted typed inputs; malformed input behavior is unspecified. */
+/** 此接口约定适配器收到的类型化输入可信，未规定非法输入的处理方式。 */
 export interface TelemetryContext {
-	/** Adapter capabilities remain available on child spans and extracted parents. */
+	/** 子片段和提取出的父上下文仍可使用适配器提供的能力。 */
 	readonly metrics?: TelemetryMetrics;
 	readonly propagation?: TelemetryPropagation;
+	/** 以当前上下文为父级启动追踪片段。回调完成时结束片段，并传递其返回值或异常。 */
 	startSpan<T>(options: SpanOptions, callback: (span: TelemetrySpan) => T | Promise<T>): Promise<T>;
 }
 
+/** 片段也是上下文，可在其回调中启动子片段、附加事件、补充属性或显式设置状态。 */
 export interface TelemetrySpan extends TelemetryContext {
 	addLink(link: SpanLink): void;
 	addEvent(name: string, attributes?: SpanAttributes): void;
@@ -175,7 +178,7 @@ export interface TelemetrySchemaDefinition {
 	metrics?: Record<string, TelemetryMetricDefinition>;
 }
 
-/** Typed identity helper for serializable telemetry schema data. */
+/** 为可序列化的遥测模式数据保留精确的类型信息，运行时原样返回输入。 */
 export function defineTelemetrySchema<const T extends TelemetrySchemaDefinition>(schema: T): T {
 	return schema;
 }
@@ -421,7 +424,7 @@ type TypedSpanStarterForName<Schemas extends TelemetrySchemaTuple, Name extends 
 	) => Result | Promise<Result>,
 ) => Promise<Result>;
 
-/** A per-span overload set bound to one explicit parent context and one or more schemas. */
+/** 针对各片段生成的一组重载，绑定一个显式父上下文和一个或多个模式。 */
 export type TypedSpanStarter<Schemas extends TelemetrySchemaTuple> = UnionToIntersection<
 	{
 		[Name in SpanNameInSchemas<Schemas>]: TypedSpanStarterForName<Schemas, Name>;
@@ -450,8 +453,7 @@ function bindTypedSpanStarter<Schemas extends TelemetrySchemaTuple>(
 }
 
 /**
- * Bind an explicit parent context to the combined span vocabulary of one or more schemas.
- * Schema values are used only for type inference; no runtime schema validation is performed.
+ * 将显式父上下文绑定到一个或多个模式合并后的片段定义。模式值仅供类型推断，运行时不做模式验证。
  */
 export function createTypedSpanStarter<const Schemas extends TelemetrySchemaTuple>(
 	telemetryContext: TelemetryContext,

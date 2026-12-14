@@ -1,4 +1,4 @@
-/** Immutable, credential-blind models.json snapshot. */
+/** 只读的 models.json 快照，不解析凭据。 */
 
 import { readFile } from "node:fs/promises";
 import { type Static, Type } from "typebox";
@@ -28,11 +28,11 @@ const SamplingParamsByThinkingLevelSchema = Type.Object(
 		xhigh: Type.Optional(SamplingParamsSchema),
 		max: Type.Optional(SamplingParamsSchema),
 	},
-	{ description: "samplingParams per thinking level, merged over samplingParams." },
+	{ description: "各思考级别的采样参数，合并到 samplingParams 时覆盖同名字段。" },
 );
 
 const SamplingParamsFieldSchema = Type.Record(Type.String(), Type.Unknown(), {
-	description: "Fields merged into every request body. Applies only to OpenAI-compatible APIs.",
+	description: "合并到每次请求体中的字段。仅适用于兼容 OpenAI 的 API。",
 });
 const ChatApiSchema = Type.Union([
 	Type.Literal("openai-completions"),
@@ -40,22 +40,22 @@ const ChatApiSchema = Type.Union([
 	Type.Literal("anthropic-messages"),
 ]);
 const HeadersSchema = Type.Record(Type.String(), Type.String(), {
-	description: "Request headers. Values resolve like apiKey.",
+	description: "请求头。字段值的解析方式与 apiKey 相同。",
 });
 
-/** Model fields shared by models entries and modelOverrides entries. Defaults apply only to models entries. */
+/** models 和 modelOverrides 条目共用的字段。只有 models 条目应用默认值。 */
 const ModelFieldDescriptions = {
-	name: "Display name, also matched by --model patterns.",
-	reasoning: "Whether the model supports thinking.",
-	contextWindow: "Context window in tokens.",
-	maxTokens: "Maximum output tokens.",
+	name: "显示名称，也用于 --model 模式匹配。",
+	reasoning: "模型是否支持思考。",
+	contextWindow: "上下文窗口大小，单位为 token。",
+	maxTokens: "最大输出 token 数。",
 } as const;
 
 const ModelDefinitionSchema = Type.Object({
-	id: Type.String({ minLength: 1, description: "Model ID sent to the API." }),
+	id: Type.String({ minLength: 1, description: "发送给 API 的模型 ID。" }),
 	name: Type.Optional(Type.String({ minLength: 1, description: ModelFieldDescriptions.name })),
 	api: Type.Optional(ChatApiSchema),
-	baseUrl: Type.Optional(Type.String({ minLength: 1, description: "Overrides the provider baseUrl." })),
+	baseUrl: Type.Optional(Type.String({ minLength: 1, description: "覆盖提供商的 baseUrl。" })),
 	reasoning: Type.Optional(Type.Boolean({ default: false, description: ModelFieldDescriptions.reasoning })),
 	thinkingLevelMap: Type.Optional(ThinkingLevelMapSchema),
 	input: Type.Optional(Type.Array(ModelInputModalitySchema, { default: ["text"] })),
@@ -93,21 +93,22 @@ const ModelOverrideSchema = Type.Object({
 });
 
 const ProviderConfigSchema = Type.Object({
-	name: Type.Optional(Type.String({ minLength: 1, description: "Display name." })),
-	baseUrl: Type.Optional(
-		Type.String({ minLength: 1, description: "API base URL. Also applies to the provider's built-in models." }),
-	),
+	name: Type.Optional(Type.String({ minLength: 1, description: "显示名称。" })),
+	baseUrl: Type.Optional(Type.String({ minLength: 1, description: "API 基础地址，也适用于该提供商的内置模型。" })),
 	api: Type.Optional(ChatApiSchema),
 	apiKey: Type.Optional(
 		Type.String({
 			minLength: 1,
-			description: 'Literal key, "$NAME" environment interpolation, or "!command" output.',
+			description: '可直接填写密钥，用 "$NAME" 引用环境变量，或用 "!command" 获取命令输出。',
 		}),
 	),
 	headers: Type.Optional(HeadersSchema),
 	compat: Type.Optional(ProviderCompatSchema),
 	authHeader: Type.Optional(
-		Type.Boolean({ default: false, description: "Whether to send the resolved API key as Authorization: Bearer." }),
+		Type.Boolean({
+			default: false,
+			description: "是否通过 Authorization 请求头以 Bearer 方式发送解析后的 API 密钥。",
+		}),
 	),
 	models: Type.Optional(Type.Array(ModelDefinitionSchema)),
 	modelOverrides: Type.Optional(Type.Record(Type.String(), ModelOverrideSchema)),
@@ -147,7 +148,7 @@ function deepFreeze<T>(value: T): T {
 	return Object.freeze(value);
 }
 
-/** One immutable load of models.json. */
+/** 一次加载生成一个不可变的 models.json 快照。 */
 export class ModelConfig {
 	private readonly providers: ReadonlyMap<string, ModelsJsonProvider>;
 	private readonly error: string | undefined;

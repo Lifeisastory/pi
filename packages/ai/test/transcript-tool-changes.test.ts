@@ -37,10 +37,7 @@ const baseTool = tool("base_tool");
 const lateTool = tool("late_tool");
 const dropTool = tool("drop_tool");
 
-/**
- * Capture one request after each step: initial tools, removal of drop_tool, then two loads.
- * Returns the payloads after the removal and after each load, plus the one before the removal.
- */
+/** 依次在初始工具声明、移除 drop_tool、两次加载后各捕获一个请求。返回移除前后及每次加载后的请求体。 */
 async function captureToolHistory<T>(model: Model<Api>): Promise<T[]> {
 	const steps: Message[][] = [
 		[{ role: "user", content: "first", timestamp: 1 }],
@@ -68,7 +65,7 @@ async function captureToolHistory<T>(model: Model<Api>): Promise<T[]> {
 	return payloads;
 }
 
-/** Every request's message list starts with the previous request's message list. */
+/** 每次请求的消息列表都以先前请求的消息列表开头。 */
 function expectGrowingPrefix(inputs: readonly unknown[][]): void {
 	for (let index = 1; index < inputs.length; index++) {
 		const previous = inputs[index - 1] ?? [];
@@ -157,8 +154,7 @@ describe("transcript system messages", () => {
 		expect(payload.system?.map((block) => block.text)).toEqual([
 			"base prompt\n\n<rules>\nold rules\n</rules>\n\n<docs>\nread docs\n</docs>",
 		]);
-		// The top-level list holds only the initial tools (with the cache breakpoint) and the
-		// deferred placeholder; later tools never appear there.
+		// 顶层列表只含带缓存断点的初始工具和延迟占位工具，后续工具不在此处声明。
 		expect(payload.tools).toMatchObject([
 			{ name: "base_tool", cache_control: { type: "ephemeral" } },
 			{ name: "__pi_deferred_placeholder__", defer_loading: true },
@@ -179,7 +175,7 @@ describe("transcript system messages", () => {
 				},
 			],
 		});
-		// Cache control goes on the block, never on the inline definition; nothing is deferred.
+		// 缓存控制放在内容块上，内联定义中不设置。所有工具立即可用。
 		const definition = update?.content[2]?.tool?.definition;
 		expect(definition?.cache_control).toBeUndefined();
 		expect(definition?.defer_loading).toBeUndefined();
@@ -187,7 +183,7 @@ describe("transcript system messages", () => {
 		expect(update?.content[0]?.text).toContain("<rules>\nnew rules\n</rules>");
 		expect(update?.content[0]?.text).toContain('Removed system prompt section "docs"');
 
-		// The placeholder is declared before any change so its scaffolding is cached from request one.
+		// 首次变更前即声明占位工具，使相关提示词从首个请求开始就被缓存。
 		const initial = await capturePayload<AnthropicPayload>(anthropicNativeModel, {
 			messages: context.messages.slice(0, 2),
 		});
@@ -211,12 +207,12 @@ describe("transcript system messages", () => {
 		});
 
 		expect(payload.betas).toContain("inline-tools-2026-09-15");
-		// The top-level declaration keeps the original definition, so the cached prefix survives.
+		// 顶层声明保留原始定义，从而维持缓存前缀。
 		expect(payload.tools).toMatchObject([
 			{ name: "base_tool", description: "base_tool tool" },
 			{ name: "__pi_deferred_placeholder__" },
 		]);
-		// The new definition replaces the old one in place; no removal block is sent for it.
+		// 新定义在原位置替换旧定义，无需发送移除块。
 		expect(payload.messages.at(-1)).toMatchObject({
 			role: "system",
 			content: [
@@ -230,7 +226,7 @@ describe("transcript system messages", () => {
 	});
 
 	test("sends the current Anthropic tool list without an initial tool", async () => {
-		// Anthropic rejects a tool list where every tool (here: the placeholder) is deferred.
+		// Anthropic 拒绝全部工具均延迟加载的工具列表，此处只有占位工具。
 		const payload = await capturePayload<AnthropicPayload>(anthropicNativeModel, {
 			messages: [
 				{ role: "system", content: "base prompt", timestamp: 0 },
@@ -267,17 +263,17 @@ describe("transcript system messages", () => {
 			{ role: "system", content: "base prompt", timestamp: 0 },
 			{ role: "user", content: "hi", timestamp: 1 },
 			{ role: "system", content: "updated guidance", timestamp: 2 },
-			// Another model's empty reply: Anthropic rejects empty text blocks, so it is dropped.
+			// 其他模型留下的空回复。Anthropic 拒绝空文本块，因此跳过。
 			reply("", "openai-codex", "openai-codex-responses", "gpt-x"),
 			{ role: "user", content: "again", timestamp: 4 },
 		];
 		const roles = (payload: AnthropicPayload) => payload.messages.map((message) => message.role);
 
-		// No later assistant: the update goes at the end.
+		// 后续没有助手消息，将更新放在末尾。
 		const atEnd = await capturePayload<AnthropicPayload>(anthropicNativeModel, { messages });
 		expect(roles(atEnd)).toEqual(["user", "user", "system"]);
 
-		// A later assistant that is sent: the update goes directly before it.
+		// 后续有实际发出的助手消息，紧挨该消息前插入更新。
 		const beforeAssistant = await capturePayload<AnthropicPayload>(anthropicNativeModel, {
 			messages: [
 				...messages,
@@ -334,12 +330,12 @@ describe("transcript system messages", () => {
 	test("declares every OpenAI tool in additional_tools at its developer message", async () => {
 		const payload = await capturePayload<ResponsesPayload>(additionalToolsModel, additionContext);
 
-		// A later additional_tools item cannot replace a top-level tool, so no tool is declared there.
+		// 后续 additional_tools 项不能替换顶层工具，因此不在顶层声明任何工具。
 		expect(payload.tools).toBeUndefined();
 		expect(
 			payload.input.filter((item) => item.type === "additional_tools").map((item) => item.tools?.[0]?.name),
 		).toEqual(["base_tool", "late_tool"]);
-		// The incremental notice keeps models from reading a later item as the complete tool set.
+		// 增量提示可防止模型将后续条目误当作完整工具集。
 		expect(payload.input.map((item) => item.type ?? item.content)).toEqual([
 			"additional_tools",
 			"base prompt",
@@ -428,7 +424,7 @@ describe("transcript system messages", () => {
 		expect(payload.input).toHaveLength(5);
 	});
 
-	// #10940: deferred loads after a removal must not rewrite the cached prefix.
+	// #10940：移除工具后再延迟加载工具，不应改写已缓存的前缀。
 	test("keeps the OpenAI request prefix across a removal and later loads", async () => {
 		const payloads = await captureToolHistory<ResponsesPayload>(additionalToolsModel);
 
@@ -441,7 +437,7 @@ describe("transcript system messages", () => {
 		expect(
 			last?.input.some((item) => item.content?.includes("no longer available. Do not call them:\n- drop_tool")),
 		).toBe(true);
-		// Each later load restates the tools that are still unavailable.
+		// 后续每次加载都重申哪些工具仍不可用。
 		expect(
 			last?.input.filter((item) => item.content?.includes("incremental tools update")).map((item) => item.content),
 		).toEqual([
@@ -481,7 +477,7 @@ describe("transcript system messages", () => {
 			],
 		});
 
-		// Like Codex: notice, then the tools, then the removal notice.
+		// 与 Codex 一致，先发送提示，再发送工具，最后发送移除提示。
 		const [notice] = payload.input.slice(-4);
 		expect(notice?.content).toContain("incremental tools update");
 		expect(notice?.content).not.toContain("Still unavailable");
@@ -492,7 +488,7 @@ describe("transcript system messages", () => {
 		]);
 	});
 
-	// #10940: synthetic tool search cannot remove tools, so a removal rewrites the prefix once.
+	// #10940：模拟工具搜索无法移除工具，因此移除时需要改写一次前缀。
 	test("keeps the OpenAI tool search prefix across loads after a removal", async () => {
 		const model: Model<"openai-responses"> = {
 			...additionalToolsModel,
@@ -511,7 +507,7 @@ describe("transcript system messages", () => {
 		).toEqual(["late_tool", "later_tool"]);
 	});
 
-	// #10940: removals and redeclarations move the top-level boundary once; plain additions stay anchored.
+	// #10940：移除与重声明只移动一次顶层边界，单纯新增仍保留原位置。
 	test("resolves the top-level tool boundary per transport", () => {
 		const messages = [
 			{ role: "system", content: "base prompt", toolsAdded: [baseTool, dropTool], timestamp: 0 },
@@ -525,13 +521,13 @@ describe("transcript system messages", () => {
 			requestTools: [baseTool],
 			foldedSystemMessages: 2,
 		});
-		// Kimi K3 ignores a removed tool that a later tool message declares again, so the re-added
-		// drop_tool moves the boundary; the new late_tool after it stays anchored.
+		// Kimi K3 忽略在后续工具消息中重新声明的已移除工具，因此重新添加 drop_tool 会移动边界，
+		// 之后新增的 late_tool 保留原位置。
 		expect(resolveTranscriptTools(messages.slice(0, 4), "additions")).toEqual({
 			requestTools: [baseTool, dropTool],
 			foldedSystemMessages: 3,
 		});
-		// The redefinition of late_tool moves the boundary to its message.
+		// 重新定义 late_tool 将边界移至该消息。
 		expect(resolveTranscriptTools(messages, "additions")).toEqual({
 			requestTools: [baseTool, dropTool, { ...lateTool, description: "y" }],
 			foldedSystemMessages: 5,

@@ -1,10 +1,10 @@
-// Annotation tracking for `unevaluatedProperties` and `unevaluatedItems`: annotating checks record which
-// properties and items a schema evaluated. Only schemas that use those keywords compile into these closures.
+// 跟踪 unevaluatedProperties 和 unevaluatedItems 所需的注解。
+// 检查时记录模式已求值的属性和数组项。只有用到这两个关键字的模式才会编译出这些闭包。
 
 import { isObject } from "./checks.ts";
 import type { Check } from "./types.ts";
 
-/** What a schema evaluated: property names (or all of them), the evaluated item prefix, items matched by `contains`. */
+/** 模式已求值的范围，包括属性名（或全部属性）、数组前缀以及匹配 `contains` 的数组项。 */
 export interface Annotations {
 	props: Set<string> | null;
 	allProps: boolean;
@@ -13,10 +13,10 @@ export interface Annotations {
 	indexes: Set<number> | null;
 }
 
-/** A check that records what it evaluated into `a` when it passes. */
+/** 检查通过时，将已求值的范围记入 `a`。 */
 export type AnnotatingCheck = (value: unknown, a: Annotations) => boolean;
 
-/** Empty annotations. */
+/** 创建空注解。 */
 export function newAnnotations(): Annotations {
 	return { props: null, allProps: false, items: 0, allItems: false, indexes: null };
 }
@@ -42,22 +42,22 @@ function addIndex(a: Annotations, index: number): void {
 export const ANNOTATING_TRUE: AnnotatingCheck = () => true;
 export const ANNOTATING_FALSE: AnnotatingCheck = () => false;
 
-/** The indirection a recursive reference goes through. */
+/** 递归引用通过这一层间接调用实际的检查函数。 */
 export function indirectAnnotating(slot: { check: AnnotatingCheck | undefined }): AnnotatingCheck {
 	return (v, a) => (slot.check as AnnotatingCheck)(v, a);
 }
 
-/** A plain check in annotating position: it evaluates nothing that unevaluated* sees. */
+/** 将普通检查用作带注解的检查。它不会为 unevaluated* 记录任何已求值的内容。 */
 export function ignoreAnnotations(check: Check): AnnotatingCheck {
 	return (v) => check(v);
 }
 
-/** An annotating check run as a plain check, with fresh annotations. */
+/** 用一组新注解执行带注解的检查，仅返回检查结果。 */
 export function withFreshAnnotations(check: AnnotatingCheck): Check {
 	return (v) => check(v, newAnnotations());
 }
 
-/** `check` with `uri` pushed onto the dynamic scope while it runs. */
+/** 执行 `check` 期间，将 `uri` 压入动态作用域。 */
 export function scopedAnnotating(scope: string[], uri: string, check: AnnotatingCheck): AnnotatingCheck {
 	return (v, a) => {
 		scope.push(uri);
@@ -67,7 +67,7 @@ export function scopedAnnotating(scope: string[], uri: string, check: Annotating
 	};
 }
 
-/** unevaluated* sees only the annotations of its own schema, never those of its siblings in the parent. */
+/** unevaluated* 只能看到当前模式的注解，不能看到父模式中其他同级子模式的注解。 */
 export function isolateAnnotations(check: AnnotatingCheck): AnnotatingCheck {
 	return (v, a) => {
 		const b = newAnnotations();
@@ -77,7 +77,7 @@ export function isolateAnnotations(check: AnnotatingCheck): AnnotatingCheck {
 	};
 }
 
-/** The non-annotating keywords, then each annotating part in order. */
+/** 先检查不产生注解的关键字，再依次检查各个产生注解的部分。 */
 export function annotateAll(plain: Check, parts: readonly AnnotatingCheck[]): AnnotatingCheck {
 	return (v, a) => {
 		if (!plain(v)) return false;
@@ -86,7 +86,10 @@ export function annotateAll(plain: Check, parts: readonly AnnotatingCheck[]): An
 	};
 }
 
-/** `properties`, `patternProperties` and `additionalProperties`. */
+/**
+ * 记录 `properties`、`patternProperties` 和
+ * `additionalProperties` 求值过的属性。
+ */
 export function annotateObject(
 	props: readonly (readonly [string, Check])[],
 	patterns: readonly (readonly [RegExp, Check])[],
@@ -120,7 +123,10 @@ export function annotateObject(
 	};
 }
 
-/** `prefixItems`/`items`/`additionalItems` and `contains` with its bounds. */
+/**
+ * 检查 `prefixItems`、`items`、`additionalItems` 和带数量限制的
+ * `contains`，并记录求值范围。
+ */
 export function annotateArray(
 	prefix: readonly Check[],
 	rest: Check | undefined,
@@ -151,7 +157,7 @@ export function annotateArray(
 	};
 }
 
-/** `anyOf` (or `oneOf` when `exactlyOne`): every passing branch contributes its annotations. */
+/** 合并 `anyOf` 每个通过分支的注解。设置 `exactlyOne` 后按 `oneOf` 处理。 */
 export function annotateAny(branches: readonly AnnotatingCheck[], exactlyOne: boolean): AnnotatingCheck {
 	return (v, a) => {
 		let n = 0;
@@ -166,7 +172,7 @@ export function annotateAny(branches: readonly AnnotatingCheck[], exactlyOne: bo
 	};
 }
 
-/** `if`, `then` and `else`: a passing `if` contributes its annotations even without `then`. */
+/** 处理 `if`、`then` 和 `else`。即使没有 `then`，通过的 `if` 也会贡献注解。 */
 export function annotateIf(
 	cond: AnnotatingCheck,
 	then: AnnotatingCheck | undefined,
@@ -182,12 +188,12 @@ export function annotateIf(
 	};
 }
 
-/** One `dependentSchemas` entry. */
+/** 处理一条 `dependentSchemas` 依赖。 */
 export function annotateDependent(key: string, check: AnnotatingCheck): AnnotatingCheck {
 	return (v, a) => !isObject(v) || !Object.hasOwn(v, key) || check(v, a);
 }
 
-/** `unevaluatedProperties`: every property no other keyword evaluated passes `check`. */
+/** 对 `unevaluatedProperties`，其他关键字尚未求值的每个属性都要通过 `check`。 */
 export function unevaluatedProperties(check: Check): AnnotatingCheck {
 	return (v, a) => {
 		if (!isObject(v) || a.allProps) return true;
@@ -197,7 +203,7 @@ export function unevaluatedProperties(check: Check): AnnotatingCheck {
 	};
 }
 
-/** `unevaluatedItems`: every item no other keyword evaluated passes `check`. */
+/** 对 `unevaluatedItems`，其他关键字尚未求值的每个数组项都要通过 `check`。 */
 export function unevaluatedItems(check: Check): AnnotatingCheck {
 	return (v, a) => {
 		if (!Array.isArray(v) || a.allItems) return true;

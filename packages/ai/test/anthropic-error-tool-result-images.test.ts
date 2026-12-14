@@ -65,7 +65,7 @@ async function capturePayload(context: Context): Promise<AnthropicPayload> {
 const image = (data: string) => ({ type: "image", source: { type: "base64", media_type: "image/png", data } });
 
 describe("Anthropic error tool results with images", () => {
-	// Regression for #10794: Anthropic rejects error tool results that contain images.
+	// #10794 回归测试：Anthropic 拒绝含图片的错误工具结果。
 	it("moves the images after the tool results of the turn", async () => {
 		const payload = await capturePayload({
 			messages: [

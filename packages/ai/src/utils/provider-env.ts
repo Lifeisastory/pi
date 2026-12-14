@@ -3,14 +3,10 @@ import type { ProviderEnv } from "../types.ts";
 let procEnvCache: Map<string, string> | null = null;
 
 /**
- * Fallback for https://github.com/oven-sh/bun/issues/27802.
- * Bun compiled binaries can expose an empty process.env inside Linux sandboxes
- * even though /proc/self/environ contains the environment.
- *
- * This intentionally duplicates restoreSandboxEnv() in
- * packages/coding-agent/src/bun/restore-sandbox-env.ts. The ai package can be
- * used directly, without going through that entrypoint, so provider env lookup
- * must not depend on process.env having been patched.
+ * Bun 编译的二进制文件在 Linux 沙箱中可能得到空的 process.env，尽管 /proc/self/environ 仍有环境数据。
+ * 这里保留独立的 restoreSandboxEnv() 兜底逻辑。pi-ai 可被直接调用，
+ * 不能依赖代码智能体入口提前修复 process.env。
+ * https://github.com/oven-sh/bun/issues/27802
  */
 function getBunSandboxEnvValue(name: string): string | undefined {
 	if (typeof process === "undefined" || !process.versions?.bun || Object.keys(process.env).length > 0) {
@@ -31,17 +27,14 @@ function getBunSandboxEnvValue(name: string): string | undefined {
 				}
 			}
 		} catch {
-			// /proc/self/environ may not exist or may not be readable.
+			// /proc/self/environ 可能不存在或不可读。
 		}
 	}
 
 	return procEnvCache.get(name);
 }
 
-/**
- * Resolve a provider env value from scoped overrides, normal process.env, then
- * the duplicated Bun sandbox fallback for direct pi-ai consumers.
- */
+/** 依次从提供商专属覆盖值、process.env 和 Bun 沙箱兜底逻辑读取环境变量，使直接使用 pi-ai 时也能生效。 */
 export function getProviderEnvValue(name: string, env?: ProviderEnv): string | undefined {
 	return (
 		env?.[name] ||

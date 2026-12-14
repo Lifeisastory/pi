@@ -1,5 +1,4 @@
-// Errors of a failed value: a walk over the schema that reports each failing keyword at the value it failed on.
-// It runs only for values that failed the check, using the compiler's checks for subschemas.
+// 仅在检查失败后遍历模式，将每个未通过的关键字报告在对应值的路径上。检查子模式时复用编译器生成的检查函数。
 
 import { newAnnotations } from "./annotations.ts";
 import {
@@ -19,13 +18,13 @@ import { isSchemaObject } from "./resolver.ts";
 import { sharedRegex } from "./shared.ts";
 import type { SchemaObject, ValidationError } from "./types.ts";
 
-/** Explains failures of one compiled schema. */
+/** 解释某个已编译模式的验证失败原因。 */
 export class Explainer {
 	private readonly c: Compiler;
 	private readonly schema: unknown;
 	/**
-	 * The errors of `$ref` targets for object values, within one errors() call: a recursive union explains each branch
-	 * to pick the one to blame, and every branch would explain the same children again, exponentially in the depth.
+	 * 在一次 errors() 调用内缓存对象值对应的 `$ref` 目标错误。递归联合类型要逐个分析分支以选出最合适的报错位置，
+	 * 重复分析相同子节点的开销会随深度呈指数增长。
 	 */
 	private memo: Map<object, Map<object, { path: string; errors: ValidationError[] }>> | undefined = undefined;
 
@@ -35,7 +34,7 @@ export class Explainer {
 		compiler.root();
 	}
 
-	/** The errors of `value`, at least one (`value` failed the check). */
+	/** 返回 `value` 的错误列表。已知该值未通过检查，因此至少有一项错误。 */
 	errors(value: unknown): ValidationError[] {
 		const out: ValidationError[] = [];
 		try {
@@ -51,7 +50,8 @@ export class Explainer {
 		return this.c.check(node, base)(v);
 	}
 
-	// For $dynamicRef schemas this check runs outside the original dynamic scope, so their errors are approximate.
+	// 此处检查 $dynamicRef 时已离开原动态作用域，所以错误信息只能近似反映实际情况。
+	/** 只深入未通过的子模式，沿途构造 JSON 指针，把关键字错误加入调用方的列表。 */
 	private walk(node: unknown, base: string, v: unknown, path: string, out: ValidationError[]): void {
 		if (node === true) return;
 		if (node === false) {
@@ -158,7 +158,7 @@ export class Explainer {
 		}
 	}
 
-	// Numbers and bigints alike: bounds of either kind compare with values of either kind.
+	// number 和 bigint 两类边界均可与这两类值比较。
 	private walkNumber(node: SchemaObject, v: Bound, push: Push): void {
 		const { minimum, maximum, exclusiveMinimum, exclusiveMaximum, multipleOf } = node;
 		if (isBound(minimum) && v < minimum) push("minimum", `expected >= ${minimum}`);
@@ -182,7 +182,7 @@ export class Explainer {
 		const required = Array.isArray(node.required) ? node.required : [];
 		for (const k of required) {
 			if (typeof k !== "string") continue;
-			// Present and set to undefined: missing unless its schema takes undefined (see declaredObject).
+			// 属性存在且值为 undefined，只有其模式接受 undefined 时才不算缺失（见 declaredObject）。
 			const accepted = v[k] === undefined && Object.hasOwn(properties, k) && this.ok(properties[k], b, undefined);
 			if (!Object.hasOwn(v, k) || (v[k] === undefined && !accepted)) push("required", "missing", pointer(path, k));
 		}
@@ -283,7 +283,7 @@ export class Explainer {
 			out.push({ path, keyword, message: "matches more than one alternative" });
 			return;
 		}
-		// A tagged union reports the branch its tag selects; otherwise the branch whose first error is deepest.
+		// 带标签的联合类型报告标签选中的分支，其他情况报告首个错误所在路径最深的分支。
 		const tag = this.tagOf(branches, b);
 		if (tag !== undefined && isObject(v)) {
 			const i = tag.values.indexOf(v[tag.key]);
@@ -296,8 +296,7 @@ export class Explainer {
 			else this.walk(branches[i], b, v, path, out);
 			return;
 		}
-		// An object is blamed on the branch that declares most of its properties (the one it was most likely meant for),
-		// then on the branch whose first error is deepest.
+		// 对对象优先选择声明了最多匹配属性的分支，因为它最可能符合输入意图。若匹配数相同，再比较首个错误的路径深度。
 		let best: { errors: ValidationError[]; declared: number } | undefined;
 		for (const s of branches) {
 			const errors: ValidationError[] = [];
@@ -313,7 +312,7 @@ export class Explainer {
 		out.push(...(best?.errors ?? [{ path, keyword, message: "matches no alternative" }]));
 	}
 
-	/** How many of the keys of `v` the branch `s` (through a `$ref`) declares in `properties`. */
+	/** 统计分支 `s`（可能经 `$ref` 解析）的 `properties` 声明了多少个 `v` 中的键。 */
 	private declaredKeys(s: unknown, b: string, v: Record<string, unknown>): number {
 		const node =
 			isSchemaObject(s) && typeof s.$ref === "string" ? this.c.r.resolve(s.$ref, this.c.r.baseFor(s, b)).node : s;
@@ -339,7 +338,7 @@ export class Explainer {
 	}
 
 	private walkUnevaluated(node: SchemaObject, b: string, v: unknown, path: string, out: ValidationError[]): void {
-		// `b` already applies the node's `$id`; the copy must not apply it again.
+		// `b` 已包含当前节点的 `$id`，副本不能重复应用。
 		const { unevaluatedProperties, unevaluatedItems, $id: _id, ...rest } = node;
 		const a = newAnnotations();
 		this.c.annotating(rest, b)(v, a);
@@ -364,10 +363,10 @@ export class Explainer {
 
 type Push = (keyword: string, message: string, at?: string) => void;
 
-// Enum errors name the allowed values; a long list (an enum of thousands) is cut, so the message stays readable.
+// 枚举错误会列出允许的值。过长的枚举（例如数千项）只显示开头部分，便于阅读。
 const LISTED_VALUES = 20;
 
-/** `values` as JSON, at most LISTED_VALUES of them, then how many more there are. */
+/** 用 JSON 展示 `values` 的前 LISTED_VALUES 项，并注明剩余数量。 */
 function listValues(values: readonly unknown[]): string {
 	if (values.length <= LISTED_VALUES) return JSON.stringify(values);
 	const listed = JSON.stringify(values.slice(0, LISTED_VALUES));

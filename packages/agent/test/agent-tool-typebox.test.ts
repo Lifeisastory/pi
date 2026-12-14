@@ -1,5 +1,5 @@
-// AgentTool params typed from a TypeBox-built parameter schema. pi-agent-core does not depend on TypeBox: the schema
-// below has TypeBox 1.x's type shapes as its d.mts declare them; pi-schema's own tests check the shapes against TypeBox.
+// 验证能从 TypeBox 创建的参数模式推断 AgentTool 参数类型。pi-agent-core 不依赖 TypeBox，
+// 所以下面的模式按 TypeBox 1.x 的 d.mts 声明模拟其类型结构。pi-schema 自身的测试负责与 TypeBox 核对。
 
 import { describe, expectTypeOf, it } from "vitest";
 import type { AgentTool } from "../src/types.ts";

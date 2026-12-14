@@ -139,14 +139,13 @@ describe("Anthropic raw SSE parsing", () => {
 		expect(eventModels).toEqual([model, model, model, model, model, model]);
 	});
 
-	// Regression test for #9980.
+	// #9980 回归测试。
 	it("uses the total reported by OpenRouter's Anthropic Messages endpoint", async () => {
 		const events = minimalAnthropicEvents.map((event) => ({ ...event }));
 		const delta = JSON.parse(events[4].data) as {
 			usage: Record<string, unknown>;
 		};
-		// These fields were captured from a production OpenRouter stream even though its
-		// MessagesDeltaEvent OpenAPI schema and the Anthropic SDK omit them.
+		// 这些字段采集自实际 OpenRouter 流，其 MessagesDeltaEvent 的 OpenAPI 描述及 Anthropic SDK 均未声明。
 		delta.usage = {
 			...delta.usage,
 			cost: 0.004,
@@ -177,7 +176,7 @@ describe("Anthropic raw SSE parsing", () => {
 	});
 
 	it("keeps signed thinking replayable when a proxy relabels the model", async () => {
-		// Regression test for earendil-works/pi#9188.
+		// earendil-works/pi#9188 回归测试。
 		const model = getModel("anthropic", "claude-opus-5");
 		const responseModel = "kimi-for-coding";
 		const initialContext = normalizeContext({

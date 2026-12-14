@@ -1,3 +1,5 @@
+/** 智能体的有状态入口。一次只能运行一个任务，运行期间的新输入通过两种队列送入底层循环。 */
+
 import {
 	type ClientIdentity,
 	createInitialSystemMessage,
@@ -36,6 +38,7 @@ import type {
 
 export type { QueueMode } from "./types.ts";
 
+/** 默认只保留模型支持的四类消息。自定义角色需由宿主显式转换。 */
 function defaultConvertToLlm(messages: AgentMessage[]): Message[] {
 	return messages.filter(
 		(message) =>
@@ -75,11 +78,12 @@ type MutableAgentState = Omit<AgentState, "isStreaming" | "streamingMessage" | "
 	errorMessage?: string;
 };
 
-/** Initial state for {@link Agent}. `systemPrompt` and `tools` become the leading system message unless `messages` already starts with one. */
+/** {@link Agent} 的初始状态。如果 `messages` 没有以系统消息开头，则用 `systemPrompt` 和 `tools` 构造首条系统消息。 */
 export type AgentInitialState = Partial<
 	Omit<AgentState, "pendingToolCalls" | "isStreaming" | "streamingMessage" | "errorMessage">
 >;
 
+/** 复制初始工具和消息数组，避免写入调用方的数组。系统提示词根据当前消息历史实时重建。 */
 function createMutableAgentState(initialState?: AgentInitialState): MutableAgentState {
 	let tools = initialState?.tools?.slice() ?? [];
 	let messages = initialState?.messages?.slice() ?? [];
@@ -111,7 +115,7 @@ function createMutableAgentState(initialState?: AgentInitialState): MutableAgent
 	};
 }
 
-/** Options for constructing an {@link Agent}. */
+/** 创建 {@link Agent} 的配置选项。 */
 export interface AgentOptions {
 	initialState?: AgentInitialState;
 	convertToLlm?: (messages: AgentMessage[]) => Message[] | Promise<Message[]>;
@@ -140,12 +144,13 @@ export interface AgentOptions {
 	maxRetryDelayMs?: number;
 	toolExecution?: ToolExecutionMode;
 	/**
-	 * How requests identify the app to providers, merged field by field over `DEFAULT_AGENT_IDENTITY`
-	 * (`{ attribution: PI_ATTRIBUTION }`). Pass `{ attribution: null }` to send no attribution headers.
+	 * 请求向提供商声明的应用身份，按字段覆盖 `DEFAULT_AGENT_IDENTITY`（`{ attribution: PI_ATTRIBUTION }`）。
+	 * 传入 `{ attribution: null }` 可省略应用归属请求头。
 	 */
 	identity?: ClientIdentity;
 }
 
+/** 用相同的取出规则实现预览和消费，保证预览内容与下一次实际取出的批次一致。 */
 class PendingMessageQueue {
 	private messages: AgentMessage[] = [];
 	public mode: QueueMode;
@@ -186,10 +191,8 @@ type ActiveRun = {
 };
 
 /**
- * Stateful wrapper around the low-level agent loop.
- *
- * `Agent` owns the current transcript, emits lifecycle events, executes tools,
- * and exposes queueing APIs for steering and follow-up messages.
+ * 对底层循环的有状态封装。
+ * `Agent` 维护对话历史，发出生命周期事件，调度工具，并提供补充指令与后续任务两种队列。
  */
 export class Agent {
 	private _state: MutableAgentState;
@@ -222,21 +225,21 @@ export class Agent {
 		signal?: AbortSignal,
 	) => Promise<AgentLoopTurnUpdate | undefined> | AgentLoopTurnUpdate | undefined;
 	private activeRun?: ActiveRun;
-	/** Session identifier forwarded to providers for cache-aware backends. */
+	/** 传给提供商的会话标识，便于支持缓存的后端复用上下文。 */
 	public sessionId?: string;
-	/** Optional per-level thinking token budgets forwarded to the stream function. */
+	/** 各思考级别的可选令牌预算，传给流式请求函数。 */
 	public thinkingBudgets?: ThinkingBudgets;
-	/** Preferred transport forwarded to the stream function. */
+	/** 传给流式请求函数的首选传输方式。 */
 	public transport: Transport;
-	/** Optional cap for provider-requested retry delays. */
+	/** 提供商要求等待后重试时，允许等待的最长时间（毫秒）。 */
 	public maxRetryDelayMs?: number;
-	/** Tool execution strategy for assistant messages that contain multiple tool calls. */
+	/** 同一条助手消息发起多次工具调用时的执行策略。 */
 	public toolExecution: ToolExecutionMode;
-	/** Request identity forwarded to the stream function, over `DEFAULT_AGENT_IDENTITY`. */
+	/** 传给流式请求函数的请求身份，按字段覆盖 `DEFAULT_AGENT_IDENTITY`。 */
 	public identity?: ClientIdentity;
 
 	constructor(options: AgentOptions) {
-		// Older compiled consumers may omit options or streamFn even though the current API requires them.
+		// 当前 API 要求提供 options 和 streamFn，但旧版已编译的调用方可能省略它们。
 		const runtimeOptions: Partial<AgentOptions> = options ?? {};
 		this._state = createMutableAgentState(runtimeOptions.initialState);
 		this.convertToLlm = runtimeOptions.convertToLlm ?? defaultConvertToLlm;
@@ -263,30 +266,22 @@ export class Agent {
 	}
 
 	/**
-	 * Subscribe to agent lifecycle events.
+	 * 订阅智能体生命周期事件，返回取消订阅的函数。
 	 *
-	 * Listener promises are awaited in subscription order and are included in
-	 * the current run's settlement. Listeners also receive the active abort
-	 * signal for the current run.
-	 *
-	 * `agent_end` is the final emitted event for a run, but the agent does not
-	 * become idle until all awaited listeners for that event have settled.
+	 * 按订阅顺序逐个等待监听器完成，并向每个监听器传入本次运行的取消信号。
+	 * 即使已发出最后一个事件 `agent_end`，也要等其监听器全部处理完毕，智能体才会进入空闲状态。
 	 */
 	subscribe(listener: (event: AgentEvent, signal: AbortSignal) => Promise<void> | void): () => void {
 		this.listeners.add(listener);
 		return () => this.listeners.delete(listener);
 	}
 
-	/**
-	 * Current agent state.
-	 *
-	 * Assigning `state.tools` or `state.messages` copies the provided top-level array.
-	 */
+	/** 智能体当前状态。给 `state.tools` 或 `state.messages` 赋值时会浅拷贝最外层数组。 */
 	get state(): AgentState {
 		return this._state;
 	}
 
-	/** Controls how queued steering messages are drained. */
+	/** 控制每次取出多少条补充指令。 */
 	set steeringMode(mode: QueueMode) {
 		this.steeringQueue.mode = mode;
 	}
@@ -295,7 +290,7 @@ export class Agent {
 		return this.steeringQueue.mode;
 	}
 
-	/** Controls how queued follow-up messages are drained. */
+	/** 控制每次取出多少条后续任务消息。 */
 	set followUpMode(mode: QueueMode) {
 		this.followUpQueue.mode = mode;
 	}
@@ -304,63 +299,59 @@ export class Agent {
 		return this.followUpQueue.mode;
 	}
 
-	/** Queue a message to be injected after the current assistant turn finishes. */
+	/** 将补充指令加入队列，等当前助手轮次结束后注入。 */
 	steer(message: AgentMessage): void {
 		this.steeringQueue.enqueue(message);
 	}
 
-	/** Queue a message to run only after the agent would otherwise stop. */
+	/** 将后续任务加入队列，等智能体原本会停止时再处理。 */
 	followUp(message: AgentMessage): void {
 		this.followUpQueue.enqueue(message);
 	}
 
-	/** Remove all queued steering messages. */
+	/** 清空补充指令队列。 */
 	clearSteeringQueue(): void {
 		this.steeringQueue.clear();
 	}
 
-	/** Remove all queued follow-up messages. */
+	/** 清空后续任务队列。 */
 	clearFollowUpQueue(): void {
 		this.followUpQueue.clear();
 	}
 
-	/** Remove all queued steering and follow-up messages. */
+	/** 同时清空补充指令和后续任务队列。 */
 	clearAllQueues(): void {
 		this.clearSteeringQueue();
 		this.clearFollowUpQueue();
 	}
 
-	/** Returns true when either queue still contains pending messages. */
+	/** 任一队列仍有待处理消息时返回 true。 */
 	hasQueuedMessages(): boolean {
 		return this.steeringQueue.hasItems() || this.followUpQueue.hasItems();
 	}
 
-	/** Preview the messages selected for the next turn without consuming them. */
+	/** 预览下一轮会取出的消息，保留队列原状。 */
 	peekQueuedMessages(): AgentMessage[] {
 		const steering = this.steeringQueue.peek();
 		return steering.length > 0 ? steering : this.followUpQueue.peek();
 	}
 
-	/** Active abort signal for the current run, if any. */
+	/** 当前运行的取消信号，空闲时为 undefined。 */
 	get signal(): AbortSignal | undefined {
 		return this.activeRun?.abortController.signal;
 	}
 
-	/** Abort the current run, if one is active. */
+	/** 如果有正在执行的任务，则请求中止本次运行。 */
 	abort(): void {
 		this.activeRun?.abortController.abort();
 	}
 
-	/**
-	 * Resolve when the current run and all awaited event listeners have finished.
-	 *
-	 * This resolves after `agent_end` listeners settle.
-	 */
+	/** 等待本次运行及其异步事件监听器完成，包括 `agent_end` 的监听器。 */
 	waitForIdle(): Promise<void> {
 		return this.activeRun?.promise ?? Promise.resolve();
 	}
 
-	/** Clear conversation state and queues while retaining the replayed prompt/tool baseline. */
+	/** 清空对话状态和队列，保留重放后生效的系统提示词与工具声明。 */
 	reset(): void {
 		if (this.activeRun) {
 			throw new Error("Agent is already processing. Wait for completion before resetting.");
@@ -376,7 +367,7 @@ export class Agent {
 		this.clearSteeringQueue();
 	}
 
-	/** Start a new prompt from text, a single message, or a batch of messages. */
+	/** 使用文本、单条消息或一批消息发起新任务。 */
 	async prompt(message: AgentMessage | AgentMessage[]): Promise<void>;
 	async prompt(input: string, images?: ImageContent[]): Promise<void>;
 	async prompt(input: string | AgentMessage | AgentMessage[], images?: ImageContent[]): Promise<void> {
@@ -389,7 +380,7 @@ export class Agent {
 		await this.runPromptMessages(messages);
 	}
 
-	/** Continue from the current transcript. The last message must be a user or tool-result message. */
+	/** 从已有用户输入或工具结果继续。若末条消息来自助手，则优先取补充指令，其次取后续任务。 */
 	async continue(): Promise<void> {
 		if (this.activeRun) {
 			throw new Error("Agent is already processing. Wait for completion before continuing.");
@@ -466,6 +457,7 @@ export class Agent {
 		});
 	}
 
+	/** 浅拷贝消息和工具数组，为本次运行建立上下文。对外公开的消息列表由事件处理器另行更新。 */
 	private createContextSnapshot(): AgentContext {
 		return {
 			messages: this._state.messages.slice(),
@@ -473,6 +465,7 @@ export class Agent {
 		};
 	}
 
+	/** 把实例配置和队列接入底层循环。若 continue() 已取出补充指令，则跳过首次检查，避免同一轮重复取消息。 */
 	private createLoopConfig(options: { skipInitialSteeringPoll?: boolean } = {}): AgentLoopConfig {
 		let skipInitialSteeringPoll = options.skipInitialSteeringPoll === true;
 		return {
@@ -514,6 +507,7 @@ export class Agent {
 		};
 	}
 
+	/** 新任务和续跑共用的生命周期。先登记取消信号和空闲等待对象，再执行循环，所有退出路径都释放运行状态。 */
 	private async runWithLifecycle(executor: (signal: AbortSignal) => Promise<void>): Promise<void> {
 		if (this.activeRun) {
 			throw new Error("Agent is already processing.");
@@ -539,6 +533,7 @@ export class Agent {
 		}
 	}
 
+	/** 将循环外抛的异常转换成助手失败消息，补齐消息、轮次和运行结束事件，便于订阅者统一收尾。 */
 	private async handleRunFailure(error: unknown, aborted: boolean): Promise<void> {
 		const failureMessage = {
 			role: "assistant",
@@ -566,11 +561,9 @@ export class Agent {
 	}
 
 	/**
-	 * Reduce internal state for a loop event, then await listeners.
-	 *
-	 * `agent_end` only means no further loop events will be emitted. The run is
-	 * considered idle later, after all awaited listeners for `agent_end` finish
-	 * and `finishRun()` clears runtime-owned state.
+	 * 先按事件更新内部状态，再依次等待监听器。
+	 * `agent_end` 表示循环不会再发出事件。只有监听器全部完成且 `finishRun()` 清理运行状态后，
+	 * 智能体才算真正空闲。
 	 */
 	private async processEvents(event: AgentEvent): Promise<void> {
 		switch (event.type) {

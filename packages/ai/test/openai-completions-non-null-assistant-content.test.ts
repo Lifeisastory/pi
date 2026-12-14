@@ -83,7 +83,7 @@ function buildContext(model: Model<"openai-completions">) {
 }
 
 describe("requiresNonNullAssistantContent", () => {
-	// Regression for #12194: these Workers AI models reject null when replaying a tool call.
+	// #12194 回归测试：这些 Workers AI 模型在回放工具调用时拒绝 null。
 	it("sends null content for tool-call-only assistant messages by default", () => {
 		const model = buildModel();
 		const messages = convertMessages(model, buildContext(model), baseCompat);

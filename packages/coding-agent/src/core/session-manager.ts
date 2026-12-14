@@ -1,3 +1,5 @@
+/** 维护线性 JSONL 会话。文件保留完整历史，模型上下文从最新压缩检查点和保留的消息重新构造。 */
+
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import {
 	getCurrentSystemMessage,
@@ -73,12 +75,12 @@ export interface ModelChangeEntry extends SessionEntryBase {
 
 export interface UsageEntry extends SessionEntryBase {
 	type: "usage";
-	/** Arbitrary usage category, such as "cache_warm". */
+	/** 自定义用量类别，例如 "cache_warm"。 */
 	kind: string;
 	provider: string;
 	model: string;
 	usage: Usage;
-	/** Optional human-readable qualifier for usage notices. */
+	/** 可选的用量提示补充说明，供用户阅读。 */
 	note?: string;
 }
 
@@ -87,30 +89,30 @@ export interface CompactionEntry<T = unknown> extends SessionEntryBase {
 	summary: string;
 	firstKeptEntryId: string;
 	tokensBefore: number;
-	/** Optional summary details such as files read and modified. */
+	/** 可选的摘要详情，例如读取和修改过的文件。 */
 	details?: T;
-	/** Usage from the LLM call(s) that generated this summary, if available */
+	/** 生成摘要所用的一次或多次模型请求的用量，若模型提供则记录。 */
 	usage?: Usage;
-	/** True for summaries produced by a custom hook. */
+	/** 由自定义钩子生成的摘要标记为 true。 */
 	fromHook?: boolean;
-	/** Complete prompt and tool state at this compaction boundary. */
+	/** 此压缩边界上的完整提示词和工具状态。 */
 	systemMessage?: SystemMessage;
 }
 
-/** SDK metadata persisted outside the model context. */
+/** SDK 持久化的元数据，不进入模型上下文。 */
 export interface CustomEntry<T = unknown> extends SessionEntryBase {
 	type: "custom";
 	customType: string;
 	data?: T;
 }
 
-/** Session metadata entry (e.g., user-defined display name). */
+/** 会话元数据记录，例如用户设置的显示名称。 */
 export interface SessionInfoEntry extends SessionEntryBase {
 	type: "session_info";
 	name?: string;
 }
 
-/** SDK message included in the model context. Display and details stay local. */
+/** 进入模型上下文的 SDK 消息。显示偏好和详情只保留在本地。 */
 export interface CustomMessageEntry<T = unknown> extends SessionEntryBase {
 	type: "custom_message";
 	customType: string;
@@ -129,7 +131,7 @@ export type SessionEntry =
 	| CustomMessageEntry
 	| SessionInfoEntry;
 
-/** Raw file entry (includes header) */
+/** 原始文件记录类型，包含文件头。 */
 export type FileEntry = SessionHeader | SessionEntry;
 
 export interface SessionContext {
@@ -141,9 +143,9 @@ export interface SessionContext {
 export interface SessionInfo {
 	path: string;
 	id: string;
-	/** Working directory where the session was started. Empty string for old sessions. */
+	/** 启动会话时的工作目录。旧会话使用空字符串。 */
 	cwd: string;
-	/** User-defined display name from session_info entries. */
+	/** 由 session_info 记录指定的用户自定义名称。 */
 	name?: string;
 	created: Date;
 	modified: Date;
@@ -164,7 +166,7 @@ export function assertValidSessionId(id: string): void {
 	}
 }
 
-/** Generate a unique short ID (8 hex chars, collision-checked) */
+/** 生成 8 位十六进制短 ID，并检查是否重复。 */
 function generateId(byId: { has(id: string): boolean }): string {
 	for (let i = 0; i < 100; i++) {
 		const id = randomUUID().slice(0, 8);
@@ -172,7 +174,7 @@ function generateId(byId: { has(id: string): boolean }): string {
 	}
 	return randomUUID();
 }
-/** Exported for compaction.test.ts */
+/** 导出供 compaction.test.ts 使用。 */
 export function parseSessionEntries(content: string): FileEntry[] {
 	const entries: FileEntry[] = [];
 	const lines = content.trim().split("\n");
@@ -183,7 +185,7 @@ export function parseSessionEntries(content: string): FileEntry[] {
 			const entry = JSON.parse(line) as FileEntry;
 			entries.push(entry);
 		} catch {
-			// Skip malformed lines
+			// 跳过格式错误的行。
 		}
 	}
 
@@ -217,13 +219,12 @@ function getSessionContextSettings(path: SessionEntry[]): Pick<SessionContext, "
 }
 
 /**
- * Project one selected session entry into LLM/runtime messages.
- * Plain custom entries are display/state entries and do not participate in context.
+ * 将一条会话记录还原为模型或运行时消息。普通 custom 记录仅用于显示或保存状态，不进入上下文。
  */
 export function sessionEntryToContextMessages(entry: SessionEntry): AgentMessage[] {
 	if (entry.type === "message") {
 		const message = entry.message;
-		// The chain validator does not validate individual message bodies.
+		// 链条校验器不会验证每条消息的正文。
 		if (message.role === "system" && message.content == null) return [{ ...message, content: "" }];
 		if (
 			(message.role === "user" || message.role === "assistant" || message.role === "toolResult") &&
@@ -245,7 +246,7 @@ export function sessionEntryToContextMessages(entry: SessionEntry): AgentMessage
 	return [];
 }
 
-/** Replay the newest checkpoint followed by the unsummarized suffix in file order. */
+/** 先回放最新检查点，再按文件顺序追加尚未被摘要替代的消息。 */
 export function buildContextEntries(entries: SessionEntry[]): SessionEntry[] {
 	const latest = getLatestCompactionEntry(entries);
 	if (!latest) return entries;
@@ -265,6 +266,7 @@ export function buildContextEntries(entries: SessionEntry[]): SessionEntry[] {
 	return active;
 }
 
+/** 从完整历史恢复模型和思考级别，再从当前有效的记录中重建消息。 */
 export function buildSessionContext(entries: SessionEntry[]): SessionContext {
 	return {
 		...getSessionContextSettings(entries),
@@ -283,7 +285,7 @@ const supportedEntries = new Set<SessionEntry["type"]>([
 	"compaction",
 ]);
 
-/** v3 uses parentId as a continuity check. Never flatten a tree or rewrite a legacy file. */
+/** v3 用 parentId 校验记录是否连续。不能把树形历史展平，也不能改写旧文件。 */
 function validateSession(entries: FileEntry[]): Map<string, SessionEntry> {
 	const index = new Map<string, SessionEntry>();
 	let previous: string | null = null;
@@ -304,8 +306,7 @@ function validateSession(entries: FileEntry[]): Map<string, SessionEntry> {
 	return index;
 }
 /**
- * Compute the default session directory for a cwd.
- * Encodes cwd into a safe directory name under ~/.pi/agent/sessions/.
+ * 将 cwd 编码成安全的目录名，计算它在 ~/.pi/agent/sessions/ 下的默认会话目录。
  */
 function getDefaultSessionDirPath(cwd: string, agentDir: string = getDefaultAgentDir()): string {
 	const resolvedCwd = resolvePath(cwd);
@@ -324,7 +325,7 @@ export function getDefaultSessionDir(cwd: string, agentDir: string = getDefaultA
 
 const SESSION_READ_BUFFER_SIZE = 1024 * 1024;
 const SESSION_HEADER_READ_BUFFER_SIZE = 4096;
-/** Bound synchronous header discovery while allowing large cwd and custom metadata fields. */
+/** 限制同步查找文件头时读取的数据量，同时为较长的 cwd 和自定义元数据字段预留空间。 */
 const MAX_SESSION_HEADER_SCAN_BYTES = 1024 * 1024;
 
 class SessionHeaderScanLimitError extends Error {
@@ -339,12 +340,12 @@ function parseSessionEntryLine(line: string): FileEntry | null {
 	try {
 		return JSON.parse(line) as FileEntry;
 	} catch {
-		// Skip malformed lines
+		// 跳过格式错误的行。
 		return null;
 	}
 }
 
-/** Exported for testing */
+/** 导出供测试使用。 */
 export function loadEntriesFromFile(filePath: string): FileEntry[] {
 	const resolvedFilePath = normalizePath(filePath);
 	if (!existsSync(resolvedFilePath)) return [];
@@ -361,7 +362,7 @@ export function loadEntriesFromFile(filePath: string): FileEntry[] {
 			if (bytesRead === 0) break;
 
 			const text = decoder.write(buffer.subarray(0, bytesRead));
-			// Only the new text is scanned, so a line longer than the read buffer is not rescanned per read.
+			// 每次只扫描新读入的文本，避免反复扫描长度超过读取缓冲区的行。
 			let lineStart = 0;
 			let newlineIndex = text.indexOf("\n", lineStart);
 			while (newlineIndex !== -1) {
@@ -391,9 +392,8 @@ export function loadEntriesFromFile(filePath: string): FileEntry[] {
 }
 
 /**
- * Inspect a physical line while searching for the first parsed session entry.
- * Blank and malformed lines are skipped to match loadEntriesFromFile().
- * Returns undefined to keep scanning, null for a parsed non-header entry, or the header.
+ * 逐个物理行查找首条可解析的会话记录。与 loadEntriesFromFile() 一致，跳过空行和格式错误的行。
+ * 返回 undefined 表示继续扫描，null 表示已解析的记录并非文件头，否则返回文件头。
  */
 function parseSessionHeaderCandidate(line: string): SessionHeader | null | undefined {
 	if (!line.trim()) return undefined;
@@ -434,8 +434,7 @@ function readSessionHeader(filePath: string): SessionHeader | null {
 			lineChunks.push(chunk.slice(lineStart));
 		}
 
-		// Probe for EOF so a final header without a newline is allowed when it ends
-		// exactly at the scan limit. Any additional byte exceeds the bounded scan.
+		// 若末尾没有换行且文件头恰好占满扫描限额，再检查是否已到文件末尾。多出任何一个字节都算超限。
 		const probe = Buffer.allocUnsafe(1);
 		if (readSync(fd, probe, 0, probe.length, null) === 0) {
 			lineChunks.push(decoder.end());
@@ -451,8 +450,7 @@ function readSessionHeaderForDiscovery(filePath: string): SessionHeader | null {
 	try {
 		return readSessionHeader(filePath);
 	} catch {
-		// Discovery is best-effort: unreadable or oversized files are not sessions,
-		// and one corrupt file must not prevent other sessions from being found.
+		// 发现会话时跳过无法读取或文件头过大的文件，单个损坏文件不能妨碍查找其他会话。
 		return null;
 	}
 }
@@ -466,7 +464,7 @@ function sessionCwdMatches(cwd: string | undefined, resolvedCwd: string): boolea
 	return cwd !== undefined && cwd !== "" && pathsEqual(resolvePath(cwd), resolvedCwd);
 }
 
-/** Exported for testing */
+/** 导出供测试使用。 */
 export function findMostRecentSession(sessionDir: string, cwd?: string): string | null {
 	const resolvedSessionDir = normalizePath(sessionDir);
 	const resolvedCwd = cwd ? resolvePath(cwd) : undefined;
@@ -483,7 +481,7 @@ export function findMostRecentSession(sessionDir: string, cwd?: string): string 
 		}
 		return null;
 	} catch {
-		// Directory access and stat races make recent-session discovery unavailable.
+		// 目录访问失败或读取文件状态时发生竞态，无法确定最近的会话。
 		return null;
 	}
 }
@@ -531,9 +529,8 @@ async function buildSessionInfo(
 		let name: string | undefined;
 		let lastActivityTime: number | undefined;
 
-		// No signal for the stream: leaving the loop early stops readline from listening for the stream's
-		// errors, so a later abort would destroy it with an 'error' no listener handles (#11956). The loop
-		// checks the signal instead, and the stream is destroyed when reading stops, closing its file.
+		// 不要把中止信号直接传给流。提前退出循环后，readline 不再监听流错误，
+		// 此后中止可能销毁流并发出无人处理的 'error'（#11956）。改由循环检查信号，停止读取时销毁流并关闭文件。
 		const stream = createReadStream(filePath, { encoding: "utf8" });
 		try {
 			const rl = createInterface({ input: stream, crlfDelay: Infinity });
@@ -548,7 +545,7 @@ async function buildSessionInfo(
 					continue;
 				}
 
-				// Extract session name (use latest, including explicit clears)
+				// 提取最新会话名称，包括显式清空名称的记录。
 				if (entry.type === "session_info") {
 					name = entry.name?.trim() || undefined;
 				}
@@ -576,7 +573,7 @@ async function buildSessionInfo(
 		} finally {
 			stream.destroy();
 		}
-		// An abort while readline waited for the end of the file, after the last line.
+		// 读完最后一行后，readline 等待文件结束时也可能收到中止信号。
 		signal?.throwIfAborted();
 
 		if (!header) return null;
@@ -610,7 +607,7 @@ async function buildSessionInfo(
 export type SessionListProgress = (
 	loaded: number,
 	total: number,
-	/** Sessions loaded so far, sorted by activity. Present on periodic updates. */
+	/** 目前已加载的会话，按活动时间排序。定期报告进度时提供。 */
 	partialSessions?: readonly SessionInfo[],
 ) => void;
 
@@ -699,7 +696,7 @@ async function listSessionsFromDir(
 	}
 }
 
-/** Append-only v3 JSONL session, with a single chronological history. */
+/** 只追加写入的 v3 JSONL 会话，按时间顺序维护一条连续历史。 */
 export class SessionManager {
 	private sessionId: string = "";
 	private sessionFile: string | undefined;
@@ -709,7 +706,7 @@ export class SessionManager {
 	private persist: boolean;
 	private flushed: boolean = false;
 	private fileEntries: FileEntry[] = [];
-	/** The last getSessionName() answer and the entries it covers, see getSessionName(). */
+	/** 缓存上次 getSessionName() 的结果及其覆盖的记录范围，详见该方法。 */
 	private sessionNameCache?: { entries: FileEntry[]; length: number; name: string | undefined };
 	private byId: Map<string, SessionEntry> = new Map();
 	private checkSeparator = false;
@@ -718,8 +715,7 @@ export class SessionManager {
 		return entry && entry.type !== "session" ? entry.id : null;
 	}
 	/**
-	 * @param customSessionDir Custom session directory, or undefined for the cwd's default directory.
-	 *   The directory is created when the first session file is written.
+	 * @param customSessionDir 自定义会话目录。传入 undefined 时使用 cwd 的默认目录。首次写入会话文件时才创建目录。
 	 */
 	private constructor(
 		cwd: string,
@@ -731,7 +727,7 @@ export class SessionManager {
 	) {
 		this.cwd = resolvePath(cwd);
 		const defaultSessionDir = getDefaultSessionDirPath(this.cwd);
-		// The cwd's own default directory counts as default storage, as in list() and continueRecent().
+		// 与 list() 和 continueRecent() 一致，显式传入 cwd 的默认目录仍视为使用默认存储。
 		this.customSessionDir =
 			customSessionDir && !pathsEqual(customSessionDir, defaultSessionDir)
 				? normalizePath(customSessionDir)
@@ -766,7 +762,7 @@ export class SessionManager {
 			this.sessionFile = path;
 			this._rewriteFile();
 		} else {
-			// Switch the active path only after validating the incoming history.
+			// 验证新历史通过后才切换活动文件路径。
 			this._loadEntries(entries);
 			this.sessionFile = path;
 			this.checkSeparator = true;
@@ -832,17 +828,17 @@ export class SessionManager {
 		return this.cwd;
 	}
 
-	/** Directory where new sessions create session files: the custom directory or the cwd's default. */
+	/** 新会话文件的存放位置，即自定义目录或 cwd 的默认目录。 */
 	getSessionDir(): string {
 		return this.sessionDir;
 	}
 
-	/** The custom session directory (--session-dir, env or setting), or undefined when using the cwd's default. */
+	/** 自定义会话目录（由参数、环境变量或设置提供）。使用 cwd 默认目录时为 undefined。 */
 	getCustomSessionDir(): string | undefined {
 		return this.customSessionDir;
 	}
 
-	/** True when sessions use the cwd's default directory rather than a custom session directory. */
+	/** 会话使用 cwd 的默认目录时为 true。 */
 	usesDefaultSessionDir(): boolean {
 		return this.customSessionDir === undefined;
 	}
@@ -856,10 +852,8 @@ export class SessionManager {
 	}
 
 	/**
-	 * A new session file is created only once the session contains a user or assistant message.
-	 * Setup entries alone (model, thinking level, system prompt) stay in memory so opening and
-	 * closing pi without chatting leaves no file behind. Starting at the user message (not the
-	 * first assistant reply) keeps the prompt on disk if the first turn never completes (#10000).
+	 * 只有会话含有用户或助手消息时才创建文件。模型、思考级别、系统提示词等初始设置暂存在内存中，打开 Pi 后直接退出不会留下空文件。
+	 * 第一条用户消息到达时就落盘，即使首轮未能完成也能保留原始请求（#10000）。
 	 */
 	private _hasConversation(): boolean {
 		return this.fileEntries.some(
@@ -905,10 +899,9 @@ export class SessionManager {
 		try {
 			this._persist(entry);
 		} catch (error) {
-			// Keep memory in line with the file: an entry that was not written must not become the
-			// parent of later entries, or the file would hold entries pointing to a missing parent.
+			// 保持内存与文件一致。写入失败的记录不能成为后续记录的父节点，否则文件会引用不存在的父记录。
 			this.fileEntries.pop();
-			// A later append at the same length would otherwise look covered by the cached session name.
+			// 否则后续追加到相同长度时，可能误以为缓存的会话名称仍覆盖全部记录。
 			this.sessionNameCache = undefined;
 			this.byId.delete(entry.id);
 			throw error;
@@ -927,7 +920,7 @@ export class SessionManager {
 		return entry.id;
 	}
 
-	/** Append a thinking level change. Returns entry id. */
+	/** 追加思考级别变更，返回记录 ID。 */
 	appendThinkingLevelChange(thinkingLevel: string): string {
 		const entry: ThinkingLevelChangeEntry = {
 			type: "thinking_level_change",
@@ -940,7 +933,7 @@ export class SessionManager {
 		return entry.id;
 	}
 
-	/** Append a model change. Returns entry id. */
+	/** 追加模型变更，返回记录 ID。 */
 	appendModelChange(provider: string, modelId: string): string {
 		const entry: ModelChangeEntry = {
 			type: "model_change",
@@ -954,7 +947,7 @@ export class SessionManager {
 		return entry.id;
 	}
 
-	/** Append model-attributed usage that does not participate in LLM context. Returns the appended entry. */
+	/** 追加按模型归属的用量并返回该记录。此记录不进入模型上下文。 */
 	appendUsage(kind: string, provider: string, model: string, usage: Usage, note?: string): UsageEntry {
 		const entry: UsageEntry = {
 			type: "usage",
@@ -971,7 +964,7 @@ export class SessionManager {
 		return entry;
 	}
 
-	/** Append a compaction summary. Returns entry id. */
+	/** 追加压缩摘要，返回记录 ID。 */
 	appendCompaction<T = unknown>(
 		summary: string,
 		firstKeptEntryId: string | null,
@@ -1001,7 +994,7 @@ export class SessionManager {
 		return entry.id;
 	}
 
-	/** Append a custom entry. Returns entry id. */
+	/** 追加自定义记录，返回记录 ID。 */
 	appendCustomEntry(customType: string, data?: unknown): string {
 		const entry: CustomEntry = {
 			type: "custom",
@@ -1015,7 +1008,7 @@ export class SessionManager {
 		return entry.id;
 	}
 
-	/** Append a session info entry (e.g., display name). Returns entry id. */
+	/** 追加会话信息（例如显示名称），返回记录 ID。 */
 	appendSessionInfo(name: string): string {
 		const sanitizedName = name.replace(/[\r\n]+/g, " ").trim();
 		const entry: SessionInfoEntry = {
@@ -1029,16 +1022,15 @@ export class SessionManager {
 		return entry.id;
 	}
 
-	/** Get the current session name from the latest session_info entry, if any. */
+	/** 从最新的 session_info 记录中读取会话名称，若有则返回。 */
 	getSessionName(): string | undefined {
-		// The footer calls this on every frame, and a session without a name has no session_info entry to stop at, so a
-		// full walk ran over every entry. Entries change only by push, by pop after a failed write, or by replacing the
-		// array, so the answer is kept with the array and length it covers and only entries appended since are walked.
+		// 状态栏可能每帧都查询名称。未命名会话没有 session_info，反向查找每次都会遍历全部记录。数组只会追加、
+		// 写入失败后弹出末项，或被整体替换。因此连同数组引用和长度一起缓存结果，只扫描新增记录。
 		const entries = this.fileEntries;
 		const cached = this.sessionNameCache;
 		const from = cached?.entries === entries && cached.length <= entries.length ? cached.length : 0;
 		let name = from > 0 ? cached!.name : undefined;
-		// Walk in reverse: the latest session_info entry wins. Empty names explicitly clear the session title.
+		// 从后向前查找，以最新的 session_info 为准。空名称表示显式清除标题。
 		for (let i = entries.length - 1; i >= from; i--) {
 			const entry = entries[i];
 			if (entry.type === "session_info") {
@@ -1051,12 +1043,12 @@ export class SessionManager {
 	}
 
 	/**
-	 * Append a custom message entry that participates in LLM context.
-	 * @param customType Identifier for filtering on reload
-	 * @param content Message content (string or TextContent/ImageContent array)
-	 * @param display Display preference for SDK consumers
-	 * @param details Optional metadata kept out of the model request
-	 * @returns Entry id
+	 * 追加参与模型上下文的自定义消息。
+	 * @param customType 重载时用于过滤的标识符
+	 * @param content 消息内容，可以是字符串或由 TextContent、ImageContent 组成的数组
+	 * @param display SDK 调用方使用的显示偏好
+	 * @param details 不发送给模型的可选元数据
+	 * @returns 记录 ID
 	 */
 	appendCustomMessageEntry<T = unknown>(
 		customType: string,
@@ -1089,14 +1081,14 @@ export class SessionManager {
 		return buildSessionContext(this.getEntries());
 	}
 	/**
-	 * Get session header.
+	 * 获取会话文件头。
 	 */
 	getHeader(): SessionHeader | null {
 		const h = this.fileEntries.find((e) => e.type === "session");
 		return h ? (h as SessionHeader) : null;
 	}
 
-	/** Number of session entries (excludes header), without copying them like `getEntries()`. */
+	/** 获取不含文件头的记录数量，省去 `getEntries()` 的数组复制。 */
 	getEntryCount(): number {
 		return this.byId.size;
 	}
@@ -1106,20 +1098,19 @@ export class SessionManager {
 	}
 
 	/**
-	 * Create a new session.
-	 * @param cwd Working directory (stored in session header)
-	 * @param sessionDir Optional session directory. If omitted, uses default (~/.pi/agent/sessions/<encoded-cwd>/).
+	 * 新建会话。
+	 * @param cwd 工作目录，写入会话文件头
+	 * @param sessionDir 可选的会话目录，默认为 ~/.pi/agent/sessions/<encoded-cwd>/
 	 */
 	static create(cwd: string, sessionDir?: string, options?: NewSessionOptions): SessionManager {
 		return new SessionManager(cwd, sessionDir, undefined, true, options);
 	}
 
 	/**
-	 * Open a specific session file.
-	 * @param path Path to session file
-	 * @param sessionDir Optional session directory for new sessions. If omitted, uses the default of the
-	 *   session's cwd (~/.pi/agent/sessions/<encoded-cwd>/), wherever the file itself is.
-	 * @param cwdOverride Optional cwd override instead of the session header cwd.
+	 * 打开指定的会话文件。
+	 * @param path 会话文件路径
+	 * @param sessionDir 新会话的可选存储目录。省略时按会话的 cwd 选择 ~/.pi/agent/sessions/<encoded-cwd>/，与当前文件所在位置无关。
+	 * @param cwdOverride 可选的工作目录，用于覆盖文件头中的 cwd
 	 */
 	static open(path: string, sessionDir?: string, cwdOverride?: string): SessionManager {
 		const resolvedPath = resolvePath(path);
@@ -1130,8 +1121,7 @@ export class SessionManager {
 				header = readSessionHeader(resolvedPath);
 			} catch (error) {
 				if (!(error instanceof SessionHeaderScanLimitError)) throw error;
-				// The bounded scan is only a discovery optimization. A full load remains
-				// authoritative for legacy files with very large headers or prefixes.
+				// 有限扫描仅用于加快会话发现。对于文件头或前缀很大的旧文件，以完整加载结果为准。
 				preloadedFileEntries = loadEntriesFromFile(resolvedPath);
 				const firstEntry = preloadedFileEntries[0];
 				header = firstEntry?.type === "session" ? firstEntry : null;
@@ -1142,9 +1132,9 @@ export class SessionManager {
 	}
 
 	/**
-	 * Continue the most recent session, or create new if none.
-	 * @param cwd Working directory
-	 * @param sessionDir Optional session directory. If omitted, uses default (~/.pi/agent/sessions/<encoded-cwd>/).
+	 * 继续最近一次会话，找不到时新建会话。
+	 * @param cwd 工作目录
+	 * @param sessionDir 可选的会话目录，默认为 ~/.pi/agent/sessions/<encoded-cwd>/
 	 */
 	static continueRecent(cwd: string, sessionDir?: string): SessionManager {
 		const dir = sessionDir ? normalizePath(sessionDir) : getDefaultSessionDir(cwd);
@@ -1156,16 +1146,16 @@ export class SessionManager {
 		return new SessionManager(cwd, sessionDir, undefined, true);
 	}
 
-	/** Create an in-memory session (no file persistence), optionally from entries held outside the filesystem. */
+	/** 创建不会写入文件的内存会话，也可用文件系统之外保存的记录初始化。 */
 	static inMemory(cwd: string = process.cwd(), options?: NewSessionOptions, entries?: FileEntry[]): SessionManager {
 		return new SessionManager(cwd, undefined, undefined, false, options, entries);
 	}
 
 	/**
-	 * Find an exact session ID without loading transcript bodies.
-	 * @param cwd Working directory (used to compute default session directory)
-	 * @param id Exact session ID
-	 * @param sessionDir Optional session directory. If omitted, uses default (~/.pi/agent/sessions/<encoded-cwd>/).
+	 * 按完整会话 ID 查找，不加载对话正文。
+	 * @param cwd 用于推导默认会话目录的工作目录
+	 * @param id 完整会话 ID
+	 * @param sessionDir 可选的会话目录，默认为 ~/.pi/agent/sessions/<encoded-cwd>/
 	 */
 	static findById(cwd: string, id: string, sessionDir?: string): string | undefined {
 		const dir = sessionDir ? normalizePath(sessionDir) : getDefaultSessionDir(cwd);
@@ -1182,16 +1172,16 @@ export class SessionManager {
 				return path;
 			}
 		} catch {
-			// Exact session discovery is best-effort, matching list().
+			// 与 list() 一样，按 ID 查找时尽量跳过不可读的文件。
 		}
 		return undefined;
 	}
 
 	/**
-	 * List all sessions for a directory.
-	 * @param cwd Working directory (used to compute default session directory)
-	 * @param sessionDir Optional session directory. If omitted, uses default (~/.pi/agent/sessions/<encoded-cwd>/).
-	 * @param onProgress Optional callback for progress updates (loaded, total)
+	 * 列出指定工作目录的全部会话。
+	 * @param cwd 用于推导默认会话目录的工作目录
+	 * @param sessionDir 可选的会话目录，默认为 ~/.pi/agent/sessions/<encoded-cwd>/
+	 * @param onProgress 可选的进度回调，接收已加载数量和总数
 	 */
 	static async list(
 		cwd: string,
@@ -1211,8 +1201,8 @@ export class SessionManager {
 	}
 
 	/**
-	 * List all sessions across all project directories.
-	 * @param onProgress Optional callback for progress updates (loaded, total)
+	 * 列出所有项目目录的会话。
+	 * @param onProgress 可选的进度回调，接收已加载数量和总数
 	 */
 	static async listAll(onProgress?: SessionListProgress, signal?: AbortSignal): Promise<SessionInfo[]>;
 	static async listAll(

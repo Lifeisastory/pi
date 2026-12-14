@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run coding-agent separately from the other Vitest projects and the node:test suites.
+# 将 coding-agent 与其他 Vitest 项目及 node:test 套件分开运行。
 set -euo pipefail
 
 suite="${1:?usage: scripts/test-suite.sh <coding-agent|other>}"
@@ -12,7 +12,7 @@ case "$suite" in
 		exit 2
 		;;
 esac
-# Every project the other suites do not run (names have no spaces).
+# 收集其他套件未覆盖的项目，项目名称中不含空格。
 projects=$("${vitest[@]:0:2}" list --filesOnly --json | node -e '
 	let input = "";
 	process.stdin.on("data", (chunk) => (input += chunk)).on("end", () => {

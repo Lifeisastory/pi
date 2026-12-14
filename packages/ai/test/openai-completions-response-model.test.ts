@@ -2,8 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { complete } from "../src/compat.ts";
 import type { Model } from "../src/types.ts";
 
-// Router/virtual ids (e.g. OpenRouter `auto`) keep `model` pinned to the
-// requested id and surface the routed concrete id on `responseModel`.
+// 路由或虚拟 ID（如 OpenRouter 的 auto）应在 model 中保留请求 ID，
+// 在 responseModel 中给出路由后的实际 ID。
 
 const mockState = vi.hoisted(() => ({
 	chunks: [] as unknown[],

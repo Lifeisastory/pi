@@ -16,7 +16,7 @@ export interface StoreFixture extends AsyncDisposable {
 	flush(): Promise<void>;
 }
 
-/** Shared read-store checks; no raw-measurement or backend-specific persistence assumptions. */
+/** 共用的存储读取检查，不假设后端保存原始测量值或采用特定持久化方式。 */
 export function telemetryStoreConformance(name: string, factory: () => Promise<StoreFixture>): void {
 	describe(name, () => {
 		it("returns only settled traces, complete span snapshots, and detached results", async () => {

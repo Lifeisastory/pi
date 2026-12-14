@@ -41,7 +41,7 @@ function createOutput(): AssistantMessage {
 	};
 }
 
-/** Run one terminal response event carrying `inputTransformations` through the shared stream processor. */
+/** 将一条含 `inputTransformations` 的最终响应事件交给共享的流处理器。 */
 async function processTerminalResponse(
 	inputTransformations: unknown,
 	status: "completed" | "incomplete" = "completed",
@@ -98,7 +98,7 @@ describe("OpenAI Responses reasoning removals", () => {
 	});
 
 	it("ignores turn boundaries, other transformations and malformed reports", async () => {
-		// Models before GPT-5.6 report every earlier turn's reasoning as a turn boundary on each request.
+		// GPT-5.6 之前的模型在每次请求中都会把所有已完成轮次的推理报告为轮次边界。
 		const reports: unknown[] = [
 			undefined,
 			null,

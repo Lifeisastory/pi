@@ -53,7 +53,7 @@ jobs:
           node-version: 22
           cache: npm
 
-      # fd and ripgrep are used by coding-agent tools tests.
+      # coding-agent 的工具测试依赖 fd 和 ripgrep。
       - name: Install system dependencies
         if: runner.os == 'Linux'
         run: |

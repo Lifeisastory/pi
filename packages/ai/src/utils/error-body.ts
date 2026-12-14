@@ -1,30 +1,23 @@
-// Shared normalization for provider HTTP error objects.
-//
-// Endpoints behind a proxy / gateway may return a non-2xx response whose body
-// the provider SDK cannot fold into `error.message`. The SDK error object still
-// carries the HTTP status and the raw/parsed body, but under SDK-specific field
-// names. Provider catch blocks that read only `error.message` therefore drop
-// the body and surface opaque messages like `"403 status code (no body)"` or
-// collapse to `"Unknown: UnknownError"`.
-//
-// `normalizeProviderError` probes the known SDK field shapes (Mistral,
-// `openai`, `@google/genai`, AWS Bedrock) and returns a struct each provider
-// composes into its display string. The `messageCarriesBody` flag captures the
-// Anthropic / `@google/genai` happy path where the SDK already folded the body
-// into the message, so providers can preserve it without double-printing.
+// 统一处理各提供商的 HTTP 错误对象。
+// 代理或网关返回非 2xx 响应时，SDK 可能无法将响应正文合并到 error.message。状态码和正文仍在错误对象中，
+// 但各 SDK 的字段名不同。仅读取 error.message 会丢失正文，
+// 只剩 “403 status code (no body)” 或 “Unknown: UnknownError”。
+// normalizeProviderError 检查 Mistral、openai、@google/genai 和 AWS Bedrock 的已知字段并返回统一结构，
+// 供提供商拼接展示文本。Anthropic 和 @google/genai 常将正文并入消息，
+// messageCarriesBody 可避免重复展示。
 
 import { ownedSlice } from "./text.ts";
 
 export const MAX_PROVIDER_ERROR_BODY_CHARS = 4000;
 
 export interface NormalizedProviderError {
-	/** HTTP status code, when one could be extracted from the SDK error object. */
+	/** 从 SDK 错误对象中提取的 HTTP 状态码，可能缺失。 */
 	status?: number;
-	/** Raw HTTP body reason, already trimmed and truncated to the cap. */
+	/** HTTP 正文中的原始错误原因，已去除首尾空白并按上限截断。 */
 	body?: string;
-	/** `error.message`, or `safeJsonStringify(error)` for a non-`Error` throw. */
+	/** 取 `error.message`。抛出非 `Error` 值时取 `safeJsonStringify(error)`。 */
 	message: string;
-	/** True when `message` already contains the body (no separate body to add). */
+	/** `message` 已含正文、无需再追加时为 true。 */
 	messageCarriesBody: boolean;
 }
 
@@ -59,11 +52,9 @@ export function normalizeProviderError(error: unknown): NormalizedProviderError 
 const MAX_CAUSE_DEPTH = 5;
 
 /**
- * Connection-level failures carry no status or body, and SDKs replace the
- * reason with a generic message (`openai`: `"Connection error."`). The real
- * reason sits in the `cause` chain, often two levels deep (undici's
- * `"fetch failed"` wraps `connect ECONNREFUSED ...`). Append the deepest
- * cause so callers that surface only the message keep the reason.
+ * 连接层故障不含状态码或正文，SDK 常用通用消息代替真实原因（如 `openai` 的 “Connection error.”）。
+ * 真实原因往往在两层 `cause` 之后，如 undici 的 “fetch failed” 包装了 connect ECONNREFUSED。
+ * 附上最深层原因，使只展示消息的调用方也能看到它。
  */
 export function withCauseDetail(error: Error): string {
 	let deepest: Error | undefined;
@@ -83,9 +74,7 @@ export function withCauseDetail(error: Error): string {
 }
 
 /**
- * Probe the HTTP status, first numeric hit wins, in SDK-field order:
- * `statusCode` (Mistral) → `status` (`openai`, `@google/genai`) →
- * `$metadata.httpStatusCode` (Bedrock) → `$response.statusCode` (Bedrock).
+ * 依次从 Mistral 的 `statusCode`、`openai` 和 `@google/genai` 的 `status`、Bedrock 的 `$metadata.httpStatusCode` 和 `$response.statusCode` 提取首个数值状态码。
  */
 function extractStatus(error: SdkErrorShape): number | undefined {
 	if (typeof error.statusCode === "number") return error.statusCode;
@@ -96,11 +85,9 @@ function extractStatus(error: SdkErrorShape): number | undefined {
 }
 
 /**
- * Probe the raw body reason, first usable hit wins, in SDK-field order:
- * `body` string (Mistral) → `error` parsed JSON body object (`openai` SDK's
- * `this.error`) → `$response.body` (Bedrock). Empty objects and unread response
- * streams are treated as no body so they do not surface as `"{}"` or serialized
- * stream internals. The chosen body is truncated to the cap.
+ * 依次尝试 Mistral 的 `body` 字符串、`openai` 的 `error` JSON 对象、Bedrock 的 `$response.body`，
+ * 取首个可用正文并限长。
+ * 跳过空对象和尚未读取的响应流，避免显示 {} 或序列化后的流内部状态。
  */
 function extractBody(error: SdkErrorShape): string | undefined {
 	const bodyText = pickBodyText(error);
@@ -125,18 +112,11 @@ function isReadableStreamLike(value: unknown): boolean {
 }
 
 /**
- * Only a PLAIN object counts as an HTTP body. SDK error fields can hold class
- * instances instead of parsed bodies — AWS SDK v3's `$response.body` is an
- * HTTP stream/response wrapper object, and stringifying one produced garbage
- * like `{"_events":...}` as the "body", which then REPLACED `error.message`
- * in the composed display string. `error.message` is where the SDK puts the
- * real deserialized exception text ("Input is too long...", schema validation
- * details, ...), so the one useful string was discarded for noise. A class
- * instance yields no body, `messageCarriesBody` stays true, and the real
- * message survives. Complements the `pipe` sniffing above: web
- * ReadableStreams (pipeTo/pipeThrough, no `pipe`) and non-stream SDK wrapper
- * classes fail the prototype check, while parsed JSON bodies (plain objects
- * by construction) still pass.
+ * 只把普通对象作为 HTTP 正文。AWS SDK v3 的 `$response.body` 可能是流或响应包装类实例。
+ * 将它序列化会产生 _events 等内部数据，拼接展示文本时反而覆盖包含真实异常（输入过长、模式验证详情等）的 `error.message`。
+ * 类实例按无正文处理，令 `messageCarriesBody` 保持为 true。原型检查还能补足上方的 `pipe` 检查，
+ * 排除只有 pipeTo、pipeThrough 的 Web ReadableStream 和其他 SDK 包装类，
+ * 同时保留解析自 JSON 的普通对象。
  */
 function isPlainNonEmptyObject(value: unknown): boolean {
 	if (typeof value !== "object" || value === null) return false;
@@ -146,13 +126,8 @@ function isPlainNonEmptyObject(value: unknown): boolean {
 }
 
 /**
- * Compose a display string from a normalized error. When the message already
- * carries the body (Anthropic / `@google/genai` happy path) or no body/status
- * was extracted, the message is returned unchanged. Otherwise the status and
- * body are surfaced, with an optional provider prefix.
- *
- * - no prefix: `"<status>: <body>"`
- * - prefix:    `"<prefix> (<status>): <body>"`
+ * 生成可展示的错误文本。消息已含正文（常见于 Anthropic 和 `@google/genai`）或未提取到正文和状态码时原样返回消息。
+ * 否则返回“<状态码>: <正文>”，有提供商前缀时为“<前缀> (<状态码>): <正文>”。
  */
 export function formatProviderError(norm: NormalizedProviderError, prefix?: string): string {
 	if (norm.messageCarriesBody || norm.status === undefined || norm.body === undefined) {

@@ -1,8 +1,6 @@
-// Retained heap of 3,200 distinct compiled schemas per candidate. Each candidate runs in its own process with
-// --expose-gc: the schemas and values are built before the baseline, every library's returned validator is kept,
-// and the heap is read after forced collections, once after compiling and once after checking each value 3 times
-// (when libraries that compile lazily, like omptype, have compiled).
-// Run: node test/bench/memory.ts [--json <file>]
+// 比较各库编译 3200 个不同模式后仍占用的堆内存。各库在独立进程中启用 --expose-gc，先生成模式和值再测量基线，
+// 保留每个库返回的验证器。编译后以及每个值检查三次后各强制回收一次再读取堆大小，以覆盖 omptype 等延迟编译的库。
+// 运行 node test/bench/memory.ts [--json <file>]。
 
 import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
@@ -11,7 +9,7 @@ import { corpus } from "./corpus.ts";
 
 const COUNT = Number(process.env.COUNT ?? 3200);
 
-/** MB retained by the schemas themselves, and by each candidate after compiling and after checking. */
+/** 以 MB 记录模式本身、各库编译后及检查后的常驻内存。 */
 export interface MemoryResults {
 	readonly count: number;
 	readonly schemasMB: number;
@@ -53,7 +51,7 @@ function measure(name: string): void {
 		for (let i = 0; i < 4; i++) gc();
 		return process.memoryUsage().heapUsed;
 	};
-	// Warm the library's own code on another corpus, so its lazily compiled functions are not counted.
+	// 先用另一组样本预热库本身，排除延迟编译库函数带来的内存开销。
 	for (const { schema, value } of corpus(100, 7)) {
 		const { check } = candidate.prepare(schema, { draft: "2020-12" });
 		for (let i = 0; i < 4; i++) check(value);

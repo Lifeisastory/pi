@@ -1,6 +1,6 @@
-// compile(schema, { coerce: true }): coerce() and parse(), the three coercion passes (optional nulls, TypeBox's
-// conversion rules, primitive coercion by type), their order where they conflict, and the guarantees around them.
-// Ports pi-ai's tool argument coercion tests.
+// 测试 compile(schema, { coerce: true }) 提供的 coerce() 和 parse()、
+// 三轮处理（清理可选属性中的 null、TypeBox 转换、按类型转换基本类型值）、规则冲突时的优先级及相关保证。包含从
+// pi-ai 移植的工具参数转换测试。
 
 import Type from "typebox";
 import { describe, expect, expectTypeOf, it } from "vitest";
@@ -24,7 +24,7 @@ function coerce(schema: object, value: unknown): unknown {
 	return compile(schema, { formats, coerce: true }).coerce(value);
 }
 
-/** The coerced `value` property of `{ value }` under an object schema with one required property `value`. */
+/** 用只有必填属性 `value` 的对象模式转换 `{ value }`，取转换后的 `value`。 */
 function coerceValue(schema: unknown, value: unknown): unknown {
 	const root = { type: "object", properties: { value: schema }, required: ["value"] };
 	return (coerce(root, { value }) as { value: unknown }).value;
@@ -126,7 +126,7 @@ describe("validate", () => {
 				expect(result.value).toBe(value);
 				expectTypeOf(result.value).toEqualTypeOf<{ count: number; tags: string[] }>();
 			}
-			// parse() would turn "42" into 42 and "a" into ["a"]; validate() reports both.
+			// parse() 会把 "42" 转成 42，把 "a" 转成 ["a"]。validate() 会报告两处错误。
 			expect(validator.validate({ count: "42", tags: "a" })).toEqual({
 				ok: false,
 				errors: [
@@ -412,7 +412,7 @@ describe("recursive schemas", () => {
 	});
 
 	it("convert and explain a deep value that every branch of a recursive union rejects, in linear time", () => {
-		// Each object branch converts and explains every child: without memoizing per call this is 2^depth work.
+		// 每个对象分支都转换并解释所有子节点。若不在每次调用内缓存结果，工作量将达到 2^depth。
 		const S = {
 			anyOf: [
 				{ type: "object", additionalProperties: { $ref: "#/$defs/S" }, required: ["a"] },

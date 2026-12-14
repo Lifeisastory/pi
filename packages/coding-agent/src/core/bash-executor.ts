@@ -1,9 +1,5 @@
 /**
- * Bash command execution with streaming support and cancellation.
- *
- * This module provides a unified bash execution implementation used by:
- * - AgentSession.executeBash() for interactive and RPC modes
- * - Direct calls from modes that need bash execution
+ * 执行 Bash 命令，支持流式输出和取消。调用方可注入执行环境，输出清理、截断和保存逻辑由此模块统一处理。
  */
 
 import { splitIncompleteAnsiSuffix, stripAnsi } from "../utils/ansi.ts";
@@ -13,38 +9,37 @@ import type { BashOperations } from "./tools/bash.ts";
 import { DEFAULT_MAX_BYTES, truncateTail } from "./tools/truncate.ts";
 
 // ============================================================================
-// Types
+// 类型定义
 // ============================================================================
 
 export interface BashExecutorOptions {
-	/** Callback for streaming output chunks (already sanitized) */
+	/** 逐块接收已清理的输出。 */
 	onChunk?: (chunk: string) => void;
-	/** AbortSignal for cancellation */
+	/** 用于取消命令的 AbortSignal。 */
 	signal?: AbortSignal;
 }
 
 export interface BashResult {
-	/** Combined stdout + stderr output (sanitized, possibly truncated) */
+	/** 合并后的标准输出和标准错误，已清理，可能经过截断。 */
 	output: string;
-	/** Process exit code (undefined if killed/cancelled) */
+	/** 进程退出码。进程被终止或命令被取消时为 undefined。 */
 	exitCode: number | undefined;
-	/** Whether the command was cancelled via signal */
+	/** 命令是否已通过信号取消。 */
 	cancelled: boolean;
-	/** Whether the output was truncated */
+	/** 输出是否被截断。 */
 	truncated: boolean;
-	/** Path to temp file containing full output (if output exceeded truncation threshold and the file could be saved) */
+	/** 输出超过截断阈值且成功保存时，记录完整输出的临时文件路径。 */
 	fullOutputPath?: string;
-	/** Why the full output could not be saved to a temp file (if output exceeded truncation threshold) */
+	/** 输出超过截断阈值且保存失败时，记录失败原因。 */
 	fullOutputError?: string;
 }
 
 // ============================================================================
-// Implementation
+// 执行逻辑
 // ============================================================================
 
 /**
- * Execute a bash command using custom BashOperations.
- * Used for remote execution (SSH, containers, etc.).
+ * 用自定义 BashOperations 执行命令，可用于 SSH 或容器等远程执行场景。
  */
 export async function executeBashWithOperations(
 	command: string,
@@ -59,7 +54,7 @@ export async function executeBashWithOperations(
 
 	let tempFile: OutputFileStream | undefined;
 	let totalBytes = 0;
-	// Output after the command ended (from processes it left running) is not part of its result.
+	// 命令结束后，遗留进程继续写出的内容不计入命令结果。
 	let acceptingOutput = true;
 
 	const ensureTempFile = () => {
@@ -73,24 +68,24 @@ export async function executeBashWithOperations(
 	};
 
 	const decoder = new TextDecoder();
-	// Unfinished escape sequence at the end of the previous chunk, completed by the next chunk.
+	// 保留上一块末尾不完整的转义序列，等下一块补齐。
 	let pendingAnsi = "";
 
 	const appendText = (rawText: string) => {
-		// Sanitize: strip ANSI, replace binary garbage, normalize newlines
+		// 去除 ANSI 序列，替换无效二进制字符，统一换行符。
 		const text = sanitizeBinaryOutput(stripAnsi(rawText)).replace(/\r/g, "");
 		if (!text) {
 			return;
 		}
 
-		// Start writing to temp file if exceeds threshold
+		// 超过阈值后开始写临时文件。
 		if (totalBytes > DEFAULT_MAX_BYTES) {
 			ensureTempFile();
 		}
 
 		tempFile?.write(text);
 
-		// Keep rolling buffer
+		// 滚动保留最近一段输出。
 		outputChunks.push(text);
 		outputBytes += text.length;
 		while (outputBytes > maxOutputBytes && outputChunks.length > 1) {
@@ -99,7 +94,7 @@ export async function executeBashWithOperations(
 			discardedOutput = true;
 		}
 
-		// Stream to callback
+		// 通过回调逐块推送输出。
 		if (options?.onChunk) {
 			options.onChunk(text);
 		}
@@ -125,15 +120,14 @@ export async function executeBashWithOperations(
 	try {
 		({ exitCode } = await operations.exec(command, cwd, { onData, signal: options?.signal }));
 	} catch (err) {
-		// An aborted command still returns the output it produced so far
+		// 命令中止时仍返回已产生的输出。
 		if (!options?.signal?.aborted) {
 			acceptingOutput = false;
 			await tempFile?.close();
 			throw err;
 		}
 	}
-	// The result is decided when the command ends: closing the file below takes time, and an abort or
-	// output during it must not change the result.
+	// 命令结束时就确定结果。下方关闭文件需要时间，期间收到的中止信号或额外输出都不应再改变结果。
 	acceptingOutput = false;
 	const cancelled = options?.signal?.aborted ?? false;
 
@@ -143,7 +137,7 @@ export async function executeBashWithOperations(
 	if (truncationResult.truncated) {
 		ensureTempFile();
 	}
-	// A failed file is dropped: the result keeps the in-memory tail without a path.
+	// 保存失败时丢弃文件，结果只保留内存中的末尾内容，不返回路径。
 	const saved = await tempFile?.close();
 	const truncated = discardedOutput || truncationResult.truncated;
 
@@ -153,8 +147,7 @@ export async function executeBashWithOperations(
 		cancelled,
 		truncated,
 		fullOutputPath: saved?.kind === "saved" ? saved.path : undefined,
-		// The file opens on raw bytes, before ANSI codes and carriage returns are stripped, so it can fail
-		// for output that turns out not to be truncated; nothing is missing then.
+		// 是否打开文件由原始字节数决定。去掉 ANSI 序列和回车后，输出可能无需截断，此时即使写文件失败也没有内容丢失。
 		...(truncated && saved?.kind === "failed" ? { fullOutputError: saved.error } : {}),
 	};
 }

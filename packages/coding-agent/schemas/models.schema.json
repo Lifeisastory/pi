@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://pi.dev/schemas/models.schema.json",
-  "$comment": "This file is generated from TypeScript source. Do not edit it manually; run npm run generate:schemas.",
+  "$comment": "此文件由 TypeScript 源码生成，请运行 npm run generate:schemas 重新生成，勿手动编辑。",
   "type": "object",
   "required": [
     "providers"
@@ -19,12 +19,12 @@
             "name": {
               "type": "string",
               "minLength": 1,
-              "description": "Display name."
+              "description": "显示名称。"
             },
             "baseUrl": {
               "type": "string",
               "minLength": 1,
-              "description": "API base URL. Also applies to the provider's built-in models."
+              "description": "API 基础地址，也适用于该提供商的内置模型。"
             },
             "api": {
               "anyOf": [
@@ -45,7 +45,7 @@
             "apiKey": {
               "type": "string",
               "minLength": 1,
-              "description": "Literal key, \"$NAME\" environment interpolation, or \"!command\" output."
+              "description": "可直接填写密钥，用 \"$NAME\" 引用环境变量，或用 \"!command\" 获取命令输出。"
             },
             "headers": {
               "type": "object",
@@ -54,16 +54,16 @@
                   "type": "string"
                 }
               },
-              "description": "Request headers. Values resolve like apiKey."
+              "description": "请求头。字段值的解析方式与 apiKey 相同。"
             },
             "compat": {
               "$ref": "#/$defs/ProviderCompat",
-              "description": "Provider and model compatibility overrides."
+              "description": "提供商和模型的兼容性覆盖配置。"
             },
             "authHeader": {
               "type": "boolean",
               "default": false,
-              "description": "Whether to send the resolved API key as Authorization: Bearer."
+              "description": "是否通过 Authorization 请求头以 Bearer 方式发送解析后的 API 密钥。"
             },
             "models": {
               "type": "array",
@@ -76,12 +76,12 @@
                   "id": {
                     "type": "string",
                     "minLength": 1,
-                    "description": "Model ID sent to the API."
+                    "description": "发送给 API 的模型 ID。"
                   },
                   "name": {
                     "type": "string",
                     "minLength": 1,
-                    "description": "Display name, also matched by --model patterns."
+                    "description": "显示名称，也用于 --model 模式匹配。"
                   },
                   "api": {
                     "anyOf": [
@@ -102,16 +102,16 @@
                   "baseUrl": {
                     "type": "string",
                     "minLength": 1,
-                    "description": "Overrides the provider baseUrl."
+                    "description": "覆盖提供商的 baseUrl。"
                   },
                   "reasoning": {
                     "type": "boolean",
                     "default": false,
-                    "description": "Whether the model supports thinking."
+                    "description": "模型是否支持思考。"
                   },
                   "thinkingLevelMap": {
                     "$ref": "#/$defs/ThinkingLevelMap",
-                    "description": "Provider value sent for each thinking level. A string is sent to the provider; null hides the level. Levels left out use the provider's default value for off through high; xhigh and max are opt-in and only offered when mapped to a string."
+                    "description": "各思考级别对应的提供商参数值。字符串会直接发送给提供商，null 会隐藏该级别。未指定时，off 到 high 使用提供商默认值，xhigh 和 max 仅在映射为字符串时可选。"
                   },
                   "input": {
                     "type": "array",
@@ -133,26 +133,26 @@
                   },
                   "promptCache": {
                     "$ref": "#/$defs/ModelPromptCache",
-                    "description": "Best-effort prompt cache lifetime in seconds for the short and long retention tiers. Pi warms only tiers with a known lifetime."
+                    "description": "短期和长期提示词缓存的预计有效期，单位为秒。pi 仅预热已知有效期的缓存。"
                   },
                   "contextWindow": {
                     "type": "number",
                     "exclusiveMinimum": 0,
                     "default": 128000,
-                    "description": "Context window in tokens."
+                    "description": "上下文窗口大小，单位为 token。"
                   },
                   "maxTokens": {
                     "type": "number",
                     "exclusiveMinimum": 0,
                     "default": 16384,
-                    "description": "Maximum output tokens."
+                    "description": "最大输出 token 数。"
                   },
                   "samplingParams": {
                     "type": "object",
                     "patternProperties": {
                       "^.*$": {}
                     },
-                    "description": "Fields merged into every request body. Applies only to OpenAI-compatible APIs."
+                    "description": "合并到每次请求体中的字段。仅适用于兼容 OpenAI 的 API。"
                   },
                   "samplingParamsByThinkingLevel": {
                     "type": "object",
@@ -200,7 +200,7 @@
                         }
                       }
                     },
-                    "description": "samplingParams per thinking level, merged over samplingParams."
+                    "description": "各思考级别的采样参数，合并到 samplingParams 时覆盖同名字段。"
                   },
                   "headers": {
                     "type": "object",
@@ -209,11 +209,11 @@
                         "type": "string"
                       }
                     },
-                    "description": "Request headers. Values resolve like apiKey."
+                    "description": "请求头。字段值的解析方式与 apiKey 相同。"
                   },
                   "compat": {
                     "$ref": "#/$defs/ProviderCompat",
-                    "description": "Provider and model compatibility overrides."
+                    "description": "提供商和模型的兼容性覆盖配置。"
                   }
                 }
               }
@@ -227,15 +227,15 @@
                     "name": {
                       "type": "string",
                       "minLength": 1,
-                      "description": "Display name, also matched by --model patterns."
+                      "description": "显示名称，也用于 --model 模式匹配。"
                     },
                     "reasoning": {
                       "type": "boolean",
-                      "description": "Whether the model supports thinking."
+                      "description": "模型是否支持思考。"
                     },
                     "thinkingLevelMap": {
                       "$ref": "#/$defs/ThinkingLevelMap",
-                      "description": "Provider value sent for each thinking level. A string is sent to the provider; null hides the level. Levels left out use the provider's default value for off through high; xhigh and max are opt-in and only offered when mapped to a string."
+                      "description": "各思考级别对应的提供商参数值。字符串会直接发送给提供商，null 会隐藏该级别。未指定时，off 到 high 使用提供商默认值，xhigh 和 max 仅在映射为字符串时可选。"
                     },
                     "input": {
                       "type": "array",
@@ -254,19 +254,19 @@
                       "properties": {
                         "input": {
                           "type": "number",
-                          "description": "Input cost in USD per million tokens."
+                          "description": "每百万个输入 token 的费用（美元）。"
                         },
                         "output": {
                           "type": "number",
-                          "description": "Output cost in USD per million tokens."
+                          "description": "每百万个输出 token 的费用（美元）。"
                         },
                         "cacheRead": {
                           "type": "number",
-                          "description": "Cache-read cost in USD per million tokens."
+                          "description": "每百万个缓存读取 token 的费用（美元）。"
                         },
                         "cacheWrite": {
                           "type": "number",
-                          "description": "Cache-write cost in USD per million tokens."
+                          "description": "每百万个缓存写入 token 的费用（美元）。"
                         },
                         "tiers": {
                           "type": "array",
@@ -275,23 +275,23 @@
                             "properties": {
                               "inputTokensAbove": {
                                 "type": "number",
-                                "description": "Use this tier when total request input exceeds this token count."
+                                "description": "请求的输入 token 总数超过此阈值时使用该档价格。"
                               },
                               "input": {
                                 "type": "number",
-                                "description": "Input cost in USD per million tokens."
+                                "description": "每百万个输入 token 的费用（美元）。"
                               },
                               "output": {
                                 "type": "number",
-                                "description": "Output cost in USD per million tokens."
+                                "description": "每百万个输出 token 的费用（美元）。"
                               },
                               "cacheRead": {
                                 "type": "number",
-                                "description": "Cache-read cost in USD per million tokens."
+                                "description": "每百万个缓存读取 token 的费用（美元）。"
                               },
                               "cacheWrite": {
                                 "type": "number",
-                                "description": "Cache-write cost in USD per million tokens."
+                                "description": "每百万个缓存写入 token 的费用（美元）。"
                               }
                             },
                             "required": [
@@ -302,30 +302,30 @@
                               "cacheWrite"
                             ]
                           },
-                          "description": "Request-wide pricing tiers. The highest matching input threshold applies to the full request."
+                          "description": "整个请求的计价档位。取满足条件的最高输入阈值，其对应的价格适用于整个请求。"
                         }
                       }
                     },
                     "promptCache": {
                       "$ref": "#/$defs/ModelPromptCache",
-                      "description": "Best-effort prompt cache lifetime in seconds for the short and long retention tiers. Pi warms only tiers with a known lifetime."
+                      "description": "短期和长期提示词缓存的预计有效期，单位为秒。pi 仅预热已知有效期的缓存。"
                     },
                     "contextWindow": {
                       "type": "number",
                       "exclusiveMinimum": 0,
-                      "description": "Context window in tokens."
+                      "description": "上下文窗口大小，单位为 token。"
                     },
                     "maxTokens": {
                       "type": "number",
                       "exclusiveMinimum": 0,
-                      "description": "Maximum output tokens."
+                      "description": "最大输出 token 数。"
                     },
                     "samplingParams": {
                       "type": "object",
                       "patternProperties": {
                         "^.*$": {}
                       },
-                      "description": "Fields merged into every request body. Applies only to OpenAI-compatible APIs."
+                      "description": "合并到每次请求体中的字段。仅适用于兼容 OpenAI 的 API。"
                     },
                     "samplingParamsByThinkingLevel": {
                       "type": "object",
@@ -373,7 +373,7 @@
                           }
                         }
                       },
-                      "description": "samplingParams per thinking level, merged over samplingParams."
+                      "description": "各思考级别的采样参数，合并到 samplingParams 时覆盖同名字段。"
                     },
                     "headers": {
                       "type": "object",
@@ -382,11 +382,11 @@
                           "type": "string"
                         }
                       },
-                      "description": "Request headers. Values resolve like apiKey."
+                      "description": "请求头。字段值的解析方式与 apiKey 相同。"
                     },
                     "compat": {
                       "$ref": "#/$defs/ProviderCompat",
-                      "description": "Provider and model compatibility overrides."
+                      "description": "提供商和模型的兼容性覆盖配置。"
                     }
                   }
                 }
@@ -403,19 +403,19 @@
       "properties": {
         "input": {
           "type": "number",
-          "description": "Input cost in USD per million tokens."
+          "description": "每百万个输入 token 的费用（美元）。"
         },
         "output": {
           "type": "number",
-          "description": "Output cost in USD per million tokens."
+          "description": "每百万个输出 token 的费用（美元）。"
         },
         "cacheRead": {
           "type": "number",
-          "description": "Cache-read cost in USD per million tokens."
+          "description": "每百万个缓存读取 token 的费用（美元）。"
         },
         "cacheWrite": {
           "type": "number",
-          "description": "Cache-write cost in USD per million tokens."
+          "description": "每百万个缓存写入 token 的费用（美元）。"
         },
         "tiers": {
           "type": "array",
@@ -424,23 +424,23 @@
             "properties": {
               "inputTokensAbove": {
                 "type": "number",
-                "description": "Use this tier when total request input exceeds this token count."
+                "description": "请求的输入 token 总数超过此阈值时使用该档价格。"
               },
               "input": {
                 "type": "number",
-                "description": "Input cost in USD per million tokens."
+                "description": "每百万个输入 token 的费用（美元）。"
               },
               "output": {
                 "type": "number",
-                "description": "Output cost in USD per million tokens."
+                "description": "每百万个输出 token 的费用（美元）。"
               },
               "cacheRead": {
                 "type": "number",
-                "description": "Cache-read cost in USD per million tokens."
+                "description": "每百万个缓存读取 token 的费用（美元）。"
               },
               "cacheWrite": {
                 "type": "number",
-                "description": "Cache-write cost in USD per million tokens."
+                "description": "每百万个缓存写入 token 的费用（美元）。"
               }
             },
             "required": [
@@ -451,7 +451,7 @@
               "cacheWrite"
             ]
           },
-          "description": "Request-wide pricing tiers. The highest matching input threshold applies to the full request."
+          "description": "整个请求的计价档位。取满足条件的最高输入阈值，其对应的价格适用于整个请求。"
         }
       },
       "required": [
@@ -467,7 +467,7 @@
         "maxRequestBytes": {
           "type": "integer",
           "minimum": 1,
-          "description": "Maximum serialized provider request size in bytes."
+          "description": "提供商允许的请求序列化后的最大字节数。"
         },
         "images": {
           "type": "object",
@@ -486,7 +486,7 @@
                 "maxBytes": {
                   "type": "integer",
                   "minimum": 1,
-                  "description": "Maximum base64-encoded payload size in bytes."
+                  "description": "Base64 编码后允许的最大字节数。"
                 },
                 "jpegQuality": {
                   "type": "integer",
@@ -494,17 +494,17 @@
                   "maximum": 100
                 }
               },
-              "description": "Cache-safe resize profile applied before a new image enters conversation history."
+              "description": "新图片写入对话历史前使用的缩放配置，避免后续缩放影响缓存。"
             },
             "maxPerMessage": {
               "type": "integer",
               "minimum": 1,
-              "description": "Maximum images accepted in one provider message."
+              "description": "提供商允许单条消息包含的最大图片数。"
             },
             "maxPerRequest": {
               "type": "integer",
               "minimum": 1,
-              "description": "Maximum images accepted across one provider request."
+              "description": "提供商允许单次请求包含的最大图片总数。"
             }
           }
         }
@@ -528,24 +528,24 @@
       "properties": {
         "supportsStore": {
           "type": "boolean",
-          "description": "Whether the provider supports the store field. Default: auto-detected from URL."
+          "description": "提供商是否支持 store 字段。默认根据 URL 自动判断。"
         },
         "supportsDeveloperRole": {
           "type": "boolean",
-          "description": "Whether the provider supports the developer role instead of system. Defaults are API-specific."
+          "description": "提供商是否支持使用 developer 角色代替 system。默认值取决于 API。"
         },
         "supportsReasoningEffort": {
           "type": "boolean",
-          "description": "Whether the provider supports reasoning_effort. Default: auto-detected from URL."
+          "description": "提供商是否支持 reasoning_effort。默认根据 URL 自动判断。"
         },
         "supportsUsageInStreaming": {
           "type": "boolean",
-          "description": "Whether the provider supports stream_options.include_usage for token usage in streaming responses.",
+          "description": "提供商是否支持通过 stream_options.include_usage 在流式响应中返回 token 用量。",
           "default": true
         },
         "supportsFinishReason": {
           "type": "boolean",
-          "description": "Whether streamed responses include finish_reason. When false, pi infers stop or toolUse when the stream ends.",
+          "description": "流式响应是否包含 finish_reason。若为 false，pi 会在流结束时推断停止原因为 stop 或 toolUse。",
           "default": true
         },
         "maxTokensField": {
@@ -559,31 +559,31 @@
               "const": "max_tokens"
             }
           ],
-          "description": "Which field to use for max tokens. Default: auto-detected from URL."
+          "description": "限制最大 token 数的字段名。默认根据 URL 自动判断。"
         },
         "requiresToolResultName": {
           "type": "boolean",
-          "description": "Whether tool results require the name field. Default: auto-detected from URL."
+          "description": "工具结果是否必须包含 name 字段。默认根据 URL 自动判断。"
         },
         "requiresAssistantAfterToolResult": {
           "type": "boolean",
-          "description": "Whether a user message after tool results requires an assistant message in between. Default: auto-detected from URL."
+          "description": "工具结果和后续用户消息之间是否必须插入一条助手消息。默认根据 URL 自动判断。"
         },
         "requiresNonNullAssistantContent": {
           "type": "boolean",
-          "description": "Whether replayed assistant messages with no text (e.g. tool-call-only messages) must send \"\" instead of null content. Default: false."
+          "description": "回放不含文本的助手消息（如仅含工具调用的消息）时，是否必须将 content 从 null 改为 \"\"。默认为 false。"
         },
         "requiresToolsWithToolHistory": {
           "type": "boolean",
-          "description": "Whether requests without tools must send \"tools\": [] when the conversation contains tool calls or tool results. Needed by some proxies in front of Anthropic, such as older LiteLLM versions. Default: false, the field is omitted."
+          "description": "历史中包含工具调用或结果，但本次请求没有可用工具时，是否必须发送 \"tools\": []。部分 Anthropic 代理（如旧版 LiteLLM）要求此字段。默认为 false，即省略该字段。"
         },
         "requiresThinkingAsText": {
           "type": "boolean",
-          "description": "Whether thinking blocks must be converted to text blocks with <thinking> delimiters. Default: auto-detected from URL."
+          "description": "是否必须将思考块转成由 <thinking> 标签包裹的文本块。默认根据 URL 自动判断。"
         },
         "requiresReasoningContentOnAssistantMessages": {
           "type": "boolean",
-          "description": "Whether all replayed assistant messages must include an empty reasoning_content field when reasoning is enabled. Default: auto-detected from URL."
+          "description": "启用推理时，是否必须为所有回放的助手消息补充空的 reasoning_content 字段。默认根据 URL 自动判断。"
         },
         "thinkingFormat": {
           "anyOf": [
@@ -632,7 +632,7 @@
               "const": "string-thinking"
             }
           ],
-          "description": "Format for reasoning or thinking parameters. When omitted, Pi auto-detects the format from the provider URL. \"openai\" uses reasoning_effort, \"openrouter\" uses reasoning.effort, \"deepseek\" (deprecated alias: \"ant-ling\") uses thinking.type plus reasoning_effort when supported, \"together\" uses reasoning.enabled plus reasoning_effort when supported, \"baseten\" uses configurable chat_template_args plus reasoning_effort when supported, \"zai\" uses thinking.type, \"qwen\" uses top-level enable_thinking, \"qwen-chat-template\" uses chat_template_kwargs.enable_thinking and preserve_thinking, \"chat-template\" uses configurable chat_template_kwargs, and \"string-thinking\" uses top-level thinking."
+          "description": "推理参数格式。省略时根据提供商 URL 自动判断。\"openai\" 使用 reasoning_effort，\"openrouter\" 使用 reasoning.effort，\"deepseek\"（旧别名 \"ant-ling\" 已弃用）使用 thinking.type，\"together\" 使用 reasoning.enabled，\"baseten\" 使用可配置的 chat_template_args。后三种格式在支持时还会发送 reasoning_effort。\"zai\" 使用 thinking.type，\"qwen\" 使用顶层 enable_thinking，\"qwen-chat-template\" 使用 chat_template_kwargs.enable_thinking 和 preserve_thinking，\"chat-template\" 使用可配置的 chat_template_kwargs，\"string-thinking\" 使用顶层 thinking。"
         },
         "chatTemplateKwargs": {
           "type": "object",
@@ -681,7 +681,7 @@
               ]
             }
           },
-          "description": "Kwargs sent as chat_template_kwargs when thinkingFormat is \"chat-template\". Use $var with \"thinking.enabled\", \"thinking.effort\", or \"thinking.budget\" for pi-controlled values."
+          "description": "thinkingFormat 为 \"chat-template\" 时通过 chat_template_kwargs 发送的参数。用 $var 引用由 pi 控制的 \"thinking.enabled\"、\"thinking.effort\" 或 \"thinking.budget\"。"
         },
         "chatTemplateArgs": {
           "type": "object",
@@ -730,19 +730,19 @@
               ]
             }
           },
-          "description": "Arguments sent as chat_template_args when thinkingFormat is \"baseten\". Use $var with \"thinking.enabled\", \"thinking.effort\", or \"thinking.budget\" for pi-controlled values."
+          "description": "thinkingFormat 为 \"baseten\" 时通过 chat_template_args 发送的参数。用 $var 引用由 pi 控制的 \"thinking.enabled\"、\"thinking.effort\" 或 \"thinking.budget\"。"
         },
         "openRouterRouting": {
           "type": "object",
           "properties": {
             "allow_fallbacks": {
               "type": "boolean",
-              "description": "Whether to allow backup providers to serve requests.",
+              "description": "是否允许备用提供商处理请求。",
               "default": true
             },
             "require_parameters": {
               "type": "boolean",
-              "description": "Whether to filter providers to only those that support all parameters in the request.",
+              "description": "是否仅选择支持本次请求所有参数的提供商。",
               "default": false
             },
             "data_collection": {
@@ -756,44 +756,44 @@
                   "const": "allow"
                 }
               ],
-              "description": "Data collection setting. \"allow\": allow providers that may store or train on data. \"deny\": only use providers that do not collect user data.",
+              "description": "数据收集策略。\"allow\" 允许提供商存储数据或用于训练，\"deny\" 仅选择不收集用户数据的提供商。",
               "default": "allow"
             },
             "zdr": {
               "type": "boolean",
-              "description": "Whether to restrict routing to only ZDR (Zero Data Retention) endpoints."
+              "description": "是否仅路由到零数据留存（ZDR）端点。"
             },
             "enforce_distillable_text": {
               "type": "boolean",
-              "description": "Whether to restrict routing to only models that allow text distillation."
+              "description": "是否仅路由到允许文本蒸馏的模型。"
             },
             "order": {
               "type": "array",
               "items": {
                 "type": "string"
               },
-              "description": "An ordered list of provider names or slugs to try in sequence, falling back to the next if unavailable."
+              "description": "按尝试顺序列出的提供商名称或标识符。某个提供商不可用时，依次尝试下一个。"
             },
             "only": {
               "type": "array",
               "items": {
                 "type": "string"
               },
-              "description": "List of provider names or slugs to exclusively allow for this request."
+              "description": "本次请求仅允许使用的提供商名称或标识符列表。"
             },
             "ignore": {
               "type": "array",
               "items": {
                 "type": "string"
               },
-              "description": "List of provider names or slugs to skip for this request."
+              "description": "本次请求要跳过的提供商名称或标识符列表。"
             },
             "quantizations": {
               "type": "array",
               "items": {
                 "type": "string"
               },
-              "description": "A list of quantization levels to filter providers by, for example [\"fp16\", \"bf16\", \"fp8\", \"fp6\", \"int8\", \"int4\", \"fp4\", \"fp32\"]."
+              "description": "用于筛选提供商的量化级别列表，例如 [\"fp16\", \"bf16\", \"fp8\", \"fp6\", \"int8\", \"int4\", \"fp4\", \"fp32\"]。"
             },
             "sort": {
               "anyOf": [
@@ -805,7 +805,7 @@
                   "properties": {
                     "by": {
                       "type": "string",
-                      "description": "The sorting metric, such as \"price\", \"throughput\", or \"latency\"."
+                      "description": "排序指标，例如 \"price\"、\"throughput\" 或 \"latency\"。"
                     },
                     "partition": {
                       "anyOf": [
@@ -816,13 +816,13 @@
                           "type": "null"
                         }
                       ],
-                      "description": "Partitioning strategy: \"model\" or \"none\".",
+                      "description": "分组策略，可选 \"model\" 或 \"none\"。",
                       "default": "model"
                     }
                   }
                 }
               ],
-              "description": "Sorting strategy. Can be a string such as \"price\", \"throughput\", or \"latency\", or an object."
+              "description": "排序策略。可填写 \"price\"、\"throughput\" 或 \"latency\" 等字符串，也可填写对象。"
             },
             "max_price": {
               "type": "object",
@@ -836,7 +836,7 @@
                       "type": "string"
                     }
                   ],
-                  "description": "Price per million prompt tokens."
+                  "description": "每百万个提示词 token 的价格。"
                 },
                 "completion": {
                   "anyOf": [
@@ -847,7 +847,7 @@
                       "type": "string"
                     }
                   ],
-                  "description": "Price per million completion tokens."
+                  "description": "每百万个生成 token 的价格。"
                 },
                 "image": {
                   "anyOf": [
@@ -858,7 +858,7 @@
                       "type": "string"
                     }
                   ],
-                  "description": "Price per image."
+                  "description": "每张图片的价格。"
                 },
                 "audio": {
                   "anyOf": [
@@ -869,7 +869,7 @@
                       "type": "string"
                     }
                   ],
-                  "description": "Price per audio unit."
+                  "description": "每个音频单位的价格。"
                 },
                 "request": {
                   "anyOf": [
@@ -880,10 +880,10 @@
                       "type": "string"
                     }
                   ],
-                  "description": "Price per request."
+                  "description": "每次请求的价格。"
                 }
               },
-              "description": "Maximum price per million tokens in USD."
+              "description": "每百万个 token 的最高价格（美元）。"
             },
             "preferred_min_throughput": {
               "anyOf": [
@@ -895,24 +895,24 @@
                   "properties": {
                     "p50": {
                       "type": "number",
-                      "description": "Minimum tokens per second at the 50th percentile."
+                      "description": "最低吞吐量（token/秒）的第 50 百分位数。"
                     },
                     "p75": {
                       "type": "number",
-                      "description": "Minimum tokens per second at the 75th percentile."
+                      "description": "最低吞吐量（token/秒）的第 75 百分位数。"
                     },
                     "p90": {
                       "type": "number",
-                      "description": "Minimum tokens per second at the 90th percentile."
+                      "description": "最低吞吐量（token/秒）的第 90 百分位数。"
                     },
                     "p99": {
                       "type": "number",
-                      "description": "Minimum tokens per second at the 99th percentile."
+                      "description": "最低吞吐量（token/秒）的第 99 百分位数。"
                     }
                   }
                 }
               ],
-              "description": "Preferred minimum throughput in tokens per second. A number applies to p50."
+              "description": "期望的最低吞吐量，单位为 token/秒。直接填写数字时适用于 p50。"
             },
             "preferred_max_latency": {
               "anyOf": [
@@ -924,27 +924,27 @@
                   "properties": {
                     "p50": {
                       "type": "number",
-                      "description": "Maximum latency in seconds at the 50th percentile."
+                      "description": "最长延迟（秒）的第 50 百分位数。"
                     },
                     "p75": {
                       "type": "number",
-                      "description": "Maximum latency in seconds at the 75th percentile."
+                      "description": "最长延迟（秒）的第 75 百分位数。"
                     },
                     "p90": {
                       "type": "number",
-                      "description": "Maximum latency in seconds at the 90th percentile."
+                      "description": "最长延迟（秒）的第 90 百分位数。"
                     },
                     "p99": {
                       "type": "number",
-                      "description": "Maximum latency in seconds at the 99th percentile."
+                      "description": "最长延迟（秒）的第 99 百分位数。"
                     }
                   }
                 }
               ],
-              "description": "Preferred maximum latency in seconds. A number applies to p50."
+              "description": "期望的最长延迟，单位为秒。直接填写数字时适用于 p50。"
             }
           },
-          "description": "OpenRouter provider routing preferences. Controls which upstream providers OpenRouter routes requests to. Sent as the provider field in the OpenRouter API request body. See https://openrouter.ai/docs/guides/routing/provider-selection."
+          "description": "OpenRouter 路由偏好，决定请求发往哪些上游提供商。通过请求体的 provider 字段发送。详见 https://openrouter.ai/docs/guides/routing/provider-selection"
         },
         "vercelGatewayRouting": {
           "type": "object",
@@ -954,21 +954,21 @@
               "items": {
                 "type": "string"
               },
-              "description": "List of provider slugs to exclusively use for this request, for example [\"bedrock\", \"anthropic\"]."
+              "description": "本次请求仅允许使用的提供商标识符，例如 [\"bedrock\", \"anthropic\"]。"
             },
             "order": {
               "type": "array",
               "items": {
                 "type": "string"
               },
-              "description": "List of provider slugs to try in order, for example [\"anthropic\", \"openai\"]."
+              "description": "按尝试顺序排列的提供商标识符，例如 [\"anthropic\", \"openai\"]。"
             }
           },
-          "description": "Vercel AI Gateway routing preferences. Controls which upstream providers the gateway routes requests to. See https://vercel.com/docs/ai-gateway/models-and-providers/provider-options."
+          "description": "Vercel AI Gateway 路由偏好，决定网关将请求转发给哪些上游提供商。详见 https://vercel.com/docs/ai-gateway/models-and-providers/provider-options"
         },
         "zaiToolStream": {
           "type": "boolean",
-          "description": "Whether z.ai supports top-level tool_stream for streaming tool call deltas.",
+          "description": "z.ai 是否支持通过顶层 tool_stream 字段流式返回工具调用增量。",
           "default": false
         },
         "thinkingTokenBudgetField": {
@@ -986,40 +986,40 @@
               "const": "thinking_budget_tokens"
             }
           ],
-          "description": "Top-level request field used to cap reasoning tokens from thinkingBudgets. Reasoning and the answer share max_tokens on these endpoints. \"thinking_token_budget\" is vLLM, \"thinking_budget\" is Qwen, DashScope, or SGLang, and \"thinking_budget_tokens\" is llama.cpp. Off by default and not set on the generated catalog."
+          "description": "根据 thinkingBudgets 限制推理 token 数的顶层请求字段。这些端点的推理和回答共用 max_tokens。vLLM 使用 \"thinking_token_budget\"，Qwen、DashScope 和 SGLang 使用 \"thinking_budget\"，llama.cpp 使用 \"thinking_budget_tokens\"。默认关闭，生成的模型目录未设置此项。"
         },
         "supportsThinkingTokenBudget": {
           "type": "boolean",
-          "description": "Alias for thinkingTokenBudgetField: \"thinking_token_budget\" (vLLM). Prefer thinkingTokenBudgetField.",
+          "description": "等价于将 thinkingTokenBudgetField 设为 \"thinking_token_budget\"（vLLM）。建议直接配置 thinkingTokenBudgetField。",
           "default": false
         },
         "supportsOpenAIGrammarTools": {
           "type": "boolean",
-          "description": "Whether the provider supports OpenAI custom tools with Lark or regex grammar formats. When false, grammar-constrained tools fall back to normal function tools.",
+          "description": "提供商是否支持用 Lark 或正则表达式定义语法的 OpenAI 自定义工具。若为 false，有语法约束的工具会退回普通函数工具。",
           "default": false
         },
         "supportsMidConvoSystemMessages": {
           "type": "boolean",
-          "description": "Whether the exact model accepts system or developer messages after the conversation has started. When false, later system messages are folded into the leading system message.",
+          "description": "模型是否接受对话开始后插入的 system 或 developer 消息。若为 false，后续系统消息会并入开头的系统消息。",
           "default": false
         },
         "supportsMidConvoToolAdditions": {
           "type": "boolean",
-          "description": "Whether system messages can introduce additional tools mid-conversation. Requires supportsMidConvoSystemMessages. The generated catalog enables this for capable models.",
+          "description": "是否允许在对话中通过系统消息添加工具。依赖 supportsMidConvoSystemMessages。生成模型目录时会为支持的模型启用此项。",
           "default": false
         },
         "supportsStrictMode": {
           "type": "boolean",
-          "description": "Whether the provider supports strict tool schemas. Defaults are API-specific."
+          "description": "提供商是否支持严格的工具模式。默认值取决于 API。"
         },
         "cacheControlFormat": {
           "type": "string",
           "const": "anthropic",
-          "description": "Cache control convention for prompt caching. Anthropic applies cache_control markers to the system prompt, last tool definition, and last user, assistant, or tool-result text content."
+          "description": "提示词缓存控制方式。Anthropic 会为系统提示词、最后一个工具定义，以及最后一段用户、助手或工具结果文本加上 cache_control 标记。"
         },
         "sendSessionAffinityHeaders": {
           "type": "boolean",
-          "description": "Whether to send session-affinity data from options.sessionId. Defaults are API-specific."
+          "description": "是否根据 options.sessionId 发送会话亲和性信息。默认值取决于 API。"
         },
         "sessionAffinityFormat": {
           "anyOf": [
@@ -1036,7 +1036,7 @@
               "const": "openrouter"
             }
           ],
-          "description": "Session-affinity header format. Defaults are API-specific or auto-detected."
+          "description": "会话亲和性请求头格式。默认值由 API 决定或自动判断。"
         },
         "promptCacheKeyMode": {
           "anyOf": [
@@ -1053,79 +1053,79 @@
               "const": "disabled"
             }
           ],
-          "description": "Controls the prompt_cache_key request field for openai-completions and openai-responses: auto keeps each API's default, enabled sends it whenever caching is active, disabled never sends it. Default: auto."
+          "description": "控制 openai-completions 和 openai-responses 的 prompt_cache_key 字段。默认值 auto 沿用各 API 的默认行为，enabled 在启用缓存时始终发送，disabled 始终省略。"
         },
         "supportsLongCacheRetention": {
           "type": "boolean",
-          "description": "Whether the provider supports long prompt cache retention. Defaults are API-specific or auto-detected."
+          "description": "提供商是否支持长期保留提示词缓存。默认值由 API 决定或自动判断。"
         },
         "vllmPriority": {
           "type": "number",
-          "description": "vLLM scheduler priority sent as the top-level priority request field. Lower values are handled earlier and the server default is 0. Only meaningful with --scheduling-policy priority. Off by default and not set on the generated catalog."
+          "description": "通过顶层 priority 字段发送的 vLLM 调度优先级。数值越小，处理越早。服务端默认为 0。仅在 --scheduling-policy priority 下生效。默认关闭，生成的模型目录未设置此项。"
         },
         "supportsAdditionalTools": {
           "type": "boolean",
-          "description": "Whether the model supports message-anchored additional_tools input items.",
+          "description": "模型是否支持与消息关联的 additional_tools 输入项。",
           "default": false
         },
         "supportsToolSearch": {
           "type": "boolean",
-          "description": "Whether the model supports client-executed tool search for transcript-anchored additions.",
+          "description": "模型是否支持由客户端执行工具搜索，将新增工具关联到对话记录中的相应位置。",
           "default": false
         },
         "supportsExplicitPromptCacheMode": {
           "type": "boolean",
-          "description": "Whether the model accepts prompt_cache_options. Older OpenAI models reject the parameter.",
+          "description": "模型是否接受 prompt_cache_options。早期 OpenAI 模型会拒绝此参数。",
           "default": false
         },
         "supportsMidConvoEffort": {
           "type": "boolean",
-          "description": "Whether thinking level changes are sent inside the conversation instead of changing the request's effort, so a change keeps the prompt cache. Used by Anthropic Messages and OpenAI Responses.",
+          "description": "切换思考级别时，是否在对话内发送变更，以便保留请求的 effort 和提示词缓存。适用于 Anthropic Messages 和 OpenAI Responses。",
           "default": false
         },
         "supportsMaxOutputTokens": {
           "type": "boolean",
-          "description": "Whether the provider accepts max_output_tokens. Some Codex-protocol gateways reject it.",
+          "description": "提供商是否接受 max_output_tokens。部分使用 Codex 协议的网关会拒绝此字段。",
           "default": true
         },
         "supportsEagerToolInputStreaming": {
           "type": "boolean",
-          "description": "Whether the provider accepts per-tool eager_input_streaming. When false, the Anthropic provider omits tools[].eager_input_streaming and sends the legacy fine-grained-tool-streaming-2025-05-14 beta header for tool-enabled requests.",
+          "description": "提供商是否接受逐个工具设置 eager_input_streaming。若为 false，Anthropic 适配器会省略 tools[].eager_input_streaming，并为启用工具的请求发送旧版 fine-grained-tool-streaming-2025-05-14 测试版请求头。",
           "default": true
         },
         "supportsCacheControlOnTools": {
           "type": "boolean",
-          "description": "Whether the provider supports Anthropic-style cache_control markers on tool definitions. When false, cache_control is omitted from tool parameters. Some Anthropic-compatible providers, such as Fireworks, do not support this field on tools and may reject or ignore it.",
+          "description": "提供商是否支持工具定义中的 Anthropic 风格 cache_control 标记。若为 false，工具参数会省略该字段。Fireworks 等部分兼容 Anthropic 的提供商可能会拒绝或忽略该字段。",
           "default": true
         },
         "supportsTemperature": {
           "type": "boolean",
-          "description": "Whether the model accepts the Anthropic temperature request field. Claude Opus 4.7+ rejects non-default values.",
+          "description": "模型是否接受 Anthropic 请求中的 temperature 字段。Claude Opus 4.7 及以上版本会拒绝非默认值。",
           "default": true
         },
         "forceAdaptiveThinking": {
           "type": "boolean",
-          "description": "Whether to force adaptive thinking (thinking.type: adaptive plus output_config.effort) regardless of model ID. Built-in models that require adaptive thinking set this in generated metadata. Custom Anthropic-compatible providers can set this to true for any model whose upstream requires the adaptive format. Set false to opt out on overridden built-in models.",
+          "description": "是否对所有模型 ID 强制使用自适应思考（thinking.type 为 adaptive，配合 output_config.effort）。需要该格式的内置模型已在生成的元数据中启用此项。兼容 Anthropic 的自定义提供商可按上游要求为任意模型启用此项。覆盖内置模型时可设为 false 以关闭。",
           "default": false
         },
         "allowEmptySignature": {
           "type": "boolean",
-          "description": "Whether to replay empty thinking signatures instead of converting thinking to text.",
+          "description": "是否原样回放空的思考签名，保留思考块的原始格式而不转成文本。",
           "default": false
         },
         "supportsStrictTools": {
           "type": "boolean",
-          "description": "Whether the provider supports Anthropic strict tool schemas. Generated Anthropic models enable it explicitly.",
+          "description": "提供商是否支持 Anthropic 的严格工具模式。生成模型目录时会为 Anthropic 模型显式启用此项。",
           "default": false
         },
         "supportsMidConvoToolChanges": {
           "type": "boolean",
-          "description": "Whether the exact model accepts mid-conversation tool_addition and tool_removal blocks. Requires supportsMidConvoSystemMessages.",
+          "description": "模型是否接受对话中的 tool_addition 和 tool_removal 块。依赖 supportsMidConvoSystemMessages。",
           "default": false
         },
         "supportsMessageThreads": {
           "type": "boolean",
-          "description": "Whether the endpoint supports Anthropic message threads, which let a request with a session id send only the new messages and continue from the previous reply. Default: true for a baseUrl on api.anthropic.com, false otherwise. Set true for gateways that forward the thread request field."
+          "description": "端点是否支持 Anthropic 消息线程。携带会话 ID 的请求可只发送新增消息，从上次回复继续。baseUrl 指向 api.anthropic.com 时默认启用，其他地址默认关闭。转发 thread 请求字段的网关可设为 true。"
         },
         "allowedFallbackModels": {
           "type": "array",
@@ -1149,10 +1149,10 @@
               "model",
               "cost"
             ],
-            "description": "An Anthropic server-side refusal fallback model with local pricing metadata."
+            "description": "Anthropic 服务端在模型拒答时使用的备用模型及其本地计价信息。"
           },
           "maxItems": 3,
-          "description": "Models Anthropic accepts for server-side refusal fallback, with local pricing metadata for returned fallback responses. When absent or empty, callers must omit fallbacks; Anthropic rejects the field for models with no permitted fallback targets."
+          "description": "Anthropic 允许在服务端拒答时切换到的备用模型，以及用于计算备用回复费用的本地价格。列表缺失或为空时必须省略 fallbacks，否则 Anthropic 会拒绝没有可用备用模型的请求。"
         }
       },
       "additionalProperties": true

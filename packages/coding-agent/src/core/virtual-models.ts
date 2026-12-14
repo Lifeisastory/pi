@@ -1,13 +1,11 @@
 /**
- * Virtual models are catalog entries that route each request to a physical model.
+ * 虚拟模型是模型目录中的路由入口，为每个请求选择实体模型。
  *
- * The selection (`model_change`, `agent.state.model`, `ctx.model`) may name a virtual model.
- * Everything below the routing step only sees physical models: providers stream them and
- * assistant messages record them. A virtual model never reaches a provider.
+ * `model_change`、`agent.state.model` 和 `ctx.model` 可以指向虚拟模型。路由完成后，
+ * 提供商只接收实体模型的请求，助手消息也只记录实际响应的实体模型。
  *
- * Virtual models belong to a provider id but are not provider models. `ModelRuntime` keeps them
- * separately and adds them to the provider's catalog with `withVirtualModels()`, so any provider,
- * including one with physical models, can list several virtual models.
+ * 虚拟模型挂在某个提供商 ID 下，由 `ModelRuntime` 单独保存，
+ * 再通过 `withVirtualModels()` 加入该提供商的目录。一个提供商可同时列出实体模型和多个虚拟模型。
  */
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import {
@@ -25,13 +23,13 @@ import {
 } from "@earendil-works/pi-ai";
 import type { SessionEntry } from "./session-manager.ts";
 
-/** API id of virtual catalog entries. Requests for it fail unless routed first. */
+/** 虚拟模型目录项的 API ID。未先路由就发起请求会失败。 */
 export const VIRTUAL_MODEL_API = "pi-virtual";
 
-/** Custom entry type that stores router state on the session branch. */
+/** 用于在会话历史中存储路由状态的自定义记录类型。 */
 export const VIRTUAL_MODEL_STATE_ENTRY = "pi.virtual-model-state";
 
-/** Data of a `pi.virtual-model-state` custom entry. */
+/** `pi.virtual-model-state` 自定义记录的数据。 */
 export interface VirtualModelStateData<TState = unknown> {
 	provider: string;
 	modelId: string;
@@ -41,72 +39,70 @@ export interface VirtualModelStateData<TState = unknown> {
 const THINKING_LEVELS: readonly ModelThinkingLevel[] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
 
 /**
- * Why a request is being routed.
- * - `user`: first request after a message the user wrote (prompt, steering, or follow-up)
- * - `continuation`: any other request in the agent loop, e.g. after tool results or extension messages
- * - `retry`: automatic retry after a failed request, including after compaction for a context overflow
- * - `direct`: a request outside the agent loop, e.g. a compaction summary or an extension call
+ * 本次请求需要路由的原因。
+ * - `user`：收到用户消息（提示、执行中补充的指令或后续消息）后的首次请求。
+ * - `continuation`：智能体循环中的其他请求，例如收到工具结果或扩展消息之后。
+ * - `retry`：失败后自动重试，包括上下文溢出并完成压缩后的重试。
+ * - `direct`：循环之外的请求，例如生成压缩摘要或扩展调用。
  */
 export type ModelRouteReason = "user" | "continuation" | "retry" | "direct";
 
 export interface ModelRouteRequest<TState = unknown> {
-	/** The selected virtual model. */
+	/** 所选的虚拟模型。 */
 	model: Model<Api>;
-	/** The selected thinking level. Its meaning is up to the router. */
+	/** 选定的思考级别，具体含义由路由器决定。 */
 	thinkingLevel: ModelThinkingLevel;
 	reason: ModelRouteReason;
-	/** Physical model and thinking level of the latest successful response in `messages`. */
+	/** `messages` 中最近一次成功响应的实体模型和思考级别。 */
 	previous?: { model: Model<Api>; thinkingLevel?: ModelThinkingLevel };
 	/**
-	 * For `retry`: the failed request, which `messages` no longer contains. `message` carries its
-	 * `stopReason` and `errorMessage`. Absent when the router itself failed.
+	 * `retry` 时传入的失败请求，已从 `messages` 中移除。
+	 * `message` 包含其 `stopReason` 和 `errorMessage`。若路由器自身失败，则无此字段。
 	 */
 	failed?: { model: Model<Api>; thinkingLevel?: ModelThinkingLevel; message: AssistantMessage };
-	/** Router state last returned on this session branch. Undefined before the first state and for `direct` requests. */
+	/** 该会话历史中路由器最近返回的状态。首次产生状态前以及 `direct` 请求中为 undefined。 */
 	state?: TState;
-	/** Conversation for this request, including system messages. */
+	/** 本次请求的对话内容，包含系统消息。 */
 	messages: readonly Message[];
 	signal?: AbortSignal;
 }
 
-/** Physical model and thinking level for one request. */
+/** 单次请求使用的实体模型和思考级别。 */
 export interface ModelRoute<TState = unknown> {
 	model: Model<Api>;
 	thinkingLevel: ModelThinkingLevel;
 	/**
-	 * New router state, stored on the session branch unless it is `request.state` itself. Return
-	 * `request.state` or undefined to keep the current state. Must be JSON-serializable. Ignored for
-	 * `direct` requests.
+	 * 新的路由状态。返回原 `request.state` 对象或 undefined 时保留当前状态，否则写入会话历史。
+	 * 状态必须可序列化为 JSON。`direct` 请求忽略此字段。
 	 */
 	state?: TState;
 }
 
 export interface VirtualModelDefinition<TState = unknown> {
-	/** Provider the virtual model is listed under. May be a provider with physical models. */
+	/** 列出该虚拟模型的提供商，也可同时提供实体模型。 */
 	provider: string;
-	/** Model id. Must not be the id of a physical model of `provider`. */
+	/** 模型 ID，不得与 `provider` 下的实体模型 ID 冲突。 */
 	id: string;
 	name: string;
-	/** Thinking levels offered for selection. Defaults to `["off"]`. */
+	/** 可选的思考级别，默认为 `["off"]`。 */
 	thinkingLevels?: readonly ModelThinkingLevel[];
 	/**
-	 * Limits shown before the first response. Afterwards, Pi uses the limits of the physical model
-	 * that answered. Unset limits are unknown (0).
+	 * 收到首次响应前显示的限制。之后使用实际响应的实体模型限制。未设置的限制按未知值 0 处理。
 	 */
 	contextWindow?: number;
 	maxTokens?: number;
-	/** Input types accepted for selection. Defaults to text and images; routed models without image support get placeholders. */
+	/** 选择模型时接受的输入类型，默认支持文本和图片。路由到不支持图片的模型时，用占位符替代图片。 */
 	input?: ("text" | "image")[];
-	/** Pick the physical model, which must have credentials, and thinking level for one request. */
+	/** 为本次请求选择具有凭据的实体模型和思考级别。 */
 	route(request: ModelRouteRequest<TState>): ModelRoute<TState> | Promise<ModelRoute<TState>>;
 }
 
-/** Whether a model or message names a virtual model. Failed routing leaves the virtual model on its message. */
+/** 判断模型或消息是否指向虚拟模型。路由失败时，消息中仍保留虚拟模型标识。 */
 export function isVirtualModel(model: { api: string }): boolean {
 	return model.api === VIRTUAL_MODEL_API;
 }
 
-/** Latest successful response. Its model is physical: failed or aborted requests, including failed routing, are skipped. */
+/** 查找最近的成功响应。跳过请求失败、中止和路由失败的记录，因此得到的是实体模型。 */
 export function findLatestResponse(messages: readonly AgentMessage[]): AssistantMessage | undefined {
 	for (let i = messages.length - 1; i >= 0; i--) {
 		const message = messages[i];
@@ -118,12 +114,10 @@ export function findLatestResponse(messages: readonly AgentMessage[]): Assistant
 }
 
 /**
- * The model selection a session branch records. A virtual `model_change` holds until the next
- * `model_change`, because responses name the physical models it routed to. Otherwise the latest
- * physical response wins, as in sessions without virtual models. A virtual model that is no longer
- * registered does not hold, so the selection falls back to the physical model that answered last.
+ * 还原会话记录中的模型选择。若最近的 `model_change` 选中虚拟模型，则该选择保持到下次切换，
+ * 因为助手响应只记录路由后的实体模型。其余情况以最近一次实际响应的实体模型为准。若虚拟模型已注销，也回退到最近的实体模型。
  *
- * Only the last `model_change` can hold, so this looks up at most one model in the catalog.
+ * 只有最后一次 `model_change` 可能继续生效，因此至多需要查询一次模型目录。
  */
 export function getBranchSelection(
 	branch: readonly SessionEntry[],
@@ -155,7 +149,7 @@ function findLastModelChange(
 	return undefined;
 }
 
-/** Latest router state a session branch stores for a virtual model. */
+/** 会话历史中为某个虚拟模型保存的最新路由状态。 */
 export function getVirtualModelState(branch: readonly SessionEntry[], provider: string, modelId: string): unknown {
 	for (let i = branch.length - 1; i >= 0; i--) {
 		const entry = branch[i];
@@ -166,7 +160,7 @@ export function getVirtualModelState(branch: readonly SessionEntry[], provider: 
 	return undefined;
 }
 
-/** Build the catalog entry of a virtual model. */
+/** 创建虚拟模型的目录项。 */
 export function createVirtualModel(definition: Omit<VirtualModelDefinition, "route">): Model<Api> {
 	const levels = definition.thinkingLevels ?? ["off"];
 	const thinkingLevelMap: ThinkingLevelMap = {};
@@ -186,7 +180,7 @@ export function createVirtualModel(definition: Omit<VirtualModelDefinition, "rou
 	};
 }
 
-/** Stream for a virtual model that was not routed, e.g. `stream()` with API-specific options. */
+/** 处理尚未路由的虚拟模型流式请求，例如直接向 `stream()` 传入某个 API 的专用选项。 */
 function unroutedStream(model: Model<Api>): AssistantMessageEventStream {
 	return lazyStream(model, async () => {
 		throw new Error(`Virtual model ${model.provider}/${model.id} must be routed before streaming`);
@@ -194,9 +188,8 @@ function unroutedStream(model: Model<Api>): AssistantMessageEventStream {
 }
 
 /**
- * Add virtual models to a provider's catalog. Without a provider, the result is a keyless provider
- * that only lists the virtual models. A virtual model hides a physical chat model with the same id,
- * which a catalog refresh can add after registration. Availability follows the provider's auth.
+ * 向提供商目录添加虚拟模型。没有现成的提供商时，创建只列出虚拟模型且无需密钥的提供商。若注册后刷新目录时出现同名的实体聊天模型，
+ * 虚拟模型会遮蔽它。可用性由提供商的认证状态决定。
  */
 export function withVirtualModels(
 	providerId: string,

@@ -1,5 +1,5 @@
 /**
- * Model resolution, scoping, and initial selection
+ * 解析模型引用、限定候选范围并选择初始模型。
  */
 
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
@@ -15,7 +15,7 @@ import { isValidThinkingLevel } from "../cli/args.ts";
 import { DEFAULT_THINKING_LEVEL } from "./defaults.ts";
 import type { ModelRuntime } from "./model-runtime.ts";
 
-/** Default chat model IDs for providers with built-in chat models. */
+/** 内置聊天模型的提供商所用的默认模型 ID。 */
 export const defaultModelPerProvider: Partial<Record<KnownProvider, string>> = {
 	anthropic: "claude-opus-5-5",
 	openai: "gpt-6.2-sol",
@@ -24,30 +24,28 @@ export const defaultModelPerProvider: Partial<Record<KnownProvider, string>> = {
 
 export interface ScopedModel {
 	model: Model<Api>;
-	/** Thinking level if explicitly specified in pattern (e.g., "model:high"), undefined otherwise */
+	/** 模式中显式指定的思考级别（例如 "model:high"），未指定时为 undefined。 */
 	thinkingLevel?: ThinkingLevel;
 }
 
 /*
- * Model reference resolution. Candidates are collected before a provider is chosen, so catalog order
- * never decides the provider and an ambiguous match is reported instead of falling through to a
- * weaker one.
+ * 先收集全部候选模型，再确定提供商，避免由目录顺序决定结果。若匹配存在歧义，直接报告，不再尝试更弱的匹配。
  */
 
 export interface ModelReferenceRequest {
-	/** Bare model id or `provider/id`, optionally followed by `:<thinking>`. */
+	/** 模型 ID 或 `provider/id`，末尾可附加 `:<thinking>`。 */
 	text: string;
-	/** Only consider models from this provider. */
+	/** 只考虑该提供商的模型。 */
 	provider?: string;
 	/**
-	 * A trailing `:<suffix>` is only considered when the full text matches no model, since ids such as
-	 * OpenRouter's `qwen/qwen3-coder:exacto` contain colons.
-	 * - `none`: the suffix stays part of the id
-	 * - `strict`: a valid thinking level is parsed; any other suffix stays part of the id
-	 * - `lenient`: like `strict`, but an invalid suffix is dropped with a warning
+	 * 只有完整文本未匹配任何模型时，才尝试解析末尾的 `:<suffix>`。模型 ID 本身也可能包含冒号，
+	 * 例如 OpenRouter 的 `qwen/qwen3-coder:exacto`。
+	 * - `none`：后缀始终属于 ID。
+	 * - `strict`：只解析有效的思考级别，其余后缀仍属于 ID。
+	 * - `lenient`：与 `strict` 类似，但会丢弃无效后缀并发出警告。
 	 */
 	thinkingSuffix: "none" | "strict" | "lenient";
-	/** Match id and name substrings when no exact match exists. */
+	/** 精确匹配失败后，按 ID 和名称的子串匹配。 */
 	fuzzy: boolean;
 }
 
@@ -62,16 +60,16 @@ export type ModelReferenceResult =
 	  }
 	| {
 			status: "not-found";
-			/** Set when a provider is explicit or named by a `provider/` prefix, for building a custom model id. */
+			/** 显式指定提供商或使用 `provider/` 前缀时设置，用于构造自定义模型 ID。 */
 			target?: ModelReferenceTarget;
 	  };
 
 export interface ModelReferenceTarget {
 	provider: string;
 	providerModels: [Model<Api>, ...Model<Api>[]];
-	/** Text after the provider prefix as typed, including any `:<suffix>`. */
+	/** 提供商前缀之后的原始输入，包含可能存在的 `:<suffix>`。 */
 	modelText: string;
-	/** `modelText` without a valid thinking suffix (unless `thinkingSuffix` is `none`). */
+	/** 移除有效思考级别后缀后的 `modelText`。若 `thinkingSuffix` 为 `none` 则保留后缀。 */
 	modelId: string;
 	thinkingLevel?: ThinkingLevel;
 }
@@ -89,7 +87,7 @@ function splitProviderPrefix(
 	text: string,
 	models: readonly Model<Api>[],
 ): { provider: string; modelText: string } | undefined {
-	// Provider ids may contain "/" themselves (e.g. URL-derived ids), so match known ids, longest first
+	// 提供商 ID 本身可能含有斜杠，例如由 URL 派生的 ID，因此按长度降序匹配已知 ID。
 	const lowerText = text.toLowerCase();
 	let best: { provider: string; modelText: string } | undefined;
 	for (const { provider } of models) {
@@ -104,8 +102,7 @@ function splitProviderPrefix(
 }
 
 /**
- * `usable` only breaks ties between providers, so a unique match resolves even without credentials
- * (`--api-key` first-time setup).
+ * 仅在多个提供商同时匹配时用 `usable` 决定优先级。唯一匹配即使没有凭据也能解析，便于首次用 `--api-key` 配置。
  */
 export function resolveModelReference(
 	request: ModelReferenceRequest,
@@ -136,7 +133,7 @@ export function resolveModelReference(
 	};
 }
 
-/** Exact `provider/id` or bare id lookup without thinking suffixes or fuzzy matching. */
+/** 按 `provider/id` 或裸 ID 精确查找，不解析思考级别后缀，也不做模糊匹配。 */
 export function findExactModelReferenceMatch(
 	modelReference: string,
 	models: readonly Model<Api>[],
@@ -168,10 +165,10 @@ function resolveText(
 	if (thinking) {
 		const inner = resolveText(thinking.base, request, pool, usable);
 		if (inner.status === "not-found") return inner;
-		// Only use this thinking level if no warning from inner recursion
+		// 仅当内层递归没有发出警告时才采用此思考级别。
 		return { ...inner, thinkingLevel: inner.warning ? undefined : thinking.thinkingLevel };
 	}
-	// Keep an invalid suffix as part of the id and fail, rather than resolve a different model
+	// 保留无效后缀并让匹配失败，以免选中另一个模型。
 	if (request.thinkingSuffix === "strict") return { status: "not-found" };
 	const colonIndex = text.lastIndexOf(":");
 	if (colonIndex === -1) return { status: "not-found" };
@@ -187,11 +184,10 @@ function resolveText(
 }
 
 /**
- * `provider/rest` is only a hint: the whole text may also be a model id on another provider, such as
- * gateway id `zai/glm-5` or commandcode id `xiaomi/mimo-v2.6-pro`. The named provider wins when usable,
- * since that is what the syntax usually means; otherwise a sole usable raw match wins, since the named
- * provider could not serve the request. An unusable named match is still preferred over unusable raw
- * matches, so `--api-key` can set up the named provider.
+ * `provider/rest` 只是一条线索。整段文本也可能是其他提供商的模型 ID，
+ * 例如 gateway 的 `zai/glm-5` 或 commandcode 的 `xiaomi/mimo-v2.6-pro`。
+ * 优先选择显式指定且可用的提供商。若它无法提供服务，则选择按完整 ID 匹配到的唯一可用模型。若都不可用，仍优先选显式提供商，
+ * 以便用 `--api-key` 配置它。
  */
 function selectReference(
 	text: string,
@@ -206,7 +202,7 @@ function selectReference(
 	if (split) {
 		const providerModels = pool.filter((model) => model.provider === split.provider);
 		const lowerModelText = split.modelText.toLowerCase();
-		// The provider's own literal id (OpenRouter's `openrouter/free`) beats its fuzzy matches
+		// 提供商自身的字面 ID（如 OpenRouter 的 `openrouter/free`）优先于其模糊匹配结果。
 		named =
 			providerModels.find((model) => model.id.toLowerCase() === lowerModelText) ??
 			raw.find((model) => model.provider === split.provider) ??
@@ -239,7 +235,7 @@ function selectFuzzy(matches: Model<Api>[], usable: (provider: string) => boolea
 	const pool = usableMatches.length > 0 ? usableMatches : matches;
 	const best = bestFuzzyMatch(pool);
 	if (!best) return undefined;
-	// The same id on several providers would otherwise be decided by catalog order
+	// 否则多个提供商拥有同一 ID 时，选择将取决于目录顺序。
 	const tied = pool.filter((model) => model.id === best.id);
 	if (new Set(tied.map((model) => model.provider)).size === 1) return { status: "resolved", model: best };
 	return {
@@ -249,9 +245,12 @@ function selectFuzzy(matches: Model<Api>[], usable: (provider: string) => boolea
 	};
 }
 
-/** Prefer aliases (`claude-sonnet-4-5`) over dated versions (`claude-sonnet-4-5-20250929`), then the latest. */
+/**
+ * 优先选别名（`claude-sonnet-4-5`），
+ * 其次选日期最新的版本（如 `claude-sonnet-4-5-20250929`）。
+ */
 function bestFuzzyMatch(matches: readonly Model<Api>[]): Model<Api> | undefined {
-	// A provider's rank goes first: "qwen3.8" must not pick llama.cpp's draft model over the preset using it.
+	// 优先按提供商给出的排名排序。例如 "qwen3.8" 应选中使用草稿模型的预设，不能误选 llama.cpp 的草稿模型本身。
 	const lowestRank = Math.min(...matches.map((model) => model.rank ?? 0));
 	const ranked = matches.filter((model) => (model.rank ?? 0) === lowestRank);
 	const aliases = ranked.filter((model) => isAlias(model.id));
@@ -288,10 +287,10 @@ export interface ResolveModelScopeResult {
 }
 
 /**
- * Resolve scope patterns (`--models`, `enabledModels`) to models with optional thinking levels.
+ * 将 `--models` 或 `enabledModels` 中的模式解析为模型及可选的思考级别。
  *
- * Every model in `models` is usable, so credentials cannot choose between providers offering the same
- * id. All of them are added, with a warning so the user can pick one with `provider/id`.
+ * 这里的 `models` 均可用，凭据无法区分提供同一 ID 的多个提供商。
+ * 因此全部纳入并提示用户可用 `provider/id` 指定其中一个。
  */
 export function resolveModelScopeFromModels(
 	patterns: string[],
@@ -317,14 +316,14 @@ export function resolveModelScopeFromModels(
 	};
 
 	for (const pattern of patterns) {
-		// Check if pattern contains glob characters
+		// 检查模式是否含有通配符。
 		if (pattern.includes("*") || pattern.includes("?") || pattern.includes("[")) {
-			// Extract optional thinking level suffix (e.g., "provider/*:high")
+			// 提取可选的思考级别后缀，例如 "provider/*:high"。
 			const thinking = splitThinkingSuffix(pattern);
 			const globPattern = thinking?.base ?? pattern;
 			const thinkingLevel = thinking?.thinkingLevel;
 
-			// Ids such as `bracketed-model[1m]` are not globs
+			// `bracketed-model[1m]` 这样的 ID 不应当作通配模式。
 			const exact = resolveModelReference(
 				{ text: globPattern, thinkingSuffix: "none", fuzzy: false },
 				models,
@@ -336,8 +335,8 @@ export function resolveModelScopeFromModels(
 				matches = exact.candidates;
 				ambiguous(pattern, matches);
 			} else {
-				// Match against "provider/modelId" format OR just model ID
-				// This allows "*sonnet*" to match without requiring "anthropic/*sonnet*"
+				// 同时匹配 "provider/modelId" 和裸 ID，
+				// 允许用 "*sonnet*" 代替 "anthropic/*sonnet*"。
 				matches = models.filter(
 					(m) =>
 						minimatch(`${m.provider}/${m.id}`, globPattern, { nocase: true }) ||
@@ -382,28 +381,23 @@ export interface ResolveCliModelResult {
 	thinkingLevel?: ThinkingLevel;
 	warning: string | undefined;
 	/**
-	 * Error message suitable for CLI display.
-	 * When set, model will be undefined.
+	 * 适合在命令行显示的错误信息。存在错误时 model 为 undefined。
 	 */
 	error: string | undefined;
 }
 
 /**
- * Resolve a single model from CLI flags.
+ * 从命令行参数解析单个模型。支持 `--provider <provider> --model <pattern>`
+ * 和 `--model <provider>/<pattern>`。匹配规则与范围选择相同，
+ * 先精确匹配 ID，再按部分 ID 或名称模糊匹配。
  *
- * Supports:
- * - --provider <provider> --model <pattern>
- * - --model <provider>/<pattern>
- * - Fuzzy matching (same rules as model scoping: exact id, then partial id/name)
- *
- * Note: This does not apply the thinking level by itself, but it may *parse* and
- * return a thinking level from "<pattern>:<thinking>" so the caller can apply it.
+ * 可从 `<pattern>:<thinking>` 解析并返回思考级别，由调用方决定是否应用。
  */
 export function resolveCliModel(options: {
 	cliProvider?: string;
 	cliModel?: string;
 	cliThinking?: ThinkingLevel;
-	/** `--api-key` was supplied for the selected provider. */
+	/** 已为所选提供商指定 `--api-key`。 */
 	inlineApiKey?: boolean;
 	modelRuntime: ModelRuntime;
 }): ResolveCliModelResult {
@@ -413,8 +407,7 @@ export function resolveCliModel(options: {
 		return { model: undefined, warning: undefined, error: undefined };
 	}
 
-	// Important: use *all* models here, not just models with pre-configured auth.
-	// This allows "--api-key" to be used for first-time setup.
+	// 此处必须使用全部模型，包括尚未配置认证的模型，以支持使用 `--api-key` 首次配置。
 	const models = [...modelRuntime.getModels()];
 	if (models.length === 0) {
 		return {
@@ -438,7 +431,7 @@ export function resolveCliModel(options: {
 	const result = resolveModelReference(
 		{ text: cliModel, provider, thinkingSuffix: "strict", fuzzy: true },
 		models,
-		// An inline key goes to whichever provider is selected, so stored credentials must not choose it
+		// 随参数传入的密钥会发给最终选中的提供商，因此不能由已保存的凭据决定选谁。
 		inlineApiKey ? () => false : (providerId) => modelRuntime.hasConfiguredAuth(providerId),
 	);
 	if (result.status === "resolved") {
@@ -470,9 +463,8 @@ export function resolveCliModel(options: {
 		};
 	}
 
-	// Use the thinking level suffix only when --thinking is not explicitly provided; otherwise it
-	// stays part of the custom model id.
-	// e.g. "zai-org/GLM-5.1-FP8:high" → modelId="zai-org/GLM-5.1-FP8", fallbackThinking="high"
+	// 只有未显式指定 --thinking 时才解析思考级别后缀，否则保留它作为自定义模型 ID 的一部分。
+	// 例如 "zai-org/GLM-5.1-FP8:high" 可拆为 modelId="zai-org/GLM-5.1-FP8" 和 fallbackThinking="high"。
 	const modelId = cliThinking ? target.modelText : target.modelId;
 	const fallbackThinking = cliThinking ? undefined : target.thinkingLevel;
 	const fallbackModel = buildFallbackModel(target.providerModels, modelId);
@@ -492,10 +484,10 @@ export interface InitialModelResult {
 }
 
 /**
- * Find the initial model to use based on priority:
- * 1. First model from scoped models (if not continuing/resuming)
- * 2. Saved default from settings
- * 3. First available model with valid API key
+ * 按优先级选择初始模型。
+ * 1. 新会话优先使用限定范围内的首个模型。
+ * 2. 尝试设置中保存的默认模型。
+ * 3. 选择具备有效 API 密钥的可用模型。
  */
 export async function findInitialModel(options: {
 	scopedModels: ScopedModel[];
@@ -519,7 +511,7 @@ export async function findInitialModel(options: {
 	let model: Model<Api> | undefined;
 	let thinkingLevel: ThinkingLevel = DEFAULT_THINKING_LEVEL;
 
-	// 1. Use first model from scoped models (skip if continuing/resuming)
+	// 1. 选择限定范围内的首个模型，继续或恢复会话时跳过。
 	if (scopedModels.length > 0 && !isContinuing) {
 		const scopedModel = scopedModels[0];
 		const perModel = modelThinkingLevels?.[`${scopedModel.model.provider}/${scopedModel.model.id}`];
@@ -530,7 +522,7 @@ export async function findInitialModel(options: {
 		};
 	}
 
-	// 2. Try saved default from settings if auth is configured.
+	// 2. 若已配置认证，尝试设置中保存的默认模型。
 	if (defaultProvider && defaultModelId) {
 		const found = modelRuntime.getModel(defaultProvider, defaultModelId);
 		if (found && modelRuntime.hasConfiguredAuth(found.provider)) {
@@ -545,11 +537,11 @@ export async function findInitialModel(options: {
 		}
 	}
 
-	// 3. Try first available model with valid API key
+	// 3. 查找具备有效 API 密钥的可用模型。
 	const availableModels = [...modelRuntime.getAvailableSnapshot()];
 
 	if (availableModels.length > 0) {
-		// Try to find a default model from known providers
+		// 先尝试已知提供商的默认模型。
 		for (const provider of Object.keys(defaultModelPerProvider) as KnownProvider[]) {
 			const defaultId = defaultModelPerProvider[provider];
 			const match = availableModels.find((m) => m.provider === provider && m.id === defaultId);
@@ -558,10 +550,10 @@ export async function findInitialModel(options: {
 			}
 		}
 
-		// If no default found, use first available
+		// 没有找到默认模型时，使用首个可用模型。
 		return { model: availableModels[0], thinkingLevel: DEFAULT_THINKING_LEVEL, fallbackMessage: undefined };
 	}
 
-	// 4. No model found
+	// 4. 没有找到模型。
 	return { model: undefined, thinkingLevel: DEFAULT_THINKING_LEVEL, fallbackMessage: undefined };
 }

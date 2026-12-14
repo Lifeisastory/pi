@@ -1,8 +1,6 @@
 /**
- * Output files: files pi writes so the model can use output it was not shown in full, such as the
- * full text of truncated tool output, binary MCP resources, and images shown by codemode scripts.
- * Every output file is created here, so where they are stored can change in one place. Today they
- * go to the OS temp directory.
+ * 集中管理 Pi 写出的文件，便于模型访问未完整显示的内容，例如被截断的工具输出、二进制资源或脚本生成的图片。
+ * 所有输出文件都在这里创建，目前存入操作系统的临时目录。
  */
 
 import { randomBytes } from "node:crypto";
@@ -11,39 +9,41 @@ import { rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-/** Output can carry private data, so only the user may read the files. */
+/** 输出可能含有私密数据，文件只允许当前用户读取。 */
 const OUTPUT_FILE_MODE = 0o600;
 
-/** A new, unused path: `<dir>/<prefix>-<random hex><extension>`. `extension` includes the dot. */
+/**
+ * 生成尚未使用的新路径，格式为 `<dir>/<prefix>-<随机十六进制串><extension>`，
+ * 其中 `extension` 包含点号。
+ */
 function createOutputFilePath(prefix: string, extension: string): string {
 	return join(tmpdir(), `${prefix}-${randomBytes(8).toString("hex")}${extension}`);
 }
 
-/** Write `data` to a new output file and return its path. */
+/** 将 `data` 写入新的输出文件并返回路径。 */
 export async function writeOutputFile(prefix: string, extension: string, data: string | Uint8Array): Promise<string> {
 	const path = createOutputFilePath(prefix, extension);
-	// `wx` never follows a link someone else placed at the path.
+	// 使用 `wx` 避免跟随其他人在目标位置放置的链接。
 	await writeFile(path, data, { mode: OUTPUT_FILE_MODE, flag: "wx" });
 	return path;
 }
 
-/** Where streamed output ended up: a complete file, or why it could not be saved. */
+/** 记录流式输出最终保存的完整文件或保存失败原因。 */
 export type OutputFileResult = { kind: "saved"; path: string } | { kind: "failed"; error: string };
 
 /**
- * An output file written while output streams in. Open and write failures (full disk, quota, unwritable
- * temp dir) never throw: they arrive later as stream events, and an unhandled one would crash the
- * process. The first failure drops the file instead, and `close()` reports why.
+ * 在接收流式输出的同时写入文件。磁盘满、超出配额或临时目录不可写等打开和写入错误会异步触发流事件，未处理会导致进程崩溃。
+ * 因此不向外抛错，首次失败即丢弃文件，由 `close()` 返回原因。
  */
 export interface OutputFileStream {
-	/** `saved` while writing has not failed; the file is complete only once `close()` resolves. */
+	/** 写入尚未失败时为 `saved`，只有 `close()` 完成后文件才算完整。 */
 	readonly result: OutputFileResult;
 	write(data: string | Uint8Array): void;
-	/** Flush and close the file. Never rejects. */
+	/** 刷新并关闭文件。返回的 Promise 不会被拒绝。 */
 	close(): Promise<OutputFileResult>;
 }
 
-/** Open a new output file for streamed output. */
+/** 为流式输出打开新文件。 */
 export function createOutputFileStream(prefix: string, extension: string): OutputFileStream {
 	const path = createOutputFilePath(prefix, extension);
 	const stream: WriteStream = createWriteStream(path, { mode: OUTPUT_FILE_MODE, flags: "wx" });
@@ -55,23 +55,22 @@ export function createOutputFileStream(prefix: string, extension: string): Outpu
 	});
 	stream.on("error", (cause) => {
 		if (result.kind === "saved") result = { kind: "failed", error: cause.message };
-		// A partial file would pass for the full output. A failed open (`wx` found a file) leaves
-		// the path alone: whatever is there is not ours.
+		// 不保留可能被误认为完整输出的残缺文件。若打开失败（例如 `wx` 遇到已有文件），不得删除目标路径，因为该文件不属于本次操作。
 		if (opened) removed ??= rm(path, { force: true }).catch(() => {});
 	});
-	// `close`, not `finish`: closing the descriptor can still fail (delayed ENOSPC or EDQUOT on quota,
-	// NFS or FUSE file systems), and that error comes after `finish`. It always comes before `close`.
+	// 等待 `close`。即使触发了 `finish`，关闭描述符时仍可能报错，例如配额限制、
+	// NFS 或 FUSE 文件系统延迟报告 ENOSPC 或 EDQUOT。这些错误都先于 `close` 发生。
 	const closed = new Promise<void>((resolve) => stream.once("close", resolve));
 	return {
 		get result() {
 			return result;
 		},
 		write(data) {
-			// Not after a failure, and not after `close()`: a write after `end()` would fail the file.
+			// 写入失败或调用 `close()` 后禁止继续写入，避免 `end()` 后的写入使文件失效。
 			if (result.kind === "saved" && stream.writable) stream.write(data);
 		},
 		async close() {
-			// A stream destroyed by an error is already closing; `end()` would do nothing.
+			// 因错误销毁的流已开始关闭，此时调用 `end()` 不起作用。
 			if (!stream.destroyed) stream.end();
 			await closed;
 			await removed;

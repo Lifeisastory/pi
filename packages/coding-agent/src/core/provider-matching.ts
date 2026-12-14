@@ -1,4 +1,4 @@
-/** Match provider IDs and display names exactly, ignoring case and surrounding whitespace in the reference. */
+/** 精确匹配提供商 ID 和显示名称，忽略大小写和引用文本两端的空白。 */
 export function findMatchingProviders<T extends { id: string; name: string }>(
 	providers: readonly T[],
 	providerRef: string,

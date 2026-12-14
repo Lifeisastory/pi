@@ -1,21 +1,15 @@
 import type { AnyModel } from "./types.ts";
 
 export interface ModelsStoreEntry {
-	/** Persisted models of every type. */
+	/** 持久化保存的各类模型。 */
 	models: readonly AnyModel[];
-	/** Unix timestamp from the remote catalog's Last-Modified header. */
+	/** 远程目录 Last-Modified 响应头对应的 Unix 时间戳。 */
 	lastModified?: number;
-	/** Unix timestamp of the last completed remote check. */
+	/** 最近一次完成远程检查的 Unix 时间戳。 */
 	checkedAt?: number;
-	/**
-	 * Opaque validator from the remote catalog's ETag header, stored verbatim
-	 * (quotes included) and echoed back as If-None-Match.
-	 */
+	/** 远程目录 ETag 响应头中的不透明校验值，连同引号原样保存，并作为 If-None-Match 发回。 */
 	etag?: string;
-	/**
-	 * Where the provider fetched the catalog from, for a provider whose source can change between runs (Radius: its
-	 * gateway's origin). Stored verbatim; the provider ignores a catalog of another source.
-	 */
+	/** 提供商获取目录的来源。不同运行间来源可能改变，例如 Radius 网关的源地址。原样保存，提供商会忽略其他来源的目录。 */
 	source?: string;
 }
 
@@ -23,7 +17,7 @@ export interface ModelsStoreOperationOptions {
 	signal?: AbortSignal;
 }
 
-/** Persistent model catalogs keyed by provider ID. */
+/** 按提供商 ID 索引的持久化模型目录。 */
 export interface ModelsStore {
 	read(providerId: string, options?: ModelsStoreOperationOptions): Promise<ModelsStoreEntry | undefined>;
 	write(providerId: string, entry: ModelsStoreEntry, options?: ModelsStoreOperationOptions): Promise<void>;

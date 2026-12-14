@@ -64,7 +64,7 @@ describe("AuthStorage", () => {
 		expect(await storage.read("anthropic")).toEqual({ type: "api_key", key: "command-key" });
 	});
 
-	// Regression test for #12164: a failed command stays cached until the key is saved again.
+	// #12164 回归测试。命令执行失败后，缓存保留到再次保存密钥为止。
 	test("runs a command-backed key again after it is saved", async () => {
 		const name = `PI_TEST_AUTH_STORAGE_COMMAND_${Date.now()}`;
 		const credential = { type: "api_key" as const, key: `!printenv ${name}` };
@@ -144,7 +144,7 @@ describe("AuthStorage", () => {
 	test("keeps a coalesced reload alive while another credential reader is waiting", async () => {
 		writeAuthJson({ anthropic: { type: "api_key", key: "old" } });
 		const storage = AuthStorage.create(authJsonPath);
-		// Change the file size so the revision changes even with coarse file timestamps (#12190).
+		// 改变文件大小，确保文件时间戳精度较低时修订标记也会变化（#12190）。
 		writeAuthJson({ anthropic: { type: "api_key", key: "newer" } });
 		let grantLock: (() => void) | undefined;
 		const lockGranted = new Promise<void>((resolve) => {
@@ -290,7 +290,7 @@ describe("AuthStorage", () => {
 	});
 
 	describe("Windows EPERM on lock acquisition", () => {
-		// #10801: a delete-pending lock directory on Windows makes mkdir fail with EPERM briefly.
+		// #10801：Windows 上等待删除的锁目录会让 mkdir 短暂报 EPERM。
 		const eperm = () => Object.assign(new Error("operation not permitted"), { code: "EPERM" });
 		const originalPlatform = process.platform;
 		const setPlatform = (platform: NodeJS.Platform) =>
@@ -395,7 +395,7 @@ describe("AuthStorage", () => {
 		expect(existsSync(authJsonPath)).toBe(false);
 	});
 
-	// #11655: aliases of the same auth.json must share one lock.
+	// #11655：同一 auth.json 的不同路径必须共用一把锁。
 	test("a symlinked auth.json path waits for the lock held on the real file", async () => {
 		writeAuthJson({ anthropic: { type: "api_key", key: "stored" } });
 		const aliasPath = join(tempDir, "alias.json");

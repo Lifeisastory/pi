@@ -1,3 +1,5 @@
+// 将 Anthropic 内置模型与 API 密钥认证、按需加载的 Messages 实现绑定。
+
 import { anthropicMessagesApi } from "../api/anthropic-messages.lazy.ts";
 import { envApiKeyAuth } from "../auth/helpers.ts";
 import { createProvider, type Provider } from "../models.ts";

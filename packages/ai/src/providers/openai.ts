@@ -1,3 +1,5 @@
+// 将 OpenAI 内置模型与 API 密钥认证、按需加载的 Responses 实现绑定。
+
 import { openAIResponsesApi } from "../api/openai-responses.lazy.ts";
 import { envApiKeyAuth } from "../auth/helpers.ts";
 import { createProvider, type Provider } from "../models.ts";

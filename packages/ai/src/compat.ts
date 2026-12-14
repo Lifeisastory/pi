@@ -1,13 +1,7 @@
 /**
- * Temporary compatibility entrypoint preserving the old global pi-ai API
- * surface: api-dispatch `stream()`/`complete()` with env API key injection,
- * the api-registry, generated catalog reads (`getModel`/`getModels`/
- * `getProviders`), and per-API lazy stream wrappers.
- *
- * Existing apps switch imports from "@earendil-works/pi-ai" to
- * "@earendil-works/pi-ai/compat" unchanged; new code uses `createModels()`
- * and the provider factories. This module is deleted with the coding-agent
- * ModelManager migration.
+ * 过渡入口保留旧版 pi-ai 全局 API，包括注入环境密钥的 `stream()` 和 `complete()`、API 注册表、生成目录查询（`getModel`、`getModels`、`getProviders`）以及各 API 的按需加载包装器。
+ * 已有应用可将导入路径从 @earendil-works/pi-ai 改为 @earendil-works/pi-ai/compat。
+ * 新代码使用 `createModels()` 和提供商工厂。此模块计划随代码智能体的 ModelManager 迁移一并移除。
  */
 
 export * from "./api/anthropic-messages.lazy.ts";
@@ -41,13 +35,19 @@ import type {
 } from "./types.ts";
 import { normalizeContext } from "./utils/transcript.ts";
 
-/** @deprecated Static catalog read. Use `getBuiltinModel` from "@earendil-works/pi-ai/providers/all" or `Models.getModel()`. */
+/**
+ * @deprecated 静态目录查询。请使用 @earendil-works/pi-ai/providers/all 的 `getBuiltinModel` 或 `Models.getModel()`。
+ */
 export const getModel = getBuiltinModel;
 
-/** @deprecated Static catalog read. Use `getBuiltinModels` from "@earendil-works/pi-ai/providers/all" or `Models.getModels()`. */
+/**
+ * @deprecated 静态目录查询。请使用 @earendil-works/pi-ai/providers/all 的 `getBuiltinModels` 或 `Models.getModels()`。
+ */
 export const getModels = getBuiltinModels;
 
-/** @deprecated Static catalog read. Use `getBuiltinProviders` from "@earendil-works/pi-ai/providers/all" or `Models.getProviders()`. */
+/**
+ * @deprecated 静态目录查询。请使用 @earendil-works/pi-ai/providers/all 的 `getBuiltinProviders` 或 `Models.getProviders()`。
+ */
 export const getProviders = getBuiltinProviders;
 
 export type ApiStreamFunction = (
@@ -165,11 +165,7 @@ const BUILTIN_APIS: [Api, ProviderStreams][] = [
 
 const builtinApiProviderInstances = new Map<Api, ReturnType<typeof getApiProvider>>();
 
-/**
- * Registers the builtin API implementations into the api-registry without
- * clobbering existing entries: compat may load after a test or extension has
- * already registered an override for a builtin api id.
- */
+/** 注册内置 API 实现，保留已有条目。加载兼容入口前，测试或扩展可能已为某个内置 API 注册替代实现。 */
 export function registerBuiltInApiProviders(): void {
 	for (const [api, streams] of BUILTIN_APIS) {
 		if (!getApiProvider(api)) {

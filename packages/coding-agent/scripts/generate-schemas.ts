@@ -17,7 +17,7 @@ const packageDirectory = fileURLToPath(new URL("..", import.meta.url));
 const schemaBaseUrl = "https://pi.dev/schemas";
 const schemaDraft = "https://json-schema.org/draft/2020-12/schema";
 const generatedComment =
-	"This file is generated from TypeScript source. Do not edit it manually; run npm run generate:schemas.";
+	"此文件由 TypeScript 源码生成，请运行 npm run generate:schemas 重新生成，勿手动编辑。";
 
 interface SchemaArtifact {
 	filename: `${string}.schema.json`;
@@ -61,7 +61,7 @@ function splitAnnotations(schema: object): {
 	return { shape, annotations };
 }
 
-/** Replace selected repeated schemas with local references while retaining per-use annotations. */
+/** 将选定的重复模式替换为本地引用，保留各处使用时附加的注解。 */
 function addDefinitions(schema: TSchema, definitions: Readonly<Record<string, TSchema>>): TSchema {
 	const preparedDefinitions = Object.entries(definitions).map(([name, definition]) => {
 		if (!/^[A-Za-z][A-Za-z0-9_-]*$/.test(name)) {

@@ -73,7 +73,7 @@ describe("RuntimeCredentials", () => {
 		expect(await credentials.read("anthropic")).toEqual({ type: "api_key", key: "runtime-key" });
 	});
 
-	// #11692: shutdown waits for an OAuth refresh in progress so the rotated token is not lost.
+	// #11692：关闭时应等待进行中的凭据更新完成，以免丢失新凭据。
 	test("settled waits until pending modifications are written", async () => {
 		const storage = AuthStorage.inMemory({ anthropic: { type: "api_key", key: "old" } });
 		const credentials = new RuntimeCredentials(storage);

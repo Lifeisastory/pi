@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 const packageRoot = fileURLToPath(new URL("..", import.meta.url));
 const sourceEntry = new URL("../src/models.ts", import.meta.url).href;
 
-// Install before linking the static imports, so unused barrel re-exports are checked too.
+// 在链接静态导入前安装，确保也能检查聚合入口中未使用的再导出项。
 const preload = `data:text/javascript,${encodeURIComponent(`
 	import { registerHooks } from "node:module";
 	const forbidden = [

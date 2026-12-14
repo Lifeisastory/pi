@@ -74,7 +74,7 @@ describe("validateToolArguments", () => {
 			{ schema: { type: "boolean" } as Tool["parameters"], input: "false", expected: false },
 			{ schema: { type: "boolean" } as Tool["parameters"], input: 1, expected: true },
 			{ schema: { type: "boolean" } as Tool["parameters"], input: 0, expected: false },
-			// TypeBox's conversion rules come first: null is "null" for a required string.
+			// 优先采用 TypeBox 的转换规则。必填字符串的 null 转为 "null"。
 			{ schema: { type: "string" } as Tool["parameters"], input: null, expected: "null" },
 			{ schema: { type: "string" } as Tool["parameters"], input: true, expected: "true" },
 			{ schema: { type: "null" } as Tool["parameters"], input: "", expected: null },

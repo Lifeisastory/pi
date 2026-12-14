@@ -1,5 +1,5 @@
-// JSON Schema validation (drafts 2020-12 and 7) without eval: compile() builds a schema into plain closures once.
-// The builders return plain JSON Schema objects typed with the values they accept.
+// 无需 eval 即可验证 JSON Schema（草案 2020-12 和 7）。compile()
+// 将模式一次性编译为普通闭包，构造器返回携带合法值类型信息的普通 JSON Schema 对象。
 
 export {
 	type Annotations,

@@ -97,5 +97,5 @@ describe("Anthropic empty thinking signature compat", () => {
 		expect(assistant?.content).toEqual([{ type: "thinking", thinking: "internal reasoning", signature: "" }]);
 	});
 
-	// Regression for #9676: Vercel AI Gateway emits unsigned thinking for translated models.
+	// #9676 回归测试：Vercel AI Gateway 为经协议转换的模型返回未签名的思考内容。
 });

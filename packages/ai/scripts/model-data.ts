@@ -1,3 +1,5 @@
+// 维护模型数据清单，核对提供商集合、目录结构和文件哈希，防止代码和本地数据版本不一致。
+
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -293,8 +295,8 @@ export interface ModelCatalogEntry {
 }
 
 /**
- * Group one provider's typed catalog entries by API and key them by `type:id`,
- * the layout of `src/providers/data/<provider>.json`.
+ * 按 API 分组提供商的各类型目录条目，以 `type:id` 为键，
+ * 对应 `src/providers/data/<provider>.json` 的布局。
  */
 export function groupProviderModelData<T extends ModelCatalogEntry>(
 	providerId: string,

@@ -1,10 +1,8 @@
 import type { ApiKeyAuth } from "./types.ts";
 
 /**
- * Standard api-key auth: a stored credential key wins, otherwise the first
- * set env var resolves. Includes a `login` that prompts for the key.
- * Providers with non-standard resolution (provider env, ambient files, IAM)
- * write their own `ApiKeyAuth`.
+ * 标准 API 密钥认证优先使用已保存的密钥，否则取第一个已设置的环境变量。`login` 会提示输入密钥。
+ * 需要专用环境变量、本地文件或 IAM 等非标准解析方式时，由提供商自行实现 `ApiKeyAuth`。
  */
 export function envApiKeyAuth(name: string, envVars: readonly string[]): ApiKeyAuth {
 	return {

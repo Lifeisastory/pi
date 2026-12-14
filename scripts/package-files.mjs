@@ -1,4 +1,4 @@
-// Cross-platform file operations for package build scripts, using only Node built-ins.
+// 为包构建脚本提供跨平台文件操作，仅使用 Node 内置模块。
 import { chmodSync, cpSync, globSync, mkdirSync, rmSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 

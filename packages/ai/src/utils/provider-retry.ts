@@ -7,11 +7,11 @@ interface ProviderRetryOptions {
 	maxRetries?: number;
 	maxRetryDelayMs?: number;
 	signal?: AbortSignal;
-	/** HTTP statuses that fail at once although the default policy would retry them. */
+	/** 即使默认策略会重试，遇到这些 HTTP 状态码也立即失败。 */
 	noRetryStatuses?: readonly number[];
 	/**
-	 * Called for each attempt that failed with an HTTP status, before the retry decision. SDKs reject non-2xx
-	 * responses, so this is the only place their status and headers reach the caller's `onResponse`.
+	 * 每次请求因 HTTP 状态码失败时，在决定是否重试之前调用。
+	 * SDK 会拒绝非 2xx 响应，因此只有这里能把状态码和响应头传给调用方的 `onResponse`。
 	 */
 	onErrorResponse?: (response: ProviderResponse) => void | Promise<void>;
 }
@@ -29,7 +29,7 @@ function isProviderError(error: unknown): error is ProviderError {
 	);
 }
 
-/** Mirrors the pinned OpenAI/Anthropic SDK retry policy; review when either SDK is upgraded. */
+/** 遵循已锁定版本的 OpenAI 和 Anthropic SDK 的重试策略，升级任一 SDK 时需复核。 */
 function isRetryableProviderError(error: ProviderError): boolean {
 	const shouldRetry = error.headers?.get("x-should-retry");
 	if (shouldRetry === "true") return true;
@@ -105,12 +105,9 @@ function abortableSleep(ms: number, signal?: AbortSignal): Promise<void> {
 }
 
 /**
- * Reproduce the retry behavior used by the OpenAI and Anthropic SDKs while making
- * their backoff sleep interruptible. Their built-in retry timers ignore the
- * request AbortSignal, so callers must invoke the SDK with `maxRetries: 0` and
- * wrap the request with this helper. Provider-requested delays above
- * `maxRetryDelayMs` fail immediately (60 seconds by default); set it to zero to
- * disable the limit.
+ * 沿用 OpenAI 和 Anthropic SDK 的重试策略，改用可中断的退避等待。
+ * SDK 内置重试计时器忽略请求的 AbortSignal，调用时必须设置 `maxRetries: 0` 并由此函数包装请求。
+ * 提供商要求的等待超过 `maxRetryDelayMs` 时立即失败。默认上限为 60 秒，设为 0 可取消限制。
  */
 export async function retryProviderRequest<T>(
 	request: () => Promise<T>,
@@ -121,7 +118,7 @@ export async function retryProviderRequest<T>(
 
 	for (;;) {
 		try {
-			// Each retry is a fresh SDK request, so X-Stainless-Retry-Count remains zero.
+			// 每次重试都是一次新的 SDK 请求，因此 X-Stainless-Retry-Count 始终为零。
 			return await request();
 		} catch (error) {
 			if (options.signal?.aborted) throw createAbortError();

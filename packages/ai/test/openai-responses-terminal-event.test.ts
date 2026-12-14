@@ -225,7 +225,7 @@ async function* createUnfinishedToolCallEvents(): AsyncIterable<ResponseStreamEv
 	} as ResponseStreamEvent;
 }
 
-// llama.cpp omits output_index from every event and sends both done events after all deltas.
+// llama.cpp 在所有事件中省略 output_index，发送完全部增量后再发送两个 done 事件。
 async function* createToolCallsWithoutOutputIndexEvents(): AsyncIterable<ResponseStreamEvent> {
 	const call = (n: string) => ({ type: "function_call", id: `fc_${n}`, call_id: `call_${n}`, name: "bash" });
 	const events = [

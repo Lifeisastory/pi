@@ -214,7 +214,7 @@ describe("AI telemetry", () => {
 		await collectGarbage();
 		const [, span] = telemetry.getSpans();
 		expect(span?.status).toEqual({ status: "error", error: { name: "provider_error", message: "x".repeat(500) } });
-		// A slice of the 4 MB message would keep all of it alive with the span.
+		// 直接切片会使追踪跨度一直持有整条 4 MB 消息。
 		expect(getHeapStatistics().used_heap_size - before).toBeLessThan(2_000_000);
 	});
 

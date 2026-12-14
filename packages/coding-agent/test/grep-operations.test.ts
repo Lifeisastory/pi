@@ -12,7 +12,7 @@ describe("GrepOperations", () => {
 	writeFileSync(join(cwd, "file.txt"), "before\nneedle\nafter\n");
 	afterAll(() => rmSync(cwd, { recursive: true, force: true }));
 
-	// #9276: restoring the public hook must not reintroduce whole-file reads for context.
+	// #9276：恢复公共钩子时不能重新引入为获取上下文而读取整个文件的行为。
 	it.each([
 		{ name: "synchronous", readFile: (_absolutePath: string) => "custom context" },
 		{ name: "asynchronous", readFile: async (_absolutePath: string) => "custom context" },

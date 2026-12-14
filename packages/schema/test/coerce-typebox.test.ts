@@ -1,8 +1,9 @@
-// biome-ignore-all lint/suspicious/noTemplateCurlyInString: TypeBox template literal syntax, as in the original tests.
-// biome-ignore-all lint/correctness/noPrecisionLoss: the original tests' literal, kept as written.
-// TypeBox 1.3.27's Value.Convert tests (test/typebox/runtime/value/convert, MIT, (c) Haydn Paterson), ported to the
-// conversion pass of pi-schema's coercion. Schemas are still built with TypeBox: its schemas are JSON Schema, and the
-// port reads only their JSON structure, never TypeBox's kind marks. Run with vitest.
+// biome-ignore-all lint/suspicious/noTemplateCurlyInString: 沿用原始测试中的 TypeBox 模板字面量语法。
+// biome-ignore-all lint/correctness/noPrecisionLoss: 原始测试使用的字面量，按原样保留。
+// 从 TypeBox 1.3.27 的 Value.Convert
+// 测试（test/typebox/runtime/value/convert，MIT，(c) Haydn
+// Paterson）移植到 pi-schema 的第二轮类型转换。仍用 TypeBox 构建模式。由于其模式符合 JSON
+// Schema，此处只读取 JSON 结构，无需 TypeBox 的类型标记。使用 vitest 运行。
 
 import { Type } from "typebox";
 import { describe, expect, it } from "vitest";
@@ -11,7 +12,7 @@ import { Compiler } from "../src/compiler.ts";
 import { formats } from "../src/formats/index.ts";
 import { compile } from "../src/index.ts";
 
-/** Pass 2 alone, as TypeBox's Value.Convert(schema, value). */
+/** 单独执行第二轮转换，对应 TypeBox 的 Value.Convert(schema, value)。 */
 function convert(schema: unknown, value: unknown): unknown {
 	return new Coercer(new Compiler(schema as object, { formats }, false), schema).convertOnly(value);
 }
@@ -63,7 +64,7 @@ describe("Value.Convert.Any", () => {
 		const R = Value.Convert(T, [1, 2, 3]);
 		Assert.IsEqual(R, [1, 2, 3]);
 	});
-	// Skipped: the schema or the value has no JSON form.
+	// 跳过没有 JSON 表示的模式或值。
 	it.skip("Should Convert 8", () => {
 		const S = Symbol("x-symbol");
 		const T = Type.Symbol();
@@ -89,8 +90,7 @@ describe("Value.Convert.Array", () => {
 		Assert.IsEqual(R, ["1", "3.14", "1", "3.14", "true", "false", "true", "false", "hello"]);
 	});
 	// ------------------------------------------------------------------
-	// Added support for Array coercion
-	//
+	// 支持数组类型转换
 	// https://github.com/sinclairzx81/typebox/issues/1469
 	// ------------------------------------------------------------------
 	it("Should Convert 4", () => {
@@ -179,7 +179,7 @@ describe("Value.Convert.Array", () => {
 		Assert.IsTrue(Value.Check(T, R));
 	});
 	// ------------------------------------------------------------------
-	// Union
+	// 联合类型
 	// ------------------------------------------------------------------
 	it("Should Convert 21", () => {
 		const T = Type.Array(Type.Union([Type.Number(), Type.String()]));
@@ -207,7 +207,7 @@ describe("Value.Convert.Array", () => {
 		Assert.IsTrue(Value.Check(T, R));
 	});
 	// ------------------------------------------------------------------
-	// Embedded Intersect
+	// 嵌套交叉类型
 	// ------------------------------------------------------------------
 	it("Should Convert 26", () => {
 		const T = Type.Array(Type.Intersect([Type.Object({ x: Type.Number() }), Type.Object({ y: Type.Number() })]));
@@ -281,7 +281,7 @@ describe("Value.Convert.Boolean", () => {
 		Assert.IsEqual(R, false);
 	});
 	// ----------------------------------------------------------
-	// Casts
+	// 类型转换
 	// ----------------------------------------------------------
 	it("Should Convert 10", () => {
 		const value = "hello";
@@ -384,7 +384,7 @@ describe("Value.Convert.Boolean", () => {
 		Assert.IsEqual(result, []);
 	});
 	// ------------------------------------------------------------------
-	// Coverage
+	// 测试覆盖范围
 	// ------------------------------------------------------------------
 	it("Should Convert 17", () => {
 		const T = Type.Boolean();
@@ -466,7 +466,7 @@ describe("Value.Convert.Integer", () => {
 		Assert.IsEqual(R, 3);
 	});
 	// ----------------------------------------------------------
-	// Casts
+	// 类型转换
 	// ----------------------------------------------------------
 	it("Should Convert 6", () => {
 		const value = "hello";
@@ -545,7 +545,7 @@ describe("Value.Convert.Intersect", () => {
 		Assert.IsEqual(R, { x: 1, y: 2 });
 	});
 	// ----------------------------------------------------------------
-	// Intersection Complex
+	// 复杂交叉类型
 	// ----------------------------------------------------------------
 	it("Should complex intersect 1", () => {
 		const T = Type.Intersect([Type.Number(), Type.Object({ x: Type.Number() }), Type.Object({ y: Type.Number() })]);
@@ -557,10 +557,10 @@ describe("Value.Convert.Intersect", () => {
 		const R = Value.Convert(T, { x: "3", y: "4" });
 		Assert.IsEqual(R, { x: 3, y: 4 });
 	});
-	// Differs from TypeBox: allOf converts with each member in turn; TypeBox first merges an intersection into one object and drops the number.
+	// 这里的 allOf 依次用每个成员转换，TypeBox 则先将交叉类型合并为单个对象，从而丢弃该数字。
 	it("Should complex intersect 3", () => {
 		const T = Type.Intersect([
-			Type.Number(), // lost in Evaluate
+			Type.Number(), // 在 Evaluate 阶段丢失。
 			Type.Object({ x: Type.Number() }),
 			Type.Object({ y: Type.Number() }),
 		]);
@@ -586,7 +586,7 @@ describe("Value.Convert.Literal", () => {
 		Assert.IsEqual(R, "true");
 	});
 	// ------------------------------------------------------------------
-	// LiteralNumber
+	// 数值字面量
 	// ------------------------------------------------------------------
 	it("LiteralNumber: Should convert 1", () => {
 		const T = Type.Literal(3.14);
@@ -614,7 +614,7 @@ describe("Value.Convert.Literal", () => {
 		Assert.IsEqual(R, true);
 	});
 	// ------------------------------------------------------------------
-	// LiteralBoolean
+	// 布尔字面量
 	// ------------------------------------------------------------------
 	it("LiteralBoolean: Should convert 1", () => {
 		const T = Type.Literal(true);
@@ -652,7 +652,7 @@ describe("Value.Convert.Literal", () => {
 		Assert.IsEqual(R, "2");
 	});
 	// ------------------------------------------------------------------
-	// LiteralBigInt
+	// 大整数字面量
 	// ------------------------------------------------------------------
 	it("LiteralBigInt: Should convert 1", () => {
 		const T = Type.Literal(100n);
@@ -690,7 +690,7 @@ describe("Value.Convert.Literal", () => {
 		Assert.IsEqual(R, "2");
 	});
 	// ------------------------------------------------------------------
-	// LiteralBigInt
+	// 大整数字面量
 	// ------------------------------------------------------------------
 	it("LiteralBigInt: Should convert 1", () => {
 		const T = Type.Literal(100n);
@@ -794,7 +794,7 @@ describe("Value.Convert.Null", () => {
 		Assert.IsEqual(R, null);
 	});
 	// ------------------------------------------------------------------
-	// Coverage
+	// 测试覆盖范围
 	// ------------------------------------------------------------------
 	it("Should Convert 10", () => {
 		const T = Type.Null();
@@ -836,7 +836,7 @@ describe("Value.Convert.Null", () => {
 		const R = Value.Convert(T, undefined);
 		Assert.IsEqual(R, null);
 	});
-	// Skipped: the schema or the value has no JSON form.
+	// 跳过没有 JSON 表示的模式或值。
 	it.skip("Should Convert 18", () => {
 		const T = Type.Null();
 		const S = Symbol("hello");
@@ -872,7 +872,7 @@ describe("Value.Convert.Number", () => {
 		Assert.IsEqual(R, 3.14);
 	});
 	// ----------------------------------------------------------
-	// Casts
+	// 类型转换
 	// ----------------------------------------------------------
 	it("Should Convert 6", () => {
 		const T = Type.Number();
@@ -920,7 +920,7 @@ describe("Value.Convert.Number", () => {
 		Assert.IsEqual(R, []);
 	});
 	// ------------------------------------------------------------------
-	// Coverage
+	// 测试覆盖范围
 	// ------------------------------------------------------------------
 	it("Should Convert 10", () => {
 		const T = Type.Number();
@@ -974,7 +974,7 @@ describe("Value.Convert.Number", () => {
 	});
 	it("Should Convert 20", () => {
 		const T = Type.Number();
-		const R = Value.Convert(T, `90071992547409910n`); // trailing 0 too large
+		const R = Value.Convert(T, `90071992547409910n`); // 末尾多出的 0 使数值过大。
 		Assert.IsEqual(R, "90071992547409910n");
 	});
 });
@@ -1013,8 +1013,7 @@ describe("Value.Convert.Object", () => {
 		Assert.IsEqual(R, { x: 1, y: null });
 	});
 	// ------------------------------------------------------------------
-	// IsOptionalUndefined
-	//
+	// 判断可选属性是否为 undefined（IsOptionalUndefined）
 	// https://github.com/sinclairzx81/typebox/issues/1336#issuecomment-3312808962
 	// ------------------------------------------------------------------
 	it("Should Convert 5", () => {
@@ -1109,7 +1108,7 @@ describe("Value.Convert.String", () => {
 		Assert.IsEqual(R, "12345");
 	});
 	// ----------------------------------------------------------
-	// Casts
+	// 类型转换
 	// ----------------------------------------------------------
 	it("Should Convert 6", () => {
 		const T = Type.String();
@@ -1147,7 +1146,7 @@ describe("Value.Convert.String", () => {
 		Assert.IsEqual(R, []);
 	});
 	// ------------------------------------------------------------------
-	// Coverage
+	// 测试覆盖范围
 	// ------------------------------------------------------------------
 	it("Should Convert 13", () => {
 		const T = Type.String();
@@ -1162,7 +1161,7 @@ describe("Value.Convert.String", () => {
 });
 
 describe("Value.Convert.TemplateLiteral", () => {
-	// Differs from TypeBox: a template literal is a string with a pattern in JSON Schema; TypeBox converts a finite one as a union of literals.
+	// JSON Schema 用带正则表达式的字符串表示模板字面量。TypeBox 会把取值有限的模板字面量视为字面量的联合类型来转换。
 	it("Should Convert 1", () => {
 		const T = Type.TemplateLiteral("${1 | 2 | 3}");
 		const R0 = Value.Convert(T, 1);
@@ -1257,7 +1256,7 @@ describe("Value.Convert.Union", () => {
 		const R2 = Convert(T, { a: "1", b: "2", c: "3" });
 		Assert.IsEqual(R0, { a: 1, c: 2 });
 		Assert.IsEqual(R1, { b: 1, c: 2 });
-		Assert.IsEqual(R2, { a: 1, b: "2", c: 3 }); // note: matching on first
+		Assert.IsEqual(R2, { a: 1, b: "2", c: 3 }); // 注意，匹配的是首个分支。
 	});
 	// ----------------------------------------------------------------
 	// https://github.com/sinclairzx81/typebox/issues/1295

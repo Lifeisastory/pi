@@ -1,4 +1,4 @@
-// Values shared across compiled schemas hold nothing alive: a cached pattern goes once its schemas are collected.
+// 多个已编译模式共享的值不应妨碍垃圾回收。引用正则表达式的模式被回收后，对应缓存也应失效。
 
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
@@ -35,7 +35,7 @@ describe("shared checks", () => {
 		const check = new WeakRef(validators[0].check);
 		validators = undefined;
 		await collectGarbage();
-		// `again` still uses ^unique-0$; the other 49 patterns are gone.
+		// `again` 仍在使用 ^unique-0$，其余 49 个正则表达式均已回收。
 		expect(check.deref()).toBeUndefined();
 		expect(sharedRegexCount()).toBe(before + 1);
 	});

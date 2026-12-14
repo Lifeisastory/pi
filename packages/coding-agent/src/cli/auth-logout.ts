@@ -5,7 +5,7 @@ import { findMatchingProviders } from "../core/provider-matching.ts";
 import { replaceControlCharacters } from "../utils/text.ts";
 import type { AuthOutput } from "./auth-terminal.ts";
 
-/** Dependencies of `runAuthLogout`, injected so tests can capture the output. */
+/** 注入 `runAuthLogout` 所需的依赖，方便测试捕获输出。 */
 export interface AuthLogoutOptions {
 	modelRuntime: ModelRuntime;
 	terminal: AuthOutput;
@@ -15,8 +15,8 @@ export interface AuthLogoutOptions {
 const AUTH_LOGOUT_USAGE = `${APP_NAME} auth logout <provider>`;
 
 /**
- * Run `pi auth logout <provider>`: remove the credential `pi auth login` or /login stored, and return the exit code.
- * Environment variables and models.json config stay, as with /logout.
+ * 执行 `pi auth logout <provider>`，移除已保存的登录凭据并返回退出码。
+ * 保留环境变量和 models.json 中的配置。
  */
 export async function runAuthLogout(args: string[], options: AuthLogoutOptions): Promise<number> {
 	const { modelRuntime, terminal, signal } = options;
@@ -34,7 +34,7 @@ export async function runAuthLogout(args: string[], options: AuthLogoutOptions):
 		return 1;
 	}
 	const provider = findMatchingProviders(modelRuntime.getProviders(), providerRef)[0];
-	// Providers registered by extensions are not loaded here, so their stored credentials match by id alone.
+	// 这里不加载扩展注册的提供商，因此只能按 ID 匹配其保存的凭据。
 	const credential = stored.find((candidate) => candidate.providerId === (provider?.id ?? providerRef));
 	if (!provider && !credential) {
 		terminal.error(`Unknown provider "${replaceControlCharacters(providerRef)}".`);

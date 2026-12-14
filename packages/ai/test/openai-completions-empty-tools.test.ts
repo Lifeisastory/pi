@@ -2,10 +2,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getModel, streamSimple } from "../src/compat.ts";
 import type { Context, Model } from "../src/types.ts";
 
-// Empty tools arrays must NOT be serialized as `tools: []` — some OpenAI-compatible
-// backends (e.g. DashScope / Aliyun Qwen via compatible-mode) reject the request with
-// `"[] is too short - 'tools'"` (HTTP 400) when `--no-tools` produces an empty array.
-// Regression for https://github.com/earendil-works/pi/issues/3649
+// 工具数组为空时必须省略 tools 字段。--no-tools 生成空数组后，
+// 部分兼容 OpenAI 的后端（如阿里云通义千问 DashScope 兼容模式）会拒绝 tools: []，
+// 返回 HTTP 400 和 “[] is too short - 'tools'”。
+// https://github.com/earendil-works/pi/issues/3649
 
 const mockState = vi.hoisted(() => ({
 	lastParams: undefined as unknown,
@@ -194,7 +194,8 @@ describe("openai-completions empty tools handling", () => {
 			tools: [],
 		};
 
-		// Regression for https://github.com/earendil-works/pi/issues/11843
+		// 回归测试见下方问题。
+		// https://github.com/earendil-works/pi/issues/11843
 		it("omits tools by default", async () => {
 			const { compat: _compat, ...baseModel } = getModel("openai", "gpt-4o-mini")!;
 			const model = { ...baseModel, api: "openai-completions" } as const;

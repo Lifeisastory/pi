@@ -1,11 +1,11 @@
-// GC-based measurements for cost guards and leak tests: bytes a function allocates, and collecting garbage on demand.
+// 通过垃圾回收测量函数分配的字节数并按需回收，供成本上限和泄漏测试使用。
 import { GCProfiler, getHeapStatistics, setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
 
 setFlagsFromString("--expose-gc");
 const gc = runInNewContext("gc") as () => void;
 
-/** Run a full garbage collection a few times, yielding in between so finalizers and weak references settle. */
+/** 执行数次完整垃圾回收，期间让出执行权，等待终结器和弱引用处理完成。 */
 export async function collectGarbage(): Promise<void> {
 	for (let round = 0; round < 4; round++) {
 		await new Promise((resolve) => setImmediate(resolve));
@@ -14,9 +14,8 @@ export async function collectGarbage(): Promise<void> {
 }
 
 /**
- * Collects garbage until no reference's target is left or `rounds` rounds of `collectGarbage` passed. Teardown still
- * pending when a case ends (a stream closed on a later tick) can keep a target a few rounds longer on a slow machine;
- * a real retainer keeps it through every round.
+ * 反复执行 `collectGarbage`，直到所有引用的目标均释放或已执行 `rounds` 轮。
+ * 慢机器上，尚未完成的收尾操作（如下一次事件循环才关闭的流）可能让目标多存活几轮，真正的强引用会让目标始终留存。
  */
 export async function collectUntilReleased(references: readonly WeakRef<object>[], rounds = 50): Promise<void> {
 	for (let round = 0; round < rounds && references.some((reference) => reference.deref() !== undefined); round++) {
@@ -24,10 +23,7 @@ export async function collectUntilReleased(references: readonly WeakRef<object>[
 	}
 }
 
-/**
- * Bytes `run` allocates on the JavaScript heap, including garbage collected while it ran: the heap growth plus what
- * every collection during the run freed.
- */
+/** `run` 在 JavaScript 堆上分配的字节数，包含执行期间已回收的垃圾，即堆增量加每次回收释放的空间。 */
 export async function allocatedBytes(run: () => unknown): Promise<number> {
 	gc();
 	const profiler = new GCProfiler();
@@ -43,7 +39,7 @@ export async function allocatedBytes(run: () => unknown): Promise<number> {
 	return after - before + freed;
 }
 
-/** Whether `reference` is collected once nothing else holds its target. */
+/** 没有其他引用持有目标时，检查 `reference` 指向的对象能否被回收。 */
 export async function isCollected(reference: WeakRef<object>): Promise<boolean> {
 	await collectGarbage();
 	return reference.deref() === undefined;

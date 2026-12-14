@@ -1,5 +1,5 @@
 /**
- * Shared diff computation utilities for the edit and similar tools.
+ * edit 等工具共用的差异计算逻辑。
  */
 
 import * as Diff from "diff";
@@ -13,15 +13,13 @@ export function normalizeToLF(text: string): string {
 }
 
 /**
- * Apply replacements matched in `normalizeToLF(originalContent)` to `originalContent` itself.
- * Text outside the replaced ranges keeps its bytes, including its line endings. Line breaks in
- * the new text get the line ending of the line where the replaced range starts. The result,
- * normalized to LF, equals the replacements applied to the normalized content.
+ * 将 `normalizeToLF(originalContent)` 中匹配到的替换应用到 `originalContent` 原文。
+ * 替换范围外的字节和换行符保持原样。新增文本沿用替换起始行的换行符。
+ * 将结果统一为 LF 后，应与直接替换规范化文本得到的结果一致。
  */
 export function applyReplacementsToOriginal(originalContent: string, replacements: TextReplacement[]): string {
-	// Only CRLF changes length when normalizing: the LF of the n-th CRLF (at original offset p) is at
-	// p - n in the normalized text. Adding the number of CRLFs before a normalized offset gives the
-	// original offset, and a range that covers that LF covers the whole CRLF.
+	// 规范化时只有 CRLF 会改变长度。第 n 个 CRLF 的 LF 在原文偏移 p 处，对应规范化文本的 p - n。
+	// 给规范化偏移加上此前的 CRLF 数即可还原原始偏移。覆盖该 LF 的区间也应覆盖完整的 CRLF。
 	let crlfBefore = 0;
 	let nextCrlf = originalContent.indexOf("\r\n");
 	const toOriginal = (offset: number): number => {
@@ -36,9 +34,8 @@ export function applyReplacementsToOriginal(originalContent: string, replacement
 	let endsWithCr = false;
 	const push = (part: string): void => {
 		if (part.length === 0) return;
-		// A CR before a seam and an LF after it would merge into one CRLF line break, for example a kept
-		// lone CR followed by inserted text that starts with LF, or both sides of a deleted range. Adding
-		// an LF turns the CR into a CRLF of its own, so the written file has the line breaks the diff shows.
+		// 拼接处前一个 CR 和后一个 LF 会合成一个换行符。例如保留的单独 CR 遇到以 LF 开头的插入文本，
+		// 或删除区间后两端刚好相接。补一个 LF 使前面的 CR 单独构成 CRLF，确保落盘结果与差异预览中的换行数一致。
 		if (endsWithCr && part[0] === "\n") parts.push("\n");
 		parts.push(part);
 		endsWithCr = part[part.length - 1] === "\r";
@@ -56,9 +53,8 @@ export function applyReplacementsToOriginal(originalContent: string, replacement
 }
 
 /**
- * Line ending of the line containing `offset`: its own LF or CRLF, or that of the line before
- * for an unterminated last line. A lone CR only counts in files without any LF (classic Mac
- * line endings); elsewhere it is more likely a control character inside a line.
+ * 取 `offset` 所在行的 LF 或 CRLF。末行没有换行符时沿用上一行。只有整个文件都不含 LF 时，
+ * 单独的 CR 才视为经典 Mac 换行符，否则更可能是行内控制字符。
  */
 function getLineEndingAt(content: string, offset: number): "\r\n" | "\n" | "\r" {
 	let lineFeed = content.indexOf("\n", offset);
@@ -68,31 +64,29 @@ function getLineEndingAt(content: string, offset: number): "\r\n" | "\n" | "\r" 
 }
 
 /**
- * Normalize text for fuzzy matching. Applies progressive transformations:
- * - Strip trailing whitespace from each line
- * - Normalize smart quotes to ASCII equivalents
- * - Normalize Unicode dashes/hyphens to ASCII hyphen
- * - Normalize special Unicode spaces to regular space
+ * 为模糊匹配依次规范化文本。
+ * - 去除各行末尾的空白。
+ * - 将弯引号转换为对应的 ASCII 引号。
+ * - 将 Unicode 破折号和连字符统一为 ASCII 连字符。
+ * - 将特殊 Unicode 空格转换为普通空格。
  */
 export function normalizeForFuzzyMatch(text: string): string {
 	return (
 		text
 			.normalize("NFKC")
-			// Strip trailing whitespace per line
+			// 逐行去掉行尾空白。
 			.split("\n")
 			.map((line) => line.trimEnd())
 			.join("\n")
-			// Smart single quotes → '
+			// 弯单引号转为 '。
 			.replace(/[\u2018\u2019\u201A\u201B]/g, "'")
-			// Smart double quotes → "
+			// 弯双引号转为 "。
 			.replace(/[\u201C\u201D\u201E\u201F]/g, '"')
-			// Various dashes/hyphens → -
-			// U+2010 hyphen, U+2011 non-breaking hyphen, U+2012 figure dash,
-			// U+2013 en-dash, U+2014 em-dash, U+2015 horizontal bar, U+2212 minus
+			// 各类破折号和连字符统一为 -，包括 U+2010 连字符、U+2011 不换行连字符、U+2012 数字横线、
+			// U+2013 短破折号、U+2014 长破折号、U+2015 水平线和 U+2212 减号。
 			.replace(/[\u2010\u2011\u2012\u2013\u2014\u2015\u2212]/g, "-")
-			// Special spaces → regular space
-			// U+00A0 NBSP, U+2002-U+200A various spaces, U+202F narrow NBSP,
-			// U+205F medium math space, U+3000 ideographic space
+			// 特殊空格统一为普通空格，包括 U+00A0 不换行空格、U+2002 至 U+200A 的各类空格、U+202F 窄不换行空格、
+			// U+205F 中等数学空格和 U+3000 全角空格。
 			.replace(/[\u00A0\u2002-\u200A\u202F\u205F\u3000]/g, " ")
 	);
 }
@@ -113,7 +107,7 @@ interface MatchedEdit {
 	newText: string;
 }
 
-/** Replacement of `matchLength` characters at `matchIndex` with `newText`. */
+/** 将从 `matchIndex` 开始的 `matchLength` 个字符替换为 `newText`。 */
 export type TextReplacement = Pick<MatchedEdit, "matchIndex" | "matchLength" | "newText">;
 
 function getLineSpans(content: string): LineSpan[] {
@@ -164,14 +158,10 @@ function applyReplacements(content: string, replacements: TextReplacement[], off
 }
 
 /**
- * Turn replacements matched against `baseContent` into replacements of
- * `originalContent` that keep unchanged line blocks from the original.
+ * 将基于 `baseContent` 匹配的替换映射回 `originalContent`，保留未改动的原始行。
  *
- * This is useful when `baseContent` is a normalized view of the original. Each
- * replacement is widened to the lines it actually touches, and those touched
- * lines are rewritten from the normalized base; all other lines keep their
- * original text. The actual replacement ranges drive preservation so
- * duplicate normalized lines cannot be aligned to the wrong occurrence.
+ * 若基准文本是原文的规范化副本，就将每次替换扩展到它实际涉及的整行，仅从规范化副本重写这些行。按实际替换区间定位，
+ * 避免内容相同的规范化行被错误对齐。
  */
 function widenReplacementsToLines(
 	originalContent: string,
@@ -214,17 +204,16 @@ function widenReplacementsToLines(
 }
 
 export interface FuzzyMatchResult {
-	/** Whether a match was found */
+	/** 是否找到匹配项。 */
 	found: boolean;
-	/** The index where the match starts (in the content that should be used for replacement) */
+	/** 匹配起点在实际替换所用文本中的下标。 */
 	index: number;
-	/** Length of the matched text */
+	/** 匹配文本的长度。 */
 	matchLength: number;
-	/** Whether fuzzy matching was used (false = exact match) */
+	/** 是否使用模糊匹配，false 表示精确匹配。 */
 	usedFuzzyMatch: boolean;
 	/**
-	 * The content to use for replacement operations.
-	 * When exact match: original content. When fuzzy match: normalized content.
+	 * 用于执行替换的文本。精确匹配时为原文，模糊匹配时为规范化文本。
 	 */
 	contentForReplacement: string;
 }
@@ -237,18 +226,17 @@ export interface Edit {
 export interface AppliedEditsResult {
 	baseContent: string;
 	newContent: string;
-	/** Sorted replacements of `baseContent` that turn it into `newContent` */
+	/** 将 `baseContent` 变换成 `newContent` 的有序替换列表。 */
 	replacements: TextReplacement[];
 }
 
 /**
- * Find oldText in content, trying exact match first, then fuzzy match.
- * When fuzzy matching is used, the returned contentForReplacement is the
- * fuzzy-normalized version of the content (trailing whitespace stripped,
- * Unicode quotes/dashes normalized to ASCII).
+ * 在 content 中查找 oldText，先精确匹配再模糊匹配。
+ * 模糊匹配返回的 contentForReplacement 已去除行尾空白，
+ * 并将 Unicode 引号和破折号等转换为 ASCII 字符。
  */
 export function fuzzyFindText(content: string, oldText: string): FuzzyMatchResult {
-	// Try exact match first
+	// 优先尝试精确匹配。
 	const exactIndex = content.indexOf(oldText);
 	if (exactIndex !== -1) {
 		return {
@@ -260,7 +248,7 @@ export function fuzzyFindText(content: string, oldText: string): FuzzyMatchResul
 		};
 	}
 
-	// Try fuzzy match - work entirely in normalized space
+	// 模糊匹配全程在规范化文本上进行。
 	const fuzzyContent = normalizeForFuzzyMatch(content);
 	const fuzzyOldText = normalizeForFuzzyMatch(oldText);
 	const fuzzyIndex = fuzzyContent.indexOf(fuzzyOldText);
@@ -275,9 +263,7 @@ export function fuzzyFindText(content: string, oldText: string): FuzzyMatchResul
 		};
 	}
 
-	// When fuzzy matching, return offsets in normalized space. Callers can use
-	// the normalized content to compute replacements, then decide how much of
-	// that normalized output should be written back.
+	// 模糊匹配返回规范化文本中的偏移。调用方据此计算替换，再决定哪些规范化后的内容需要写回原文。
 	return {
 		found: true,
 		index: fuzzyIndex,
@@ -332,13 +318,10 @@ function getNoChangeError(path: string, totalEdits: number): Error {
 }
 
 /**
- * Apply one or more exact-text replacements to LF-normalized content.
+ * 对统一为 LF 的文本应用一项或多项替换。
  *
- * All edits are matched against the same original content. Replacements are
- * then applied in reverse order so offsets remain stable. If any edit needs
- * fuzzy matching, the operation runs in fuzzy-normalized content space and then
- * overlays those line-level changes onto the original content so unchanged line
- * blocks keep their original bytes.
+ * 所有编辑都对同一份原文匹配，再按位置倒序应用以保持偏移稳定。若有任意一项需要模糊匹配，则在模糊匹配所用的规范化文本中完成替换，
+ * 再按行覆盖原文，保留未改动行块的原始字节。
  */
 export function applyEditsToNormalizedContent(
 	normalizedContent: string,
@@ -405,7 +388,7 @@ export function applyEditsToNormalizedContent(
 	return { baseContent, newContent, replacements };
 }
 
-/** Generate a standard unified patch. */
+/** 生成标准的统一差异补丁。 */
 export function generateUnifiedPatch(path: string, oldContent: string, newContent: string, contextLines = 4): string {
 	return Diff.createTwoFilesPatch(path, path, oldContent, newContent, undefined, undefined, {
 		context: contextLines,
@@ -414,8 +397,7 @@ export function generateUnifiedPatch(path: string, oldContent: string, newConten
 }
 
 /**
- * Generate a display-oriented diff string with line numbers and context.
- * Returns both the diff string and the first changed line number (in the new file).
+ * 生成带行号和上下文的可读差异，同时返回差异字符串及新文件中首处改动的行号。
  */
 export function generateDiffString(
 	oldContent: string,
@@ -433,7 +415,7 @@ export function generateDiffString(
 	return { diff: output.join("\n"), firstChangedLine };
 }
 
-/** Number of lines as `text.split("\n").length` counts them, without building the array. */
+/** 按 `text.split("\n").length` 的规则统计行数，避免构造数组。 */
 function countLines(text: string): number {
 	return countLineFeeds(text, 0, text.length) + 1;
 }
@@ -446,7 +428,7 @@ function countLineFeeds(text: string, start: number, end: number): number {
 	return count;
 }
 
-/** Format jsdiff line parts as display diff lines, numbering from the given 1-based old and new lines. */
+/** 将 jsdiff 的行片段格式化为可读差异，新旧行号均从给定的编号开始，首行为 1。 */
 function formatDisplayDiff(
 	parts: Diff.ChangeObject<string>[],
 	oldStartLine: number,
@@ -469,19 +451,19 @@ function formatDisplayDiff(
 		}
 
 		if (part.added || part.removed) {
-			// Capture the first changed line (in the new file)
+			// 记录新文件中首处改动的行号。
 			if (firstChangedLine === undefined) {
 				firstChangedLine = newLineNum;
 			}
 
-			// Show the change
+			// 显示变更行。
 			for (const line of raw) {
 				if (part.added) {
 					const lineNum = String(newLineNum).padStart(lineNumWidth, " ");
 					output.push(`+${lineNum} ${line}`);
 					newLineNum++;
 				} else {
-					// removed
+					// 删除行。
 					const lineNum = String(oldLineNum).padStart(lineNumWidth, " ");
 					output.push(`-${lineNum} ${line}`);
 					oldLineNum++;
@@ -489,7 +471,7 @@ function formatDisplayDiff(
 			}
 			lastWasChange = true;
 		} else {
-			// Context lines - only show a few before/after changes
+			// 上下文只显示改动前后的少量行。
 			const nextPartIsChange = i < parts.length - 1 && (parts[i + 1].added || parts[i + 1].removed);
 			const hasLeadingChange = lastWasChange;
 			const hasTrailingChange = nextPartIsChange;
@@ -556,7 +538,7 @@ function formatDisplayDiff(
 					newLineNum++;
 				}
 			} else {
-				// Skip these context lines entirely
+				// 完全跳过这些上下文行。
 				oldLineNum += raw.length;
 				newLineNum += raw.length;
 			}
@@ -568,7 +550,7 @@ function formatDisplayDiff(
 	return { output, firstChangedLine };
 }
 
-/** Display diff and unified patch of an edit, as returned in the edit tool's details. */
+/** 编辑工具在详情中返回的可读差异和统一差异补丁。 */
 export interface EditDiff {
 	diff: string;
 	patch: string;
@@ -576,15 +558,14 @@ export interface EditDiff {
 }
 
 /**
- * Unchanged lines diffed on each side of a replacement. Well above the 4 context lines shown, so jsdiff
- * aligns a change within its window as it would over the whole file.
+ * 每个替换区间两侧参与差异计算的未修改行数。取值远大于实际显示的 4 行上下文，使 jsdiff 在局部窗口内的对齐尽量接近整文件对齐。
  */
 const DIFF_WINDOW_MARGIN_LINES = 32;
 
 /**
- * Diff an edit only around its replacements, so time and memory follow the size of the change instead of
- * the file. The result matches generateDiffString and generateUnifiedPatch over the whole contents, except
- * that jsdiff may align runs of repeated lines differently within a window.
+ * 只在各替换位置附近计算差异，使耗时和内存占用随改动规模增长。
+ * 结果与对全文调用 generateDiffString 和 generateUnifiedPatch 基本一致，
+ * 连续重复行的对齐位置可能因局部窗口而有差别。
  */
 export function generateEditDiff(
 	path: string,
@@ -609,9 +590,9 @@ export function generateEditDiff(
 			contextLines,
 		);
 		firstChangedLine ??= shown.firstChangedLine;
-		// Both windows around a run of unchanged lines mark it as skipped; the whole-file diff shows one marker.
+		// 同一段未变行两侧的窗口都会生成省略标记，整文件差异中只保留一个。
 		if (output.at(-1) === skipMarker && shown.output[0] === skipMarker) shown.output.shift();
-		// A loop, not push(...lines): spreading a replacement of many lines overflows the call stack.
+		// 用循环逐行追加。对大量替换行使用 push(...lines) 可能导致调用栈溢出。
 		for (const line of shown.output) output.push(line);
 		const patch = Diff.structuredPatch(path, path, oldText, newText, undefined, undefined, { context: contextLines });
 		for (const hunk of patch.hunks) {
@@ -625,7 +606,7 @@ export function generateEditDiff(
 	return { diff: output.join("\n"), patch, firstChangedLine };
 }
 
-/** Matching ranges of the old and new contents around one or more replacements: offsets and 0-based first lines. */
+/** 围绕一处或多处替换的新旧文本对应区间，记录偏移和从 0 开始的首行下标。 */
 interface DiffWindow {
 	oldStart: number;
 	oldEnd: number;
@@ -635,16 +616,16 @@ interface DiffWindow {
 	newLine: number;
 }
 
-/** Start of the line that contains `offset`. */
+/** 包含 `offset` 的行的起始位置。 */
 function lineStartBefore(text: string, offset: number): number {
-	// lastIndexOf treats a negative position as 0 and would find a line feed at offset 0.
+	// lastIndexOf 会将负数位置视为 0，导致误匹配偏移 0 处的换行符。
 	return offset === 0 ? 0 : text.lastIndexOf("\n", offset - 1) + 1;
 }
 
-/** Whole-line windows with margin around the replacements, which are sorted and disjoint; overlapping windows merge. */
+/** 围绕有序且互不相交的替换区间生成带余量的整行窗口，并合并相互重叠的窗口。 */
 function getDiffWindows(baseContent: string, replacements: TextReplacement[]): DiffWindow[] {
 	const windows: DiffWindow[] = [];
-	// Offset and line deltas of the replacements before the current one, and a line-counting cursor.
+	// 记录此前各次替换累计产生的偏移量差和行数差，以及统计行数所用的游标。
 	let offsetDelta = 0;
 	let lineDelta = 0;
 	let cursorOffset = 0;
@@ -695,13 +676,13 @@ export interface EditDiffError {
 	error: string;
 }
 
-/** An access failure as `edit` and its preview report it: its code when it has one. */
+/** 与 `edit` 及其预览一致，文件访问失败时优先报告错误码。 */
 export function accessErrorText(error: unknown): string {
 	return error instanceof Error && "code" in error ? `Error code: ${error.code}` : String(error);
 }
 
 /**
- * Compute the diff for one or more edit operations without applying them.
+ * 计算一项或多项编辑的差异，不实际写入。
  */
 export async function computeEditsDiff(
 	path: string,
@@ -709,7 +690,7 @@ export async function computeEditsDiff(
 	cwd: string,
 ): Promise<EditDiffResult | EditDiffError> {
 	try {
-		// Find the file as the edit tool does, and check it exists and is readable
+		// 按编辑工具的规则定位文件，检查文件是否存在且可读。
 		const lookup = await findFile(
 			readCandidates(path, cwd),
 			(candidate) => access(candidate, constants.R_OK),
@@ -719,15 +700,15 @@ export async function computeEditsDiff(
 		if (lookup.kind === "failed")
 			return { error: `Could not edit file: ${shown}. ${accessErrorText(lookup.error)}.` };
 
-		// Read the file
+		// 读取文件。
 		const rawContent = await readFile(absolutePath, "utf-8");
 
-		// Strip BOM before matching (LLM won't include invisible BOM in oldText)
+		// 匹配前去掉 BOM，模型给出的 oldText 不会包含不可见的 BOM。
 		const { text: content } = splitBom(rawContent);
 		const normalizedContent = normalizeToLF(content);
 		const { baseContent, newContent, replacements } = applyEditsToNormalizedContent(normalizedContent, edits, shown);
 
-		// Generate the diff
+		// 生成差异。
 		const { diff, firstChangedLine } = generateEditDiff(shown, baseContent, newContent, replacements);
 		return { diff, firstChangedLine };
 	} catch (err) {
@@ -736,8 +717,7 @@ export async function computeEditsDiff(
 }
 
 /**
- * Compute the diff for a single edit operation without applying it.
- * Kept as a convenience wrapper for single-edit callers.
+ * 计算单项编辑的差异，不实际写入。为单次编辑提供简便的调用方式。
  */
 export async function computeEditDiff(
 	path: string,

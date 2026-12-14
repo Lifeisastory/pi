@@ -1,4 +1,4 @@
-// The builders: the JSON Schema they produce, the static types they carry, and how they compile.
+// 验证构造器生成的 JSON Schema、携带的静态类型以及编译行为。
 
 import { describe, expect, expectTypeOf, it } from "vitest";
 import {
@@ -112,7 +112,7 @@ describe("builders", () => {
 		expect(level).toEqual({ type: "string", enum: ["low", "high"] });
 		const status = obj({ usage: nullable(usage), level });
 		expectTypeOf<Static<typeof status>>().toEqualTypeOf<{ usage: Usage | null; level: "low" | "high" }>();
-		// Nothing checks the given type: an unconstrained schema accepts any value.
+		// 这里不检查传入的类型参数，未加约束的模式接受任意值。
 		expect(compile(usage).check("not usage")).toBe(true);
 		expect(compile(level).check("medium")).toBe(false);
 	});

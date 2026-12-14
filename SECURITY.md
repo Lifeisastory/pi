@@ -1,14 +1,14 @@
-# Running Pi safely
+# 安全运行 Pi
 
-The coding agent runs with the permissions of the user who starts it. Its tools can read and write files, start processes and access the network. The working directory sets the starting point for relative paths. It does not restrict access to other paths.
+代码智能体继承启动用户的权限。工具可以读写文件、启动进程和访问网络。工作目录决定相对路径的解析起点，工具仍然可以访问其他路径。
 
-- Use trusted projects, configuration and model endpoints. Review instructions in the agent directory and parent directories as well as the current project.
-- For untrusted inputs, use an isolated account, container or VM with only the files, credentials and network access needed for the task.
-- The active model can receive prompts, file contents, tool output and history for summaries. Session files can contain the same data. Compaction retains the original records. Use `--no-session` for in-memory history.
-- In the [interactive terminal](packages/coding-agent/docs/terminal.md), `@path` attaches the full text when you submit. Avoid referencing secrets. `/diff` reads local Git output for display only. `/clear` leaves the context and session file intact.
-- Protect the agent directory, including `auth.json` and `models.json`. Credential settings may reference environment variables or execute commands. The source launchers' `--no-env` option does not disable file-based credentials or isolate shell tools.
-- Keep dependency installation scripts disabled during local setup. See [development instructions](CONTRIBUTING.md).
+- 仅使用可信的项目、配置和模型端点。检查智能体目录、当前项目及各级父目录中的指令。
+- 处理不可信输入时，请使用隔离账户、容器或虚拟机，只提供任务所需的文件、凭据和网络访问权限。
+- 当前模型可能收到提示词、文件内容、工具输出和用于生成摘要的会话历史。会话文件也可能保存这些数据。压缩会保留原始记录，使用 `--no-session` 可将历史仅保存在内存中。
+- 在[交互终端](packages/coding-agent/docs/terminal.md)中，提交含 `@路径` 的输入时会附上文件全文，请勿引用密钥等敏感信息。`/diff` 只在本地显示 Git 输出。`/clear` 清屏后上下文和会话文件仍然保留。
+- 妥善保护智能体目录，尤其是 `auth.json` 和 `models.json`。凭据配置可以引用环境变量或执行命令。源码启动脚本的 `--no-env` 选项仍允许从文件读取凭据，也不会隔离 Shell 工具。
+- 配置本地环境时请禁用依赖安装脚本，参见[开发指南](CONTRIBUTING.md)。
 
-## Reporting a vulnerability
+## 报告漏洞
 
-Use private vulnerability reporting on the affected repository if enabled, or contact its maintainer privately. Include the affected commit, a minimal reproduction and the impact. Remove credentials and private session data. Avoid public disclosure of sensitive details.
+如果仓库启用了私密漏洞报告，请通过该渠道提交，否则请私下联系维护者。提供受影响的提交、最小复现步骤和影响范围。移除凭据和私人会话数据，避免公开披露敏感细节。

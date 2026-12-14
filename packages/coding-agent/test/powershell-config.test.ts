@@ -37,7 +37,7 @@ afterEach(() => {
 	vi.unstubAllEnvs();
 });
 
-// #9490: discover PowerShell outside PATH without assuming a drive or Windows directory name.
+// #9490：在 PATH 以外查找 PowerShell，不预设盘符或 Windows 目录名。
 describe("getPowerShellConfig", () => {
 	it("prefers PowerShell 7 on PATH over known installation locations", () => {
 		const shell = "E:\\Tools\\pwsh.exe";

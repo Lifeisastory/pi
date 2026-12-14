@@ -1,57 +1,52 @@
-// Prompt cache warming policy shared by pi's hosts: when a refresh is due, whether a request can be replayed, and
-// whether a refresh pays for itself. Hosts own the scheduling; this module owns the numbers.
+// Pi 各宿主共用的提示词缓存预热策略。此处计算刷新时机、请求能否回放和刷新是否划算，宿主负责调度。
 import { calculateCost } from "./models.ts";
 import type { Api, Model, SimpleStreamOptions, Usage } from "./types.ts";
 import { getProviderEnvValue } from "./utils/provider-env.ts";
 
-/** Whether a refresh is sent ("warm") or warming ends until the next real request ("stop"). */
+/** warm 表示发起刷新，stop 表示暂停预热直到下一次真实请求。 */
 export type CacheWarmingAction = "warm" | "stop";
 
-/** "streaming" while the agent run that sent the request is still active; "idle" after it settled. */
+/** 请求所属智能体任务仍在运行时为 streaming，结束后为 idle。 */
 export type CacheWarmingPhase = "streaming" | "idle";
 
-/** Inputs and outcome of one warm-or-stop decision. */
+/** 一次预热决策的输入和结果。 */
 export interface CacheWarmingDecision {
 	phase: CacheWarmingPhase;
-	/** Price of this refresh: a cache read of the prompt plus one output token. */
+	/** 此次刷新成本为读取提示词缓存的费用加一个输出 token 的费用。 */
 	warmCost: number;
-	/** Extra price of the next real request if the cache entry is lost. */
+	/** 缓存失效后，下一次真实请求的额外费用。 */
 	missCost: number;
-	/** Estimated chance that a real request arrives before the entry expires. */
+	/** 估计缓存过期前收到真实请求的概率。 */
 	continuationProbability: number;
-	/** `continuationProbability * missCost - warmCost`. */
+	/** 期望节省金额为 `continuationProbability * missCost - warmCost`。 */
 	expectedSavings: number;
-	/** False when the prompt size or the model's prices are unknown. */
+	/** 提示词大小或模型价格未知时为 false。 */
 	economicsAvailable: boolean;
-	/** "warm" when `expectedSavings` is at least `CACHE_WARMING_MINIMUM_EXPECTED_SAVINGS`. */
+	/**
+	 * `expectedSavings` 至少达到 `CACHE_WARMING_MINIMUM_EXPECTED_SAVINGS` 时为 warm。
+	 */
 	action: CacheWarmingAction;
 }
 
-/** Streaming warming never continues past this long after the real request that started it. */
+/** 从触发预热的真实请求算起，流式预热最长持续时间。 */
 export const CACHE_WARMING_MAX_AGE_MS = 60 * 60_000;
 
-/** Idle warming uses a shorter horizon because continuation estimates become less reliable with age. */
+/** 空闲越久，续接概率的估算越不可靠，因此空闲预热持续时间较短。 */
 export const CACHE_WARMING_MAX_IDLE_AGE_MS = 30 * 60_000;
 
-/** A refresh is sent only when it is expected to save at least this many dollars. */
+/** 仅在预计节省金额达到此美元数时刷新。 */
 export const CACHE_WARMING_MINIMUM_EXPECTED_SAVINGS = 0.05;
 
-/**
- * Chance that a real request arrives before the cache entry expires while the agent sits idle. Measured from our own
- * usage; per-session estimates were not better than this constant.
- */
+/** 智能体空闲期间、缓存过期前收到真实请求的概率。根据实际使用情况测得，按会话估算并未优于此常数。 */
 export const CACHE_WARMING_IDLE_CONTINUATION_PROBABILITY = 0.15;
 
-/** Refresh at 90% of the TTL while preserving at least ten seconds of margin. */
+/** 在有效期经过 90% 时刷新，至少提前 10 秒。 */
 export function getCacheWarmingDelayMs(ttlMs: number): number | undefined {
 	if (ttlMs <= 10_000) return undefined;
 	return Math.max(1, Math.floor(Math.min(ttlMs * 0.9, ttlMs - 10_000)));
 }
 
-/**
- * Lifetime of the prompt cache entry a request writes, from the model's `promptCache` tier for the retention the
- * request used. Undefined when the model has no lifetime for that tier or caching is off.
- */
+/** 按请求采用的缓存保留策略，从模型的 `promptCache` 档位读取缓存有效期。该档未设置有效期或禁用缓存时返回 undefined。 */
 export function getPromptCacheTtlMs(model: Model<Api>, options: SimpleStreamOptions | undefined): number | undefined {
 	const retention =
 		options?.cacheRetention ??
@@ -62,24 +57,21 @@ export function getPromptCacheTtlMs(model: Model<Api>, options: SimpleStreamOpti
 }
 
 /**
- * Whether replaying the request with a one-token output cap leaves its cache entry untouched. Anthropic's budget-based
- * thinking (Claude models without adaptive thinking) derives `budget_tokens` from `max_tokens`; the replay would get a
- * different budget, which Anthropic keys the message cache on, and the model could still think for thousands of tokens.
+ * 检查将输出限制为一个 token 后回放请求能否保持原缓存条目。
+ * 不支持自适应思考的 Claude 从 `max_tokens` 推导 `budget_tokens`，回放会改变预算，
+ * 而 Anthropic 用预算计算消息缓存键，模型也仍可能思考数千个 token。
  */
 export function isCacheWarmingReplayable(model: Model<Api>, options: SimpleStreamOptions | undefined): boolean {
 	if (!options?.reasoning || model.api !== "anthropic-messages") return true;
 	return (model as Model<"anthropic-messages">).compat?.forceAdaptiveThinking === true;
 }
 
-/**
- * The options of a refresh: the request's own, capped at one output token, without retries, and without replacing the
- * conversation's provider thread state (the refresh repeats the last request).
- */
+/** 沿用原请求选项，将输出限制为一个 token，禁用重试。刷新会重复上次请求，因此不要覆盖会话在提供商处的线程状态。 */
 export function getCacheWarmingRequestOptions<T extends SimpleStreamOptions>(options: T, signal: AbortSignal): T {
 	return { ...options, maxTokens: 1, disableContinuation: true, maxRetries: 0, signal };
 }
 
-/** Decide whether refreshing the cache entry of a `promptTokens`-token request pays for itself in `phase`. */
+/** 根据当前阶段 `phase` 判断刷新含 `promptTokens` 个提示词 token 的缓存条目是否划算。 */
 export function evaluateCacheWarming(
 	model: Model<Api>,
 	promptTokens: number,

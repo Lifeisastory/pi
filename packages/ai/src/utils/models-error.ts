@@ -12,7 +12,7 @@ export class ModelsError extends Error {
 	}
 }
 
-/** Callers surface `error.message` only, so keep the underlying reason in it. */
+/** 调用方只显示 `error.message`，因此需在其中保留底层原因。 */
 function withCauseDetail(message: string, cause: unknown): string {
 	if (cause === undefined || cause === null) return message;
 	const detail = formatThrownValue(cause).trim();

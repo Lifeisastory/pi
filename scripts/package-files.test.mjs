@@ -1,4 +1,4 @@
-// Exercises the file operations used by package build scripts without touching build output.
+// 测试包构建脚本使用的文件操作，避免触碰实际构建产物。
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";

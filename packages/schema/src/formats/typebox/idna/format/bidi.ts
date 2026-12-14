@@ -32,17 +32,15 @@ import * as Pattern from "../pattern/pattern.ts";
 import * as FormatPuny from "./puny.ts";
 
 // ------------------------------------------------------------------
-// LOCAL REGEX: Allowed Bidi classes per direction (RFC 5893)
+// 本地正则表达式按书写方向列出允许的双向字符类别（RFC 5893）。
 // ------------------------------------------------------------------
 const RE_RTL_ALLOWED = /^(?:R|AL|AN|EN|ES|CS|ET|ON|BN|NSM)$/;
 const RE_LTR_ALLOWED = /^(?:L|EN|ES|CS|ET|ON|BN|NSM)$/;
 const RE_RTL_CLASSES = /^(?:R|AL|AN)$/;
 
 // ------------------------------------------------------------------
-// HasBidiChars
-//
-// Decodes a punycode label to its Unicode form (if it is one) and
-// checks whether the result is an RTL label per RFC 5893 §1.4.
+// HasBidiChars 在需要时将 Punycode 标签解码为 Unicode，再按 RFC 5893 第 1.4
+// 节判断其是否为从右向左书写的标签。
 // ------------------------------------------------------------------
 export function HasBidiChars(value: string): boolean {
 	if (FormatPuny.IsAcePrefixed(value)) {
@@ -55,7 +53,7 @@ export function HasBidiChars(value: string): boolean {
 	return HasRightToLeftCharacters(value);
 }
 // ------------------------------------------------------------------
-// GetBidiClass
+// GetBidiClass 返回字符的双向类别。
 // ------------------------------------------------------------------
 function GetBidiClass(codePoint: number): string {
 	const char = String.fromCodePoint(codePoint);
@@ -63,8 +61,8 @@ function GetBidiClass(codePoint: number): string {
 		? "EN"
 		: Pattern.RE_ARABIC_INDIC_DIGIT.test(char)
 			? "AN"
-			: // Pattern.RE_EUROPEAN_SEPARATOR.test(char) ? 'ES' : // (no-spec-coverage)
-				// Pattern.RE_COMMON_SEPARATOR.test(char) ? 'CS' : // (no-spec-coverage)
+			: // Pattern.RE_EUROPEAN_SEPARATOR.test(char) ? 'ES' : // （规范测试未覆盖）
+				// Pattern.RE_COMMON_SEPARATOR.test(char) ? 'CS' : // （规范测试未覆盖）
 				Pattern.RE_MARK_NONSPACING.test(char)
 				? "NSM"
 				: Pattern.RE_SCRIPT_HEBREW.test(char)
@@ -76,19 +74,15 @@ function GetBidiClass(codePoint: number): string {
 							: "ON";
 }
 // ------------------------------------------------------------------
-// HasRightToLeftCharacters
-//
-// Per RFC 5893 §1.4: "An RTL label is a label that contains at least
-// one character of type R, AL, or AN." Used to determine whether a
-// domain name is a "Bidi domain name" (RFC 5893 §1.4), in which case
-// the Bidi Rule applies to every label in the domain.
+// RFC 5893 第 1.4 节将至少含有一个 R、AL 或 AN 类字符的标签定义为从右向左书写的标签。
+// HasRightToLeftCharacters 据此判定域名是否为双向域名。若是，则该域名中的所有标签都必须满足双向规则。
 // ------------------------------------------------------------------
 export function HasRightToLeftCharacters(value: string): boolean {
 	for (const ch of value) if (RE_RTL_CLASSES.test(GetBidiClass(ch.codePointAt(0)!))) return true;
 	return false;
 }
 // ------------------------------------------------------------------
-// SatisfiesBidiRule
+// SatisfiesBidiRule 检查标签是否符合双向规则。
 // ------------------------------------------------------------------
 export function SatisfiesBidiRule(value: string): boolean {
 	let isRtl = false;
@@ -96,31 +90,31 @@ export function SatisfiesBidiRule(value: string): boolean {
 	let sawEN = false;
 	let sawAN = false;
 	let isFirst = true;
-	// let lastClass: string | null = null // (no-spec-coverage)
+	// let lastClass: string | null = null // （规范测试未覆盖）
 	for (const ch of value) {
 		const bidiClass = GetBidiClass(ch.codePointAt(0)!);
 		if (isFirst) {
-			// 1. The first character must be a character with Bidi property L, R, or AL.
+			// 1. 首字符的双向属性必须是 L、R 或 AL。
 			if (bidiClass !== "L" && bidiClass !== "R" && bidiClass !== "AL") return false;
 			isRtl = bidiClass === "R" || bidiClass === "AL";
 			allowed = isRtl ? RE_RTL_ALLOWED : RE_LTR_ALLOWED;
 			isFirst = false;
 		}
-		// 2 / 5. Only characters in the allowed set for this direction may appear.
+		// 2、5. 只允许使用符合当前书写方向的字符。
 		if (!allowed.test(bidiClass)) return false;
 		if (bidiClass === "EN") sawEN = true;
 		else if (bidiClass === "AN") sawAN = true;
-		// if (bidiClass !== 'NSM') lastClass = bidiClass // (no-spec-coverage)
+		// if (bidiClass !== 'NSM') lastClass = bidiClass // （规范测试未覆盖）
 	}
-	if (isRtl && sawEN && sawAN) return false; // spec coverage path
-	// (no-spec-coverage)
+	if (isRtl && sawEN && sawAN) return false; // 规范测试覆盖的路径
+	// （规范测试未覆盖）
 	// if (isRtl) {
-	//   // 3. The end of the label must be R, AL, EN, or AN (ignoring trailing NSM).
+	//   // 3. 忽略末尾的 NSM 后，标签必须以 R、AL、EN 或 AN 结尾。
 	//   // if (lastClass !== 'R' && lastClass !== 'AL' && lastClass !== 'EN' && lastClass !== 'AN') return false
-	//   // 4. If an EN is present, no AN may be present, and vice versa.
+	//   // 4. EN 和 AN 不得同时出现。
 	//   if (sawEN && sawAN) return false
 	// } else {
-	//   // 6. The end of the label must be L or EN (ignoring trailing NSM).
+	//   // 6. 忽略末尾的 NSM 后，标签必须以 L 或 EN 结尾。
 	//   // if (lastClass !== 'L' && lastClass !== 'EN') return false
 	// }
 	return true;

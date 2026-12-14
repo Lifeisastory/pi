@@ -14,7 +14,7 @@ export function encodePng(photon: Photon, bytes: Uint8Array): Uint8Array | null 
 			image.free();
 		}
 	} catch {
-		// Conversion failed
+		// 图片转换失败。
 		return null;
 	}
 }
@@ -22,7 +22,7 @@ export function encodePng(photon: Photon, bytes: Uint8Array): Uint8Array | null 
 export async function convertImageBytesToPng(bytes: Uint8Array): Promise<Uint8Array | null> {
 	const photon = await loadPhoton();
 	if (!photon) {
-		// Photon not available, can't convert
+		// Photon 不可用，无法转换。
 		return null;
 	}
 	return encodePng(photon, bytes);

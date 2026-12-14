@@ -74,28 +74,28 @@ describe("metrics", () => {
 		expect(measurements[4]?.context).toBeNull();
 		expect(measurements[5]?.context).toEqual(adapter.getSpans()[0]?.context);
 		const compileTimeFailures = () => {
-			// @ts-expect-error counter names are restricted to counters
+			// @ts-expect-error 计数器只能使用已声明的计数器名称
 			metrics.counter("call.duration");
-			// @ts-expect-error histogram names are restricted to histograms
+			// @ts-expect-error 直方图只能使用已声明的直方图名称
 			metrics.histogram("network.bytes");
-			// @ts-expect-error unknown names are rejected
+			// @ts-expect-error 应拒绝未知名称
 			metrics.upDownCounter("unknown");
-			// @ts-expect-error required metric attributes cannot be omitted
+			// @ts-expect-error 不可省略必填的指标属性
 			metrics.counter("network.bytes").add(1);
-			// @ts-expect-error closed-set metric values are exact
+			// @ts-expect-error 受限指标属性的值必须精确匹配允许的集合
 			metrics.counter("network.bytes").add(1, { direction: "sideways" });
 			const extra = { direction: "in", unknown: true } as const;
-			// @ts-expect-error variables containing unknown attributes are rejected
+			// @ts-expect-error 应拒绝包含未知属性的变量
 			metrics.counter("network.bytes").add(1, extra);
-			// @ts-expect-error an empty attribute schema rejects every attribute
+			// @ts-expect-error 空属性模式应拒绝所有属性
 			metrics.upDownCounter("network.active").add(1, { unknown: true });
-			// @ts-expect-error duplicate metric names are rejected
+			// @ts-expect-error 应拒绝重复的指标名称
 			createTypedMetrics(adapter, [traffic, traffic]);
 			const invalid: TelemetryMetricDefinition = {
 				kind: "counter",
 				description: "Invalid",
 				attributes: {
-					// @ts-expect-error high-cardinality attributes do not belong on metrics
+					// @ts-expect-error 指标不能使用高基数属性
 					request: { type: "string", required: false, description: "Request", cardinality: "high" },
 				},
 			};
@@ -122,11 +122,11 @@ describe("metrics", () => {
 		const metrics = createTypedMetrics(new InMemoryTelemetryContext(), [schema]);
 		metrics.histogram("required").record(1, { cache: true });
 		const compileTimeFailures = () => {
-			// @ts-expect-error histogram attributes are required
+			// @ts-expect-error 必须提供直方图属性
 			metrics.histogram("required").record(1);
-			// @ts-expect-error histogram values match their attribute schema
+			// @ts-expect-error 直方图属性值必须符合对应的属性模式
 			metrics.histogram("required").record(1, { cache: "true" });
-			// @ts-expect-error optional exemplar context does not replace required attributes
+			// @ts-expect-error 可选的样例上下文不能替代必填属性
 			metrics.histogram("required").record(1, NOOP_TELEMETRY_CONTEXT);
 		};
 		expectTypeOf(compileTimeFailures).toBeFunction();

@@ -111,13 +111,13 @@ describe("telemetryNow", () => {
 	});
 
 	it("follows a step of the wall clock (set, or a sleep the monotonic clock did not count) past 10 ms", () => {
-		// Far from the anchor any earlier call left: anchored anew, at the wall clock's millisecond.
+		// 当前时间远离之前调用留下的校准点，需按系统时间的整毫秒值重新校准。
 		const wall = vi.spyOn(Date, "now").mockReturnValue(80_000);
 		const clock = vi.spyOn(performance, "now").mockReturnValue(1000);
 		expect(telemetryNow()).toBe(80_000);
 		clock.mockReturnValue(1003.5);
 		wall.mockReturnValue(80_005);
-		// Within 10 ms the anchored clock keeps its own spacing.
+		// 偏差在 10 毫秒以内时，校准时钟保留自身的时间间隔。
 		expect(telemetryNow()).toBe(80_003.5);
 		clock.mockReturnValue(1004);
 		wall.mockReturnValue(3_650_004);

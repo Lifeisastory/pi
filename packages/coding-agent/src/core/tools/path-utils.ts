@@ -12,33 +12,29 @@ export async function pathExists(filePath: string): Promise<boolean> {
 	}
 }
 
-/** `filePath` with `~` expanded, otherwise as written. */
+/** 只展开 `filePath` 中的 `~`，其余部分保持原样。 */
 export function expandPath(filePath: string): string {
 	return normalizePath(filePath);
 }
 
 /**
- * Resolve a path relative to the given cwd, as written: what `write` creates.
- * Handles ~ expansion and absolute paths.
+ * 相对于指定 cwd 原样解析路径，即 `write` 要创建的位置。支持 ~ 展开和绝对路径。
  */
 export function resolveToCwd(filePath: string, cwd: string): string {
 	return resolvePath(filePath, cwd);
 }
 
-/** One spelling of a path a tool was given, and where it places. */
+/** 工具收到的路径的一种拼写及其指向的位置。 */
 export interface PathCandidate {
-	/** The spelling, relative or absolute as given (the path as written, or one varied from it). */
+	/** 原始路径或它的一种变体，保留输入的相对或绝对形式。 */
 	readonly spelling: string;
 	readonly absolutePath: string;
 }
 
 /**
- * Where a path given to a tool that needs an existing entry may name one, in the order tried: the path as written,
- * then its variants, then the path with its Unicode spaces as plain ones and that path's variants. Only the given
- * spelling is varied, never the cwd or home folder it is placed in; a `file://` URL's decoded path is varied, each
- * spelling written back as a URL. Deduplicated by place; the first is the path as written. A name that really holds
- * U+3000 or U+00A0 is found as written; a model that typed a plain space where the name has U+202F, or the reverse,
- * still finds the file.
+ * 为需要访问现有条目的工具生成候选位置，依次尝试原始拼写、原始拼写的变体、将 Unicode 空格替换为普通空格的拼写及其变体。
+ * 只改变输入路径，不改变 cwd 或主目录。`file://` URL 先解码，变换后再编码为 URL。按位置去重，原始拼写优先。
+ * 真实文件名中的 U+3000、U+00A0 因此不会被误改，模型混用普通空格与 U+202F 时仍能找到文件。
  */
 export function readCandidates(filePath: string, cwd: string): PathCandidate[] {
 	const candidates = new Map<string, PathCandidate>();
@@ -49,15 +45,15 @@ export function readCandidates(filePath: string, cwd: string): PathCandidate[] {
 	return [...candidates.values()];
 }
 
-/** `filePath`'s spellings in the order tried, the path as written first; a file URL as given, then its forms. */
+/** 按尝试顺序列出 `filePath` 的拼写，原始路径优先。文件 URL 也先保留原值，再列出变体。 */
 function spellings(filePath: string): string[] {
 	return filePath.startsWith("file://") ? [filePath, ...urlForms(filePath)] : forms(filePath);
 }
 
 /**
- * The changed spellings of file URL `href`: the forms of its decoded path, name by name, each name written back
- * percent-encoded, so its `%`, `\`, `?`, `#`, tab or an encoded `/` stays part of it, and the host and a drive (`C:`)
- * stay as they are. None for a malformed URL, which placing reports as before.
+ * 为文件 URL `href` 生成其他拼写。逐段变换解码后的路径，再逐段做百分号编码，确保文件名中的 `%`、`\`、`?`、
+ * `#`、制表符或已编码的 `/` 不改变路径结构。主机和盘符（如 `C:`）保持原样。格式错误的 URL 不生成变体，
+ * 由路径解析步骤照常报错。
  */
 function urlForms(href: string): string[] {
 	let url: URL;
@@ -81,8 +77,8 @@ function urlForms(href: string): string[] {
 const UNICODE_SPACES = /[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g;
 
 /**
- * `path`'s variants, then those of `path` with its Unicode spaces as plain ones: as many for every path, in that
- * order (repeats included), so a file URL's names are varied alike, form by form. Callers drop the repeats.
+ * 先生成 `path` 的变体，再把其中的 Unicode 空格换成普通空格生成另一组变体。每条路径都按相同顺序生成相同数量的结果，
+ * 含重复项，便于对文件 URL 各路径段同步变换。调用方负责去重。
  */
 function forms(path: string): string[] {
 	return [...variants(path), ...variants(path.replace(UNICODE_SPACES, " "))];
@@ -91,9 +87,8 @@ function forms(path: string): string[] {
 const NARROW_NO_BREAK_SPACE = "\u202F";
 
 /**
- * `filePath` and the spellings macOS gives names a model types otherwise: a narrow no-break space before AM/PM in
- * screenshot names, decomposed (NFD) accents, and a curly apostrophe (`Capture d’écran`). NFD is only looked up,
- * never written.
+ * 返回 `filePath` 及 macOS 常用的文件名变体，例如截图名中 AM/PM 前的窄不换行空格、
+ * 分解形式的重音字符（NFD）和弯撇号（`Capture d’écran`）。NFD 仅用于查找，不用于写入。
  */
 function variants(filePath: string): string[] {
 	const decomposed = filePath.normalize("NFD");
@@ -107,15 +102,16 @@ function variants(filePath: string): string[] {
 }
 
 /**
- * Asks whether a place names an entry: its answer if so (any value but `undefined`); `undefined` or a rejection with
- * code `ENOENT` if it names nothing. Any other rejection (`ENOTDIR`, denied, offline) ends the lookup.
+ * 探测路径是否对应一个条目。存在时返回除 `undefined` 外的结果。
+ * 不存在时返回 `undefined` 或抛出错误码为 `ENOENT` 的错误。其他错误（如 `ENOTDIR`、
+ * 拒绝访问或离线）均终止查找。
  */
 export type PathProbe<T> = (absolutePath: string) => Promise<T | undefined> | T | undefined;
 
 /**
- * What `findExisting` found: `unchecked` for a path with one spelling, which nothing was asked about (the tool's own
- * check answers); `found` with the probe's answer; `missing` when no spelling names an entry, with the path as written
- * and the first absence the probe rejected with, if it did; `failed` with the spelling whose probe failed otherwise.
+ * `findExisting` 的查找结果。只有一种拼写时返回 `unchecked`，由工具自行检查。
+ * 找到时 `found` 附带探测结果。所有拼写都不存在时 `missing` 返回原始路径和首次出现的缺失错误（若有）。
+ * 其余失败由 `failed` 携带出错时的路径拼写。
  */
 export type PathLookup<T> =
 	| { readonly kind: "unchecked"; readonly candidate: PathCandidate }
@@ -124,8 +120,8 @@ export type PathLookup<T> =
 	| { readonly kind: "failed"; readonly candidate: PathCandidate; readonly error: unknown };
 
 /**
- * The first of `candidates` (from `readCandidates`) that `probe` says names an entry, asked one at a time in order.
- * Rejects with "Operation aborted" once `signal` aborts, before and after every probe.
+ * 按顺序逐个探测 `readCandidates` 返回的 `candidates`，选取首个由 `probe` 确认存在的条目。
+ * 每次探测前后都检查 `signal`，已中止则以 "Operation aborted" 拒绝请求。
  */
 export async function findExisting<T>(
 	candidates: readonly PathCandidate[],
@@ -156,16 +152,16 @@ function throwIfAborted(signal: AbortSignal | undefined): void {
 }
 
 /**
- * A rejection saying a path names nothing: code `ENOENT` (Node's; custom operations reject with the same `code`).
- * `ENOTDIR` is not: a file where a folder was expected is an entry, and the lookup stops there.
+ * 错误码为 `ENOENT` 表示路径不存在，Node 和自定义操作都使用该 `code`。
+ * `ENOTDIR` 表示期望目录的位置已有普通文件，因此应停止查找。
  */
 export function isAbsence(error: unknown): boolean {
-	// A rejection is unknown: custom operations may reject with anything.
+	// 自定义操作可能以任意值拒绝 Promise，因此错误值的类型未知。
 	return typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT";
 }
 
-// Windows can report ENOENT when an ancestor is a file. Trying a different spelling in that
-// case could edit another file. Check the nearest existing ancestor before allowing fallback.
+// 在 Windows 上，上级路径是文件时也可能报 ENOENT。此时改试其他拼写可能误改别的文件，
+// 因此回退前必须检查最近的现存上级条目。
 async function checkWindowsAncestors(absolutePath: string, cause: unknown): Promise<void> {
 	let parent = dirname(absolutePath);
 	while (true) {
@@ -185,8 +181,7 @@ async function checkWindowsAncestors(absolutePath: string, cause: unknown): Prom
 }
 
 /**
- * A probe of the local file system: whether an entry is there by `lstat`, so a folder or a dangling link named as
- * written wins over another spelling and the tool then reports why it can't use it.
+ * 使用 `lstat` 探测本地文件系统。即使原始拼写对应目录或悬空链接，也优先采用它，再由工具说明为何无法使用。
  */
 export async function localEntry(absolutePath: string): Promise<"entry" | "link"> {
 	try {
@@ -198,8 +193,8 @@ export async function localEntry(absolutePath: string): Promise<"entry" | "link"
 }
 
 /**
- * A probe through a custom operations' `access` check (pass it as `(p) => ops.access(p)`): absence is its `ENOENT`
- * rejection. Its answer says the check passed, so the tool need not ask again.
+ * 用自定义 `access` 探测路径，传入 `(p) => ops.access(p)`。抛出 `ENOENT` 表示不存在。
+ * 成功后工具无需再次检查。
  */
 export function accessible(check: (absolutePath: string) => Promise<void>): PathProbe<"accessible"> {
 	return async (absolutePath) => {
@@ -209,23 +204,22 @@ export function accessible(check: (absolutePath: string) => Promise<void>): Path
 }
 
 /**
- * A probe through a custom operations' `exists` check (pass it as `(p) => ops.exists(p)`): absence is its `false`.
- * Its answer says the check passed, so the tool need not ask again.
+ * 用自定义 `exists` 探测路径，传入 `(p) => ops.exists(p)`。返回 `false` 表示不存在。
+ * 成功后工具无需再次检查。
  */
 export function existing(check: (absolutePath: string) => Promise<boolean> | boolean): PathProbe<"exists"> {
 	return async (absolutePath) => ((await check(absolutePath)) ? "exists" : undefined);
 }
 
-/** The file a tool that opens one works on, or what failed, and on which spelling (see `findFile`). */
+/** 工具要打开的文件，或者失败原因和出错时使用的路径拼写，详见 `findFile`。 */
 export type FileLookup =
 	| { readonly kind: "ok"; readonly candidate: PathCandidate }
 	| { readonly kind: "failed"; readonly candidate: PathCandidate; readonly error: unknown };
 
 /**
- * The file `read`, `edit` and edit's preview work on: the first of `candidates` that names an entry, asked of the
- * local file system by `lstat` (`where: "local"`) or of custom operations through `access`, then checked with `access`
- * unless that was the probe. On a failure, the error and the spelling it happened on: the path as written when no
- * spelling names an entry.
+ * 为 `read`、`edit` 和编辑预览选取 `candidates` 中首个存在的条目。
+ * 本地用 `lstat` 探测（`where: "local"`），自定义操作用 `access`。若探测未使用 `access`，
+ * 则再检查访问权限。失败时返回错误与对应拼写，全部拼写均不存在时返回原始路径。
  */
 export async function findFile(
 	candidates: readonly PathCandidate[],
@@ -239,8 +233,7 @@ export async function findFile(
 	if (lookup.kind === "missing") return { kind: "failed", candidate: lookup.candidate, error: lookup.absence };
 	if (lookup.kind === "found" && lookup.answer === "accessible") return { kind: "ok", candidate: lookup.candidate };
 	try {
-		// On Windows access() can succeed on a dangling link. Check its target only after
-		// selecting the spelling, so a missing target never triggers a second lookup.
+		// Windows 上 access() 可能对悬空链接返回成功。先确定路径拼写再检查链接目标，避免因目标不存在而另选文件。
 		if (process.platform === "win32" && lookup.kind === "found" && lookup.answer === "link") {
 			await stat(lookup.candidate.absolutePath);
 		}
@@ -251,15 +244,15 @@ export async function findFile(
 	}
 }
 
-/** The error a tool reports when asking about `candidate` failed for another reason than its absence. */
+/** 探测 `candidate` 时因路径不存在以外的原因失败，工具要报告的错误。 */
 export function lookupFailure(candidate: PathCandidate, error: unknown): Error {
 	const reason = error instanceof Error ? error.message : String(error);
 	return new Error(`Could not check ${candidate.absolutePath}: ${reason}`, { cause: error });
 }
 
 /**
- * The first place of `filePath` in `cwd` that names a local entry (see `readCandidates`), else the path as written.
- * For the CLI's `@file` arguments, which then check it themselves.
+ * 取 `filePath` 在 `cwd` 下首个指向本地条目的位置（见 `readCandidates`），找不到则返回原始路径。
+ * 命令行的 `@file` 参数随后自行检查文件。
  */
 export function resolveReadPath(filePath: string, cwd: string): string {
 	const candidates = readCandidates(filePath, cwd);
@@ -268,7 +261,7 @@ export function resolveReadPath(filePath: string, cwd: string): string {
 			lstatSync(candidate.absolutePath);
 			return true;
 		} catch (error) {
-			// Denied or failing: not absent, so the caller's own check reports it.
+			// 访问被拒或探测失败不代表路径不存在，由调用方自行检查并报告。
 			return !isAbsence(error);
 		}
 	});

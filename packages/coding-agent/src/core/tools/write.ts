@@ -18,13 +18,12 @@ export const writeToolSystemPromptContribution = {
 export type WriteToolInput = Static<typeof writeSchema>;
 
 /**
- * Pluggable operations for the write tool.
- * Override these to delegate file writing to remote systems (for example SSH).
+ * write 工具的可替换操作。覆盖这些操作可委托远程系统写入文件，例如通过 SSH。
  */
 export interface WriteOperations {
-	/** Write content to a file */
+	/** 将内容写入文件。 */
 	writeFile: (absolutePath: string, content: string) => Promise<void>;
-	/** Create directory recursively */
+	/** 递归创建目录。 */
 	mkdir: (dir: string) => Promise<void>;
 }
 
@@ -34,10 +33,11 @@ const defaultWriteOperations: WriteOperations = {
 };
 
 export interface WriteToolOptions {
-	/** Custom operations for file writing. Default: local filesystem */
+	/** 自定义文件写入操作，默认使用本地文件系统。 */
 	operations?: WriteOperations;
 }
 
+/** 按用户指定的路径写入完整内容，与 edit 共用文件修改队列，避免同一文件的并发写入互相覆盖。 */
 export function createWriteTool(cwd: string, options?: WriteToolOptions): BuiltInTool<typeof writeSchema, undefined> {
 	const ops = options?.operations ?? defaultWriteOperations;
 	return {
@@ -59,20 +59,18 @@ export function createWriteTool(cwd: string, options?: WriteToolOptions): BuiltI
 			const absolutePath = resolveToCwd(path, ctx?.cwd || cwd);
 			const dir = dirname(absolutePath);
 			return withFileMutationQueue(absolutePath, async () => {
-				// Do not reject from an abort event listener here: that would release the
-				// mutation queue while an in-flight filesystem operation may still finish.
-				// Checking signal.aborted after each await observes the same aborts while
-				// keeping the queue locked until the current operation has settled.
+				// 不要在中止事件监听器中直接拒绝 Promise，否则进行中的文件操作尚未结束就会释放写入队列。
+				// 改在每次 await 后检查 signal.aborted，确保当前操作结束后才释放队列。
 				const throwIfAborted = (): void => {
 					if (signal?.aborted) throw new Error("Operation aborted");
 				};
 
 				throwIfAborted();
-				// Create parent directories if needed.
+				// 按需创建父目录。
 				await ops.mkdir(dir);
 				throwIfAborted();
 
-				// Write the file contents.
+				// 写入文件内容。
 				await ops.writeFile(absolutePath, content);
 				throwIfAborted();
 

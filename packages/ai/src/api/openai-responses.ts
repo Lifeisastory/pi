@@ -1,3 +1,5 @@
+// 构建 OpenAI Responses 请求并管理连接与重试。输入转换和流事件处理复用 openai-responses-shared.ts。
+
 import OpenAI from "openai";
 import type { ResponseCreateParamsStreaming } from "openai/resources/responses/responses.js";
 import { clampThinkingLevel } from "../models.ts";
@@ -28,9 +30,10 @@ import { prepareResponsesPrompt, processResponsesStream } from "./openai-respons
 import { buildBaseOptions, resolveSamplingParams } from "./simple-options.ts";
 
 const OPENAI_TOOL_CALL_PROVIDERS = new Set(["openai", "openai-codex", "opencode"]);
-// OpenAI Responses rejects max_output_tokens below 16: https://github.com/earendil-works/pi/issues/6265
+// OpenAI Responses 拒绝小于 16 的 max_output_tokens。
+// https://github.com/earendil-works/pi/issues/6265
 const OPENAI_RESPONSES_MIN_OUTPUT_TOKENS = 16;
-// Fixed reasoning.effort while configuration_update items carry the thinking level.
+// 通过 configuration_update 传递思考级别期间，固定 reasoning.effort。
 const CONFIGURATION_UPDATE_REQUEST_EFFORT = "medium";
 
 function hasHeader(headers: ProviderHeaders | undefined, name: string): boolean {
@@ -52,10 +55,7 @@ function detectSessionAffinityFormat(model: Pick<Model<"openai-responses">, "pro
 	return model.provider === "openrouter" || model.baseUrl.includes("openrouter.ai") ? "openrouter" : "openai";
 }
 
-/**
- * Resolve cache retention preference.
- * Defaults to "short" and uses PI_CACHE_RETENTION for backward compatibility.
- */
+/** 解析缓存保留偏好，默认 short。为兼容旧配置读取 PI_CACHE_RETENTION。 */
 function resolveCacheRetention(cacheRetention?: CacheRetention, env?: ProviderEnv): CacheRetention {
 	if (cacheRetention) {
 		return cacheRetention;
@@ -83,7 +83,7 @@ function getCompat(model: Model<"openai-responses">): Required<OpenAIResponsesCo
 	};
 }
 
-/** Effort to send in configuration_update items, or undefined to send it as reasoning.effort. */
+/** 要在 configuration_update 中发送的推理强度。为 undefined 时改用 reasoning.effort。 */
 function getConfigurationUpdateEffort(
 	model: Model<"openai-responses">,
 	options: OpenAIResponsesOptions | undefined,
@@ -114,7 +114,7 @@ function getPromptCacheOptions(
 	return undefined;
 }
 
-// OpenAI Responses-specific options
+// OpenAI Responses 专用选项。
 export interface OpenAIResponsesOptions extends StreamOptions {
 	reasoningEffort?: "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
 	reasoningSummary?: "auto" | "detailed" | "concise" | null;
@@ -122,9 +122,7 @@ export interface OpenAIResponsesOptions extends StreamOptions {
 	toolChoice?: ResponseCreateParamsStreaming["tool_choice"];
 }
 
-/**
- * Generate function for OpenAI Responses API
- */
+/** 为 OpenAI Responses API 生成流式响应。 */
 export const stream: StreamFunction<"openai-responses", OpenAIResponsesOptions> = (
 	model: Model<"openai-responses">,
 	context: TranscriptContext,
@@ -133,7 +131,7 @@ export const stream: StreamFunction<"openai-responses", OpenAIResponsesOptions> 
 	const stream = new AssistantMessageEventStream();
 	const normalizedContext = resolveTranscript(context, getCompat(model).supportsMidConvoSystemMessages);
 
-	// Start async processing
+	// 启动异步处理。
 	(async () => {
 		const compat = getCompat(model);
 		const configurationUpdateEffort = getConfigurationUpdateEffort(model, options, compat);
@@ -157,7 +155,7 @@ export const stream: StreamFunction<"openai-responses", OpenAIResponsesOptions> 
 		};
 
 		try {
-			// Create OpenAI client
+			// 创建 OpenAI 客户端。
 			const apiKey = getClientApiKey(model.provider, options?.apiKey, options?.headers);
 			const cacheRetention = resolveCacheRetention(options?.cacheRetention, options?.env);
 			const cacheSessionId = cacheRetention === "none" ? undefined : options?.sessionId;
@@ -279,7 +277,7 @@ function createClient(
 		}
 	}
 
-	// Merge options headers last so they can override defaults
+	// 最后合并调用方指定的请求头，以便覆盖默认值。
 	if (optionsHeaders) {
 		Object.assign(headers, optionsHeaders);
 	}
@@ -363,7 +361,7 @@ function buildParams(
 		if (model.provider === "xai") params.include = ["reasoning.encrypted_content"];
 	}
 
-	// Last so model and request sampling parameters override named request fields.
+	// 最后应用模型和请求的采样参数，使其能覆盖同名请求字段。
 	const samplingParams = resolveSamplingParams(model, reasoningEffort ?? "off", options?.samplingParams);
 	if (samplingParams) {
 		Object.assign(params, samplingParams);

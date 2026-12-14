@@ -60,7 +60,7 @@ const request = {
 	},
 } as const;
 
-/** Pi-owned request metadata, bounded error status, events, and low-cardinality metrics. */
+/** Pi 管理的请求元数据、取值受限的错误状态、事件和低基数指标。 */
 export const AI_TELEMETRY_SCHEMA = defineTelemetrySchema({
 	version: 1,
 	spans: {

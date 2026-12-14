@@ -22,7 +22,7 @@ import {
 	resolveToCwd,
 } from "../src/core/tools/path-utils.ts";
 
-/** Where the read tools find `name` in `cwd` on the local file system. */
+/** 读取工具在本地文件系统中相对于 `cwd` 查找到 `name` 的位置。 */
 async function lookUp(name: string, cwd: string): Promise<string> {
 	return (await findExisting(readCandidates(name, cwd), localEntry)).candidate.absolutePath;
 }
@@ -43,12 +43,12 @@ describe("path-utils", () => {
 			expect(expandPath("~draft.md")).toBe("~draft.md");
 		});
 
-		// #12758: a leading @ is part of the path, e.g. a project's @types/ directory
+		// #12758：路径开头的 @ 是文件名的一部分，例如项目中的 @types/ 目录。
 		it("should keep a leading @", () => {
 			expect(expandPath("@types/global.d.ts")).toBe("@types/global.d.ts");
 		});
 
-		// A name may really hold a Unicode space (U+3000 in Japanese and Chinese names)
+		// 真实文件名可能含有 Unicode 空格，例如中日文名称中的 U+3000。
 		it("should keep Unicode spaces as written", () => {
 			expect(expandPath("file\u00A0name.txt")).toBe("file\u00A0name.txt");
 			expect(expandPath("会議\u3000メモ.md")).toBe("会議\u3000メモ.md");
@@ -78,7 +78,7 @@ describe("path-utils", () => {
 			expect(resolveToCwd("@types/global.d.ts", cwd)).toBe(resolve(cwd, "@types/global.d.ts"));
 		});
 
-		// What `write` creates, never rewritten
+		// `write` 按原始拼写创建文件，绝不改写名称。
 		it("should resolve Unicode spaces as written", () => {
 			const cwd = join(tmpdir(), "pi-path-utils-cwd");
 			expect(resolveToCwd("会議\u3000メモ.md", cwd)).toBe(resolve(cwd, "会議\u3000メモ.md"));
@@ -94,7 +94,7 @@ describe("path-utils", () => {
 		});
 
 		afterEach(() => {
-			// Clean up temp files and directory
+			// 清理临时文件和目录。
 			try {
 				const files = readdirSync(tempDir);
 				for (const file of files) {
@@ -102,7 +102,7 @@ describe("path-utils", () => {
 				}
 				rmdirSync(tempDir);
 			} catch {
-				// Ignore cleanup errors
+				// 忽略清理时的错误。
 			}
 		});
 
@@ -115,86 +115,80 @@ describe("path-utils", () => {
 		});
 
 		it("should handle NFC vs NFD Unicode normalization (macOS filenames with accents)", () => {
-			// macOS stores filenames in NFD (decomposed) form:
-			//   é = e + combining acute accent (U+0301)
-			// Users typically type in NFC (composed) form:
-			//   é = single character (U+00E9)
-			//
-			// Note: macOS APFS normalizes Unicode automatically, so both paths work.
-			// This test verifies the NFD variant fallback works on systems that don't.
+			// macOS 文件名可使用 NFD 分解形式，例如 é 由 e 和组合锐音符（U+0301）组成。用户通常输入 NFC 组合形式，
+			// 即单个字符 é（U+00E9）。macOS 的 APFS 自动处理 Unicode 规范化，两种路径都可使用。
+			// 此测试验证其他系统上回退到 NFD 拼写的行为。
 
-			// NFD: e (U+0065) + combining acute accent (U+0301)
+			// NFD 形式为 e（U+0065）加组合锐音符（U+0301）。
 			const nfdFileName = "file\u0065\u0301.txt";
-			// NFC: é as single character (U+00E9)
+			// NFC 形式为单个字符 é（U+00E9）。
 			const nfcFileName = "file\u00e9.txt";
 
-			// Verify they have different byte sequences
+			// 确认两者的字节序列不同。
 			expect(nfdFileName).not.toBe(nfcFileName);
 			expect(Buffer.from(nfdFileName)).not.toEqual(Buffer.from(nfcFileName));
 
-			// Create file with NFD name
+			// 用 NFD 形式的名称创建文件。
 			writeFileSync(join(tempDir, nfdFileName), "content");
 
-			// User provides NFC path - should find the file (via filesystem normalization or our fallback)
+			// 用户提供 NFC 路径，应通过文件系统规范化或工具的回退逻辑找到文件。
 			const result = resolveReadPath(nfcFileName, tempDir);
-			// Result should contain the accented character (either NFC or NFD form)
+			// 结果中应有带重音的字符，NFC 和 NFD 形式均可。
 			expect(result).toContain(tempDir);
 			expect(result).toMatch(/file.+\.txt$/);
 		});
 
 		it("should handle curly quotes vs straight quotes (macOS filenames)", () => {
-			// macOS uses curly apostrophe (U+2019) in screenshot filenames:
-			//   Capture d'écran (U+2019)
-			// Users typically type straight apostrophe (U+0027):
-			//   Capture d'ecran (U+0027)
+			// macOS 的截图文件名使用弯撇号（U+2019），如 Capture d’écran。用户通常输入直撇号（U+0027），
+			// 如 Capture d'ecran。
 
-			const curlyQuoteName = "Capture d\u2019cran.txt"; // U+2019 right single quotation mark
-			const straightQuoteName = "Capture d'cran.txt"; // U+0027 apostrophe
+			const curlyQuoteName = "Capture d\u2019cran.txt"; // U+2019 右单引号。
+			const straightQuoteName = "Capture d'cran.txt"; // U+0027 直撇号。
 
-			// Verify they are different
+			// 确认两者不同。
 			expect(curlyQuoteName).not.toBe(straightQuoteName);
 
-			// Create file with curly quote name (simulating macOS behavior)
+			// 用包含弯引号的名称创建文件，模拟 macOS 的行为。
 			writeFileSync(join(tempDir, curlyQuoteName), "content");
 
-			// User provides straight quote path - should find the curly quote file
+			// 用户输入直引号路径时，应能找到带弯引号的文件。
 			const result = resolveReadPath(straightQuoteName, tempDir);
 			expect(result).toBe(join(tempDir, curlyQuoteName));
 		});
 
 		it("should handle combined NFC + curly quote (French macOS screenshots)", () => {
-			// Full macOS screenshot filename: "Capture d'écran" with NFD é and curly quote
-			// Note: macOS APFS normalizes NFD to NFC, so the actual file on disk uses NFC
-			const nfcCurlyName = "Capture d\u2019\u00e9cran.txt"; // NFC + curly quote (how APFS stores it)
-			const nfcStraightName = "Capture d'\u00e9cran.txt"; // NFC + straight quote (user input)
+			// 模拟完整的 macOS 截图文件名 "Capture d’écran"，含 NFD 形式的 é 和弯引号。
+			// 此处按 APFS 的规范化行为使用 NFC 形式。
+			const nfcCurlyName = "Capture d\u2019\u00e9cran.txt"; // NFC 加弯引号，模拟 APFS 上的文件名。
+			const nfcStraightName = "Capture d'\u00e9cran.txt"; // NFC 加直引号，模拟用户输入。
 
-			// Verify they are different
+			// 确认两者不同。
 			expect(nfcCurlyName).not.toBe(nfcStraightName);
 
-			// Create file with macOS-style name (curly quote)
+			// 使用 macOS 风格的名称（带弯引号）创建文件。
 			writeFileSync(join(tempDir, nfcCurlyName), "content");
 
-			// User provides straight quote path - should find the curly quote file
+			// 用户输入直引号路径时，应能找到带弯引号的文件。
 			const result = resolveReadPath(nfcStraightName, tempDir);
 			expect(result).toBe(join(tempDir, nfcCurlyName));
 		});
 
 		it("should handle macOS screenshot AM/PM variant with narrow no-break space", () => {
-			// macOS uses narrow no-break space (U+202F) before AM/PM in screenshot names
+			// macOS 截图名在 AM/PM 前使用窄不换行空格（U+202F）。
 			const macosName = "Screenshot 2024-01-01 at 10.00.00\u202FAM.png"; // U+202F
-			const userName = "Screenshot 2024-01-01 at 10.00.00 AM.png"; // regular space
+			const userName = "Screenshot 2024-01-01 at 10.00.00 AM.png"; // 普通空格。
 
-			// Create file with macOS-style name
+			// 创建使用 macOS 风格命名的文件。
 			writeFileSync(join(tempDir, macosName), "content");
 
-			// User provides regular space path
+			// 用户输入包含普通空格的路径。
 			const result = resolveReadPath(userName, tempDir);
 
-			// The narrow no-break space variant before AM/PM finds it
+			// 通过 AM/PM 前使用窄不换行空格的变体找到文件。
 			expect(result).toBe(join(tempDir, macosName));
 		});
 
-		// The path as written comes first, the space-normalized one only as a fallback
+		// 优先按原始路径查找，仅在找不到时尝试空格规范化后的路径。
 		for (const [name, plain] of [
 			["会議\u3000メモ.md", "会議 メモ.md"],
 			["my\u00A0notes.md", "my notes.md"],
@@ -242,17 +236,17 @@ describe("path-utils", () => {
 		});
 
 		it("should handle macOS screenshot lowercase am/pm variant (en_AU locale)", () => {
-			// Some locales like en_AU use lowercase am/pm in screenshot names
-			const macosName = "Screenshot 2024-01-01 at 10.00.00\u202Fam.png"; // U+202F + lowercase
-			const userName = "Screenshot 2024-01-01 at 10.00.00 am.png"; // regular space + lowercase
+			// 部分区域设置（如 en_AU）在截图名中使用小写的 am/pm。
+			const macosName = "Screenshot 2024-01-01 at 10.00.00\u202Fam.png"; // U+202F 加小写形式。
+			const userName = "Screenshot 2024-01-01 at 10.00.00 am.png"; // 普通空格加小写形式。
 
-			// Create file with macOS-style name
+			// 创建使用 macOS 风格命名的文件。
 			writeFileSync(join(tempDir, macosName), "content");
 
-			// User provides regular space path
+			// 用户输入包含普通空格的路径。
 			const result = resolveReadPath(userName, tempDir);
 
-			// The AM/PM variant matches case-insensitively
+			// 生成 AM/PM 变体时忽略大小写。
 			expect(result).toBe(join(tempDir, macosName));
 		});
 	});
@@ -268,12 +262,12 @@ describe("path-utils", () => {
 			rmSync(dir, { recursive: true, force: true });
 		});
 
-		/** Whether `name` names an entry in `dir` now. */
+		/** 检查 `dir` 中目前是否有名为 `name` 的条目。 */
 		function onDisk(name: string): boolean {
 			return existsSync(join(dir, name));
 		}
 
-		/** The spellings of `path` the read tools try, in order: each form of it, then of it with plain spaces. */
+		/** 读取工具依次尝试 `path` 的各种拼写，再尝试将空格替换成普通空格后的各种拼写。 */
 		function forms(path: string): string[] {
 			const decomposed = path.normalize("NFD");
 			return [
@@ -300,8 +294,8 @@ describe("path-utils", () => {
 			}
 		});
 
-		// On disk, a store that treats NFC and NFD as one name (APFS) removes both forms at once: each step expects the
-		// first spelling still there. Distinct forms' order is the fake store's test below.
+		// 若文件系统将 NFC 和 NFD 视为同名（如 APFS），删除其中一种形式时两者都会消失。每一步都应选取仍然存在的第一种拼写。
+		// 不同拼写均可独立存在时的优先级由下方模拟存储的测试验证。
 		it("finds the first spelling still on disk, for every Unicode space", async () => {
 			const spaces = [0xa0, ...Array.from({ length: 11 }, (_, i) => 0x2000 + i), 0x202f, 0x205f, 0x3000];
 			for (const code of spaces) {

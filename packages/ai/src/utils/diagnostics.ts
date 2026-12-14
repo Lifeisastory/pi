@@ -1,3 +1,5 @@
+// 把异常和非 Error 抛出值转换为结构化诊断记录，记录故障时间及相关上下文。
+
 import type { JsonObject } from "../types.ts";
 
 export interface DiagnosticErrorInfo {

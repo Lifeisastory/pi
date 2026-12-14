@@ -10,8 +10,7 @@ import {
 export type { ImageResizeOptions, ResizedImage } from "./image-resize-core.ts";
 
 function toTransferableBytes(input: Uint8Array): Uint8Array<ArrayBuffer> {
-	// Transfer detaches the buffer, so transfer a worker-owned copy and leave the
-	// caller's bytes intact.
+	// 转移所有权会使原缓冲区脱离。传递工作线程专用的副本，保留调用方原始字节。
 	return new Uint8Array(input);
 }
 
@@ -48,8 +47,8 @@ async function resizeImageInWorker(
 			};
 
 			worker.on("message", (message: unknown) => {
-				// Ignore messages Node posts on the worker channel itself, such as
-				// `{ "watch:require": [...] }` under `node --watch` (nodejs/node#65044).
+				// 忽略 Node 自己发到工作线程通道的消息，
+				// 例如 `node --watch` 下的 `{ "watch:require": [...] }`（nodejs/node#65044）。
 				if (!isResizeImageWorkerResponse(message)) return;
 				if ("error" in message) fail(new Error(message.error));
 				else settle(message.result);
@@ -70,16 +69,15 @@ async function resizeImageInWorker(
 			);
 		});
 	} finally {
-		// Await termination so a serial resize never starts a worker while this one is
-		// still shutting down; that overlap aborted the process on macOS with Node 24 (#10695).
+		// 等待线程退出，避免串行缩放时前一个线程尚未关闭，下一个就已启动。
+		// 这类重叠曾导致 macOS 上的 Node 24 进程异常中止（#10695）。
 		await worker.terminate().catch(() => undefined);
 	}
 }
 
 /**
- * Resize an image to fit within the specified max dimensions and encoded file size.
- * Runs Photon in a worker thread so WASM decoding, resizing, and encoding do not
- * block the event loop. Fall back to in-process resizing if the worker fails.
+ * 按最大尺寸和编码后的字节上限缩放图片。在线程中运行 Photon，避免 WASM 解码、缩放和编码阻塞事件循环。
+ * 工作线程失败时回退到进程内处理。
  */
 export async function resizeImage(
 	inputBytes: Uint8Array,
@@ -100,8 +98,7 @@ export async function resizeImage(
 }
 
 /**
- * Format a dimension note for resized images.
- * This helps the model understand the coordinate mapping.
+ * 为缩放过的图片生成尺寸说明，帮助模型换算坐标。
  */
 export function formatDimensionNote(result: ResizedImage): string | undefined {
 	if (!result.wasResized) {

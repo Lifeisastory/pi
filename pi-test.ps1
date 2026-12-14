@@ -64,7 +64,7 @@ if ($noEnv) {
 }
 
 try {
-	# --import takes a module specifier, so pass the resolver as a file URL.
+	# --import 接收模块标识符，需要把解析器的 Windows 路径转换为文件 URL。
 	$resolverUrl = ([System.Uri](Join-Path $scriptDir "packages/coding-agent/src/experimental/source-resolver.ts")).AbsoluteUri
 	$cliPath = Join-Path $scriptDir "packages/coding-agent/src/cli.ts"
 	& node --import $resolverUrl $cliPath @forwardArgs

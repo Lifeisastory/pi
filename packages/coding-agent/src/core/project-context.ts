@@ -5,8 +5,7 @@ import { canonicalizePath, getResourcePathKey, isPathWithin, pathsEqual, resolve
 import { stripBom } from "../utils/text.ts";
 
 /**
- * Find git metadata paths by walking up from cwd.
- * Handles both regular git repos (.git is a directory) and worktrees (.git is a file).
+ * 从 cwd 逐级向上查找 Git 元数据。兼容普通仓库（.git 为目录）和工作树（.git 为文件）。
  */
 function findGitPaths(cwd: string): { repoDir: string; commonGitDir: string } | null {
 	let dir = cwd;
@@ -64,13 +63,12 @@ function loadContextFileFromDir(dir: string): { path: string; content: string } 
 }
 
 /**
- * The main repo's context file that a nested linked worktree's own copy shadows: both
- * occupy the same logical repository scope, so loading both applies that context twice. Returns
- * undefined when nothing is shadowed, leaving normal ancestor inheritance alone.
+ * 查找嵌套的链接工作树中被本地副本遮蔽的主仓库指令文件。两者属于同一逻辑作用域，不能加载两次。没有遮蔽时返回 undefined，
+ * 继续正常继承上级目录的指令。
  *
- * Returned canonicalized (realpath), because `git worktree add` writes the `.git`
- * file's `gitdir:` target in realpath form while cwd may still be symlinked
- * (macOS `/tmp` -> `/private/tmp`).
+ * 返回 realpath 规范化后的路径。
+ * `git worktree add` 在 `.git` 文件的 `gitdir:` 中写入真实路径，但 cwd 仍可能是符号链接，
+ * 例如 macOS 的 `/tmp` 指向 `/private/tmp`。
  */
 function findShadowedContextFile(cwd: string): string | undefined {
 	const gitPaths = findGitPaths(cwd);
@@ -78,18 +76,18 @@ function findShadowedContextFile(cwd: string): string | undefined {
 	const commonGitDir = canonicalizePath(gitPaths.commonGitDir);
 	const worktreeRoot = canonicalizePath(gitPaths.repoDir);
 	const mainRepoRoot = dirname(commonGitDir);
-	// False for an ordinary repo, where the two are the same dir, and for a sibling
-	// worktree (`git worktree add ../feat`), whose main repo is not an ancestor.
+	// 普通仓库中两个目录相同。同级工作树（`git worktree add ../feat`）的主仓库也不在上级目录中。
+	// 这两种情况都返回 false。
 	if (!isPathWithin(mainRepoRoot, worktreeRoot) || pathsEqual(worktreeRoot, mainRepoRoot)) return undefined;
-	// dirname of the common git dir is the main worktree root only when that dir is
-	// itself checked out from the same repo. In a bare layout (`proj/.bare` +
-	// `proj/main`) it is just the directory holding `.bare`, which tracks nothing; a
-	// submodule's gitdir has no `commondir`, so it lands under `.git/modules`.
+	// 只有公共 Git 目录的父目录也检出了同一仓库时，它才是主工作树根目录。
+	// 裸仓库布局（`proj/.bare` 和 `proj/main`）中该父目录只存放裸仓库，不跟踪文件。
+	// 子模块的 gitdir 没有 `commondir`，会落在 `.git/modules` 下。
 	if (!pathsEqual(canonicalizePath(join(mainRepoRoot, ".git")), commonGitDir)) return undefined;
 	const worktreeContextFile = loadContextFileFromDir(worktreeRoot);
 	return worktreeContextFile ? join(mainRepoRoot, basename(worktreeContextFile.path)) : undefined;
 }
 
+/** 先读取智能体目录的全局指令，再从最外层父目录依次加载到工作目录。每个目录只取一个有效文件。 */
 export function loadProjectContextFiles(options: {
 	cwd: string;
 	agentDir: string;
@@ -98,9 +96,8 @@ export function loadProjectContextFiles(options: {
 	const resolvedAgentDir = resolvePath(options.agentDir);
 
 	const contextFiles: Array<{ path: string; content: string }> = [];
-	// Keyed by real path and platform casing: the agent dir can name an ancestor's
-	// file through a symlink or, on Windows, in different casing (`C:\Temp\demo`
-	// vs `C:\Temp\Demo`), and the same file must be injected only once.
+	// 用真实路径和平台的大小写规则去重。智能体目录可能通过符号链接或 Windows 上不同的
+	// 路径大小写（`C:\Temp\demo` 和 `C:\Temp\Demo`）指向某个上级文件，同一文件只注入一次。
 	const seenPathKeys = new Set<string>();
 
 	const globalContext = loadContextFileFromDir(resolvedAgentDir);
@@ -116,8 +113,7 @@ export function loadProjectContextFiles(options: {
 
 	while (true) {
 		const contextFile = loadContextFileFromDir(currentDir);
-		// Compare the directory's real path, not the file's: a worktree AGENTS.md that
-		// symlinks to the main repo's file resolves to the shadowed path itself.
+		// 比较目录的真实路径。如果工作树中的 AGENTS.md 链接到主仓库的同名文件，解析文件本身会得到被遮蔽的路径。
 		const isShadowed =
 			shadowedContextFile !== undefined &&
 			contextFile !== null &&

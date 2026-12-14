@@ -146,13 +146,13 @@ describe("generateSummary reasoning options", () => {
 		expect(result.summary).toContain("previous checkpoint");
 		const requestContext = completeSimpleMock.mock.calls[0][1] as TranscriptContext;
 		const prompt = JSON.stringify(requestContext.messages);
-		// Regression test for #9652: clear boundaries and continuation wording avoid the reasoning-extraction false positive.
+		// #9652 回归测试。明确对话边界和继续任务的措辞，避免被误判为提取推理过程。
 		expect(prompt).toContain("# Conversation\\n[User]: Summarize this.");
 		expect(prompt).toContain("# Instructions\\nThe messages above are earlier context from an ongoing conversation.");
 	});
 
 	it("applies custom instructions to the turn prefix summary of a split turn", async () => {
-		// Regression test for #11058
+		// #11058 回归测试。
 		const preparation: CompactionPreparation = {
 			firstKeptEntryId: "entry-keep",
 			messagesToSummarize: [],

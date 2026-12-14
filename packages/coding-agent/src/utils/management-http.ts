@@ -3,26 +3,23 @@ type FetchInput = Parameters<typeof fetch>[0];
 const RETRYABLE_STATUS_CODES = new Set([408, 425, 429, 500, 502, 503, 504]);
 
 export interface FetchRetryOptions {
-	/** Number of additional attempts after the initial request. Defaults to two. */
+	/** 首次请求后额外尝试的次数，默认为两次。 */
 	maxRetries?: number;
-	/** Retry transient HTTP responses as well as transport failures. Defaults to true. */
+	/** 除传输失败外，是否也重试临时性的 HTTP 错误响应，默认为 true。 */
 	retryOnStatus?: boolean;
-	/** Overall time budget shared by all attempts. */
+	/** 所有尝试共用的总时间预算。 */
 	timeoutMs?: number;
-	/** Per-attempt timeout. A new timeout is created for every attempt. */
+	/** 单次尝试的超时限制。每次尝试重新计时。 */
 	attemptTimeoutMs?: number;
 }
 
 /**
- * Fetch a management HTTP resource with a bounded immediate retry.
+ * 获取 HTTP 管理资源，失败时立即重试有限次数。
  *
- * This is intentionally a transport-level helper for idempotent management
- * requests (version checks, catalogs, and downloads). It must not be used for
- * agent/model operations: those can fail after the HTTP request starts and are
- * retried by their semantic caller instead.
+ * 只适用于版本检查、模型目录和下载等幂等的管理请求。智能体或模型操作可能在 HTTP 请求发出后才失败，
+ * 应由了解其语义的调用方决定如何重试。
  *
- * Caller cancellation and timeoutMs are terminal. attemptTimeoutMs aborts
- * only the current attempt so a hung connection can be retried.
+ * 调用方取消或 timeoutMs 到期会终止整个操作。attemptTimeoutMs 只中止当前尝试，便于在连接挂起时重试。
  */
 export async function fetchWithRetry(
 	input: FetchInput,
@@ -56,8 +53,7 @@ export async function fetchWithRetry(
 			try {
 				await response.body?.cancel();
 			} catch {
-				// The response is being discarded before a retry. There is nothing useful to
-				// do if cancelling its body also fails.
+				// 重试前丢弃旧响应。取消响应体失败也无需进一步处理。
 			}
 		} catch (error) {
 			const attemptTimedOut =

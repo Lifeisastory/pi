@@ -54,7 +54,7 @@ describe("openai-completions provider stream events", () => {
 		mockState.chunks = [];
 	});
 
-	// Regression test for #9784.
+	// #9784 回归测试。
 	it("exposes provider chunks including OpenRouter metadata", async () => {
 		const firstChunk = {
 			id: "chatcmpl-1",
@@ -92,15 +92,14 @@ describe("openai-completions provider stream events", () => {
 		expect(events).toEqual([firstChunk, finalChunk]);
 	});
 
-	// Regression test for #9980.
+	// #9980 回归测试。
 	it("uses OpenRouter's reported total without double-counting non-BYOK upstream cost", async () => {
 		mockState.chunks = [
 			{
 				id: "chatcmpl-cost",
 				model: "openrouter/auto",
 				choices: [{ index: 0, delta: { content: "done" }, finish_reason: "stop" }],
-				// These billing fields were captured from a production OpenRouter stream
-				// even though the OpenAI SDK omits them from CompletionUsage.
+				// 这些计费字段采集自实际 OpenRouter 流，OpenAI SDK 的 CompletionUsage 未声明它们。
 				usage: {
 					prompt_tokens: 100,
 					completion_tokens: 20,

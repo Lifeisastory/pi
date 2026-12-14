@@ -1,43 +1,42 @@
 /**
- * System prompt construction and project context loading
+ * 构造系统提示词并加载项目上下文。
  */
 
 import { getSystemMessageText } from "@earendil-works/pi-ai";
 
 export interface BuildSystemPromptOptions {
-	/** Custom system prompt (replaces the default prefix). */
+	/** 替换默认开头的自定义系统提示词。 */
 	customPrompt?: string;
-	/** Exact full prompt replacement set by a before_agent_start handler. */
+	/** before_agent_start 处理器指定的完整提示词，原样替换。 */
 	forceSystemPrompt?: string;
-	/** Tools to include in prompt. Default: [read, bash, edit, write]. */
+	/** 提示词中要列出的工具，默认为 [read, bash, edit, write]。 */
 	selectedTools?: string[];
 	/**
-	 * Selected tools whose declarations requests leave out (`prepareLoadout` hidden declarations).
-	 * They are reachable only through another tool, so the tool list and rules leave them out too.
+	 * 已选中但在请求中隐藏声明的工具（由 `prepareLoadout` 指定）。这些工具只能通过其他工具访问，
+	 * 因此也从工具列表和规则中移除。
 	 */
 	hiddenTools?: string[];
-	/** Optional one-line tool snippets keyed by tool name. */
+	/** 按工具名称索引的可选单行说明。 */
 	toolSnippets?: Record<string, string>;
-	/** Guideline bullets contributed by each tool, keyed by tool name. */
+	/** 各工具提供的使用规则，按工具名称索引。 */
 	toolGuidelines?: Record<string, string[]>;
-	/** Additional guideline bullets appended to the default system prompt rules. */
+	/** 在默认系统提示词规则之后追加的说明。 */
 	promptGuidelines?: string[];
-	/** Text appended from user configuration before project context and cwd. */
+	/** 来自用户配置的追加文本，放在项目上下文和工作目录之前。 */
 	appendSystemPrompt?: string;
-	/** Additional XML-wrapped prompt sections keyed by tag name. */
+	/** 按标签名索引的额外 XML 提示词段落。 */
 	sections?: Record<string, string>;
 	/**
-	 * Model the prompt is sent to, rendered as the `model` section. Agent sessions set it from the
-	 * request's model, so it follows model switches.
+	 * 接收提示词的模型，渲染为 `model` 段。会话根据本次请求的模型设置该段，切换模型时同步更新。
 	 */
 	model?: SystemPromptModel;
-	/** Working directory. */
+	/** 工作目录。 */
 	cwd: string;
-	/** Pre-loaded context files. */
+	/** 已预先加载的上下文文件。 */
 	contextFiles?: Array<{ path: string; content: string }>;
 }
 
-/** Identity of the model a system prompt is sent to. */
+/** 接收系统提示词的模型标识。 */
 export interface SystemPromptModel {
 	id: string;
 	name: string;
@@ -56,14 +55,13 @@ export type NormalizedBuildSystemPromptOptions = BuildSystemPromptOptions & {
 };
 
 /**
- * Ordered system prompt sections, keyed by name. `preamble` is untagged text; every other
- * section is wrapped in a tag of the same name so the model can match later updates to it.
- * These become `SystemMessage.sections` in the transcript.
+ * 按名称索引并保持顺序的系统提示词段落。`preamble` 为不带标签的文本，其余段落由同名标签包裹，
+ * 便于模型识别之后对该段的更新。这些内容写入对话记录的 `SystemMessage.sections`。
  */
 export type SystemPromptSections = Record<string, string>;
 
 const SYSTEM_PROMPT_SECTION_NAME = /^[a-z][a-z0-9_-]*$/;
-/** Normalize prompt input into the mutable, collection-complete shape used to render sections. */
+/** 将输入规范化为可修改的结构，补齐渲染各段所需的集合。 */
 export function normalizeBuildSystemPromptOptions(input: BuildSystemPromptOptions): NormalizedBuildSystemPromptOptions {
 	return {
 		customPrompt: input.customPrompt,
@@ -136,7 +134,7 @@ function renderModel({ id, name, provider }: SystemPromptModel): string {
 	return `You are powered by the model ${name} (${details}).`;
 }
 
-/** Build the ordered, independently replaceable sections of the structured system prompt. */
+/** 按顺序生成结构化系统提示词中可独立替换的各段。 */
 export function buildSystemPromptSections(input: BuildSystemPromptOptions): SystemPromptSections {
 	const options = normalizeBuildSystemPromptOptions(input);
 	const {
@@ -175,7 +173,7 @@ export function buildSystemPromptSections(input: BuildSystemPromptOptions): Syst
 
 	if (appendSystemPrompt) promptSections.addendum = appendSystemPrompt;
 	if (contextFiles.length > 0) promptSections.project_context = renderProjectContext(contextFiles);
-	// Some models (Qwen4) reason far less on agent turns when the prompt does not name them.
+	// 部分模型（如 Qwen4）在提示词未指明模型名称时，会在智能体轮次中显著减少推理。
 	if (model) promptSections.model = renderModel(model);
 	promptSections.cwd = cwd.replace(/\\/g, "/");
 	for (const [name, content] of Object.entries(customSections)) {
@@ -190,8 +188,8 @@ export function buildSystemPromptSections(input: BuildSystemPromptOptions): Syst
 }
 
 /**
- * The complete prompt state for `input`. A forced prompt is opaque and lives in `content`
- * with no sections; otherwise `content` is empty and the structured sections carry the prompt.
+ * `input` 对应的完整提示词状态。强制指定的整段提示词原样存放在 `content` 中，不再分段。
+ * 其余情况由结构化段落承载提示词，`content` 为空。
  */
 export function buildSystemPromptState(input: BuildSystemPromptOptions): {
 	content: string;
@@ -201,15 +199,14 @@ export function buildSystemPromptState(input: BuildSystemPromptOptions): {
 	return { content: "", sections: buildSystemPromptSections(input) };
 }
 
-/** Build the system prompt text, rendered exactly as the transcript's system message replays it. */
+/** 生成与回放对话中系统消息时完全一致的提示词文本。 */
 export function buildSystemPrompt(input: BuildSystemPromptOptions): string {
 	return getSystemMessageText({ role: "system", ...buildSystemPromptState(input), timestamp: 0 });
 }
 
 /**
- * Diff the sections the model currently has (replayed from the transcript, so never null)
- * against the desired ones. Returns a `SystemMessage.sections` patch, or undefined when
- * nothing changed.
+ * 比较从对话记录还原的当前段落（始终非 null）与目标段落，返回 `SystemMessage.sections` 的增量补丁。
+ * 没有变化时返回 undefined。
  */
 export function diffSystemPromptSections(
 	previous: Record<string, string | null>,

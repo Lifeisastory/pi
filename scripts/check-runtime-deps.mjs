@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// 从各包实际参与构建的源码中找出未声明的运行时依赖，避免工作区的依赖提升掩盖漏项。
 
 import { existsSync, readFileSync } from "node:fs";
 import { isBuiltin } from "node:module";
@@ -18,11 +19,12 @@ import {
 import { API } from "typescript/unstable/sync";
 import { findPackageDirectories } from "./package-workspaces.mjs";
 
-// Packages without tsconfig.build.json are checked against a synthetic config.
+// 没有 tsconfig.build.json 的包使用临时构造的配置进行检查。
 const fallbackConfigName = "tsconfig.runtime-deps-fallback.json";
 const fallbackConfig = JSON.stringify({ include: ["src/**/*"] });
 const failures = [];
 
+/** 检查值导入、重新导出和可静态识别的模块加载。纯类型引用在编译后消失，无需安装运行时依赖。 */
 function checkSource(source, manifest) {
 	const file = source.fileName;
 	const declared = new Set([
@@ -35,7 +37,7 @@ function checkSource(source, manifest) {
 	function checkSpecifier(node) {
 		if (!node || !(isStringLiteral(node) || isNoSubstitutionTemplateLiteral(node))) return;
 		const specifier = node.text;
-		// `cloudflare:` modules are built into the Workers runtime, like `node:` modules are into Node.
+		// Workers 运行时内置 `cloudflare:` 模块，与 Node 内置 `node:` 模块类似。
 		if (
 			specifier.startsWith(".") ||
 			specifier.startsWith("/") ||
@@ -121,8 +123,8 @@ try {
 			if (fileName.endsWith(".d.ts") || fileName.endsWith(".json")) continue;
 			const path = relative(sourceDirectory, resolve(fileName));
 			if (path.startsWith("..") || isAbsolute(path)) continue;
-			// TypeScript's exclude only filters roots: imports can pull excluded files
-			// back into the build. Reject that too, including type-only imports.
+			// TypeScript 的 exclude 仅筛选入口文件。导入仍可能将已排除的文件带入构建，
+			// 即使是仅导入类型也应拒绝。
 			if (!roots.has(resolve(fileName))) {
 				failures.push(`${fileName} is excluded from ${manifest.name}'s build but imported by it`);
 			}

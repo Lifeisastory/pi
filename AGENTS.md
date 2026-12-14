@@ -1,107 +1,107 @@
-# Development Rules
+# 开发规范
 
-## Conversational Style
+## 沟通风格
 
-- Keep answers short and concise
-- No emojis in commits, issues, PR comments, or code
-- No fluff or cheerful filler text (e.g., "Thanks @user" not "Thanks so much @user!")
-- Technical prose only, be direct
-- Use concise, clear, simple language. Define unavoidable jargon before using it.
-- Explain non-trivial designs and problems as: problem, concrete example or short trace, then solution. State why the solution is necessary and distinguish it from optional complexity.
-- Prefer concrete behavior and small illustrations over abstract summaries, dense terminology, or unexplained lists of changes.
-- When the user asks a question, answer it first before making edits or running implementation commands.
-- When responding to user feedback or an analysis, explicitly say whether you agree or disagree before saying what you changed.
+- 回答简短、精确。
+- 提交、议题、拉取请求（PR）评论和代码中禁止使用表情符号。
+- 省去客套话和夸张的感谢。致谢时用「谢谢 @user」，避免「太感谢你了 @user！」。
+- 只写直接、明确的技术说明。
+- 使用清晰、简洁、易懂的语言。无法避免的术语要给出定义。
+- 解释复杂设计和问题时，先说明问题，再给出具体示例或简短的执行过程，最后说明解决方案。解释方案为什么必要，并区分必要部分和可选的复杂设计。
+- 优先说明具体行为并给出简短示例，避免抽象概括、术语堆积和缺乏解释的列表。
+- 用户提问时，先回答问题，再修改文件或执行实现命令。
+- 回应用户反馈或分析时，先明确说明是否赞同，再说明做了哪些改动。
 
-## Code Quality
+## 代码质量
 
-- Read files in full before wide-ranging changes, before editing files you have not fully inspected, and when asked to investigate or audit. Do not rely on search snippets for broad changes.
-- Before recommending a fix design, check how sibling implementations (other adapters, providers, commands) handle the same concern, and follow that pattern. If you deviate, say why.
-- No `any` unless absolutely necessary.
-- Never tell the members of a typed union apart with `in` (`"report" in entry`): make it a tagged union (a `kind` field) and switch on the tag. `in` is only for values of unknown type at a trust boundary (wire input, files, Node errors), for feature detection, and for stored or frozen wire formats that a version bump would have to change (say so in a comment).
-- No runtime checks of values whose types TypeScript already guarantees (no `typeof`/`instanceof`/`Array.isArray`/shape guards on typed parameters, typed callback results or typed declarations). Validate only at decided trust boundaries (wire input, schema-checked arguments and params).
-- Never compare values by serializing them (`JSON.stringify`, canonical JSON, a joined text key): it allocates on every comparison, also when nothing changed. Compare by identity where the value is shared, else field by field (a set of names: same size and each name in the other). Where a text key is unavoidable (a `Map` key), build it once and keep it.
-- Inline single-line helpers that have only one call site.
-- Check node_modules for external API types; don't guess.
-- **No inline imports** (`await import()`, `import("pkg").Type`, dynamic type imports). Top-level imports only.
-- In `packages/coding-agent`, resolve package assets through helpers in `src/config.ts`. Avoid direct use of `__dirname` so source and built paths agree.
-- Never remove or downgrade code to fix type errors from outdated deps; upgrade the dep instead.
-- Use only erasable TypeScript syntax (Node strip-only mode) in code checked by the root config (`packages/*/src`, `packages/*/test`, `packages/ai/catalog`): no parameter properties, `enum`, `namespace`/`module`, `import =`, `export =`, or other constructs needing JS emit. Use explicit fields with constructor assignments.
-- Always ask before removing functionality or code that appears intentional.
-- Do not preserve backward compatibility unless the user asks for it.
-- Never modify `packages/ai/src/models.generated.ts` directly; update the catalog definitions in `packages/ai/catalog/` instead (see its README), then regenerate. Including the resulting `models.generated.ts` diff is always OK, even if regeneration includes unrelated upstream model metadata changes. The generated model data in `packages/ai/src/providers/data/` is gitignored: never stage it, and don't look for it in git history.
+- 进行大范围修改前、编辑尚未完整读过的文件前，以及用户要求调查或审计时，都必须通读相关文件。大范围修改不能只依据搜索片段。
+- 推荐修复方案前，先查看其他适配器、提供商、命令等同类实现如何处理相同问题，并遵循已有模式。采用不同设计时说明理由。
+- 除非确有必要，否则禁止使用 `any`。
+- 禁止通过 `in` 区分已知类型的联合成员，例如 `"report" in entry`。应使用带判别字段（例如 `kind`）的联合类型，通过 `switch` 判断。仅在信任边界处理未知值（网络输入、文件、Node 错误）、进行特性检测，或处理在版本升级前无法修改的存储格式和固定传输格式时，才允许使用 `in`。后一种情况需用注释解释原因。
+- TypeScript 已保证类型时，禁止对已声明类型的参数、回调结果或变量做重复的运行时检查，包括 `typeof`、`instanceof`、`Array.isArray` 和结构检查。只在明确的信任边界验证，如网络输入和需要模式校验的参数。
+- 禁止通过序列化比较值，包括 `JSON.stringify`、规范化 JSON 或拼接字符串键。这会在每次比较时分配内存，即便值未变化。共享对象优先比较引用，否则逐字段比较。比较两个名称集合时，先比较大小，再检查一方每个名称是否都在另一方。必须使用文本键时（如 `Map` 的键），只构造一次并复用。
+- 仅有一个调用点、实现只有一行的辅助函数应内联。
+- 外部 API 类型以 `node_modules` 中的声明为准，禁止猜测。
+- **禁止内联导入**，包括 `await import()`、`import("pkg").Type` 和动态类型导入。全部使用顶层导入。
+- 在 `packages/coding-agent` 中通过 `src/config.ts` 的辅助函数查找包资源。避免直接使用 `__dirname`，确保源码和构建产物的路径行为一致。
+- 依赖过旧导致类型错误时，应升级依赖，禁止删除代码或降低实现能力来规避错误。
+- 根配置检查的代码（`packages/*/src`、`packages/*/test`、`packages/ai/catalog`）只能使用可直接擦除的 TypeScript 语法，以兼容 Node 仅移除类型的运行模式。禁止使用参数属性、`enum`、`namespace`、`module`、`import =`、`export =` 及其他需要生成 JavaScript 的语法。应显式声明字段并在构造函数中赋值。
+- 移除看起来是有意实现的功能或代码前，必须先征求用户同意。
+- 除非用户要求，否则不保留向后兼容逻辑。
+- 禁止直接修改 `packages/ai/src/models.generated.ts`。请按 `packages/ai/catalog/` 中的 README 修改模型目录定义，再重新生成。可以一并提交生成的 `models.generated.ts` 差异，包括上游元数据中与本次任务无关的变化。`packages/ai/src/providers/data/` 下的生成数据已被 Git 忽略，禁止暂存，也不要在 Git 历史中查找它们。
 
-## Reviews
+## 审查
 
-- When reviewers (subagents or other sessions) report while others are still reviewing, do not summarize or relay their findings piecemeal. Wait until every report is in, then give one report that covers all of them.
+- 多位审查者（子代理或其他会话）并行审查时，先收到的发现暂不分批汇报。等所有审查结束后，再提交一份合并报告。
 
-## Commands
+## 命令
 
-- After code changes (not docs): `npm run check` (full output, no tail). Fix all errors, warnings, and infos before committing. Does not run tests.
-- Never run `npm run build` or `npm test` unless requested by the user.
-- Never run the full Vitest suite directly. For non-e2e tests run `./test.sh` from the repository root to isolate credentials. Run individual tests from their package directory with `node ../../node_modules/vitest/dist/cli.js --run test/specific.test.ts`.
-- Run the engineering script tests from the repository root with `npm run test:scripts`.
-- If you create or modify a test file, run it and iterate on test or implementation until it passes.
-- For `packages/coding-agent/test/suite/`, use `test/suite/harness.ts` + the faux provider. No real provider APIs, keys, or paid tokens.
-- Put issue regressions in `packages/coding-agent/test/suite/regressions/<issue-number>-<short-slug>.test.ts` and note the issue number next to the test.
-- For ad-hoc scripts, `write` them to a temp file (e.g. `/tmp`), run, edit if needed, remove when done. Don't embed multi-line scripts in `bash` commands.
-- Never commit unless the user asks.
+- 修改代码后必须运行 `npm run check`，保留完整输出，禁止用 `tail` 截断。仅修改文档时例外。提交前须处理所有错误、警告和提示。该命令不运行测试。
+- 除非用户要求，否则禁止运行 `npm run build` 或 `npm test`。
+- 禁止直接运行完整的 Vitest 套件。在仓库根目录运行 `./test.sh`，隔离凭据并执行非端到端测试。单个测试应在对应包目录下运行 `node ../../node_modules/vitest/dist/cli.js --run test/specific.test.ts`。
+- 在仓库根目录运行 `npm run test:scripts` 测试工程脚本。
+- 创建或修改测试文件后，必须运行该测试，持续调整测试或实现直至通过。
+- `packages/coding-agent/test/suite/` 下的测试使用 `test/suite/harness.ts` 和模拟提供商（faux）。禁止使用真实提供商 API、密钥或付费令牌。
+- 针对具体议题的回归测试放在 `packages/coding-agent/test/suite/regressions/<issue-number>-<short-slug>.test.ts`，并在测试旁注明议题编号。
+- 临时脚本先写入临时文件（如 `/tmp` 下的文件），再执行并按需修改，用完后删除。禁止在 `bash` 命令中嵌入多行脚本。
+- 除非用户要求，否则禁止提交。
 
-## Dependency and Install Security
+## 依赖与安装安全
 
-- Treat npm dep and lockfile changes as reviewed code. Direct registry deps, including internal workspace deps, stay pinned to exact versions.
-- When updating `undici`, you MUST read its changelog/release notes for the target version and evaluate whether any changes may affect functionality before applying the update.
-- Hydrate/update locally with `npm install --ignore-scripts`; clean/CI-style with `npm ci --ignore-scripts`. Don't run lifecycle scripts unless the user asks.
-- If dep metadata changes, refresh `package-lock.json` with `npm install --package-lock-only --ignore-scripts`.
-- If `packages/coding-agent/install-lock/` needs regen, run `node scripts/generate-coding-agent-install-lock.mjs` (verify with `--check` or `npm run check`). New deps with lifecycle scripts require review and an explicit allowlist entry in that script; never add one silently.
-- Pre-commit blocks lockfile commits unless `PI_ALLOW_LOCKFILE_CHANGE=1`. Don't bypass unless the user wants the lockfile change committed.
+- 将 npm 依赖和锁文件的变化视作需要审查的代码。直接从注册表获取的依赖（含内部工作区依赖）须锁定到精确版本。
+- 更新 `undici` 时，必须阅读目标版本的变更日志或发行说明，评估变更对功能的影响。
+- 本地安装或更新使用 `npm install --ignore-scripts`，全新安装或 CI 环境使用 `npm ci --ignore-scripts`。除非用户要求，否则禁止执行生命周期脚本。
+- 修改依赖元数据后，运行 `npm install --package-lock-only --ignore-scripts` 更新 `package-lock.json`。
+- 需要重新生成 `packages/coding-agent/install-lock/` 时，运行 `node scripts/generate-coding-agent-install-lock.mjs`，通过 `--check` 或 `npm run check` 验证。包含生命周期脚本的新依赖必须先审查，再明确加入该脚本的允许列表，禁止擅自添加。
+- 提交前钩子默认阻止提交锁文件。仅当用户要求提交锁文件改动时，才能设置 `PI_ALLOW_LOCKFILE_CHANGE=1` 放行。
 
 ## Git
 
-Multiple pi sessions may be running in this cwd at the same time, each modifying different files. Git operations that touch unstaged, staged, or untracked files outside your own changes will stomp on other sessions' work. Follow these rules:
+同一工作目录中可能有多个 Pi 会话同时修改不同文件。影响其他会话未暂存、已暂存或未跟踪文件的 Git 操作可能覆盖其工作成果。必须遵守以下规则。
 
-Committing:
+### 提交
 
-- Only commit files YOU changed in THIS session.
-- Stage explicit paths (`git add <path1> <path2>`); never `git add -A` / `git add .`.
-- Before committing, run `git status` and verify you are only staging your files.
-- `packages/ai/src/models.generated.ts` may always be included alongside your files.
-- Use concise Conventional Commits with a scope when helpful.
+- 只提交本次会话中由你修改的文件。
+- 使用 `git add <path1> <path2>` 明确指定路径。禁止使用 `git add -A` 或 `git add .`。
+- 提交前运行 `git status`，确认只暂存了自己的文件。
+- 可随本次改动一并提交 `packages/ai/src/models.generated.ts`。
+- 提交说明遵循 Conventional Commits，措辞简短，必要时注明作用域。
 
-Never run (destroys other agents' work or bypasses checks):
+### 禁止执行的命令
 
-- `git reset --hard`, `git checkout .`, `git clean -fd`, `git stash`, `git add -A`, `git add .`, `git commit --no-verify`.
+以下命令可能破坏其他会话的工作或绕过检查。
 
-If rebase conflicts occur:
+- `git reset --hard`、`git checkout .`、`git clean -fd`、`git stash`、`git add -A`、`git add .`、`git commit --no-verify`。
 
-- Resolve conflicts only in files you modified.
-- If a conflict is in a file you did not modify, abort and ask the user.
-- Never force push.
+### 变基冲突
 
-## Reviewing changes
+- 仅解决自己修改过的文件中的冲突。
+- 如果未修改的文件出现冲突，立即中止变基并询问用户。
+- 禁止强制推送。
 
-When reviewing PRs:
+## 审查改动
 
-- Do not run `gh pr checkout`, `git switch`, or otherwise move the worktree to the PR branch unless the user explicitly asks.
-- Use `gh pr view`, `gh pr diff`, `gh api`, and local `git show`/`git diff` against fetched refs to inspect PR metadata, commits, and patches without changing branches.
-- If you need PR file contents, fetch/read them into temporary files or use `git show <ref>:<path>` without switching branches.
+审查 PR 时遵守以下规则。
 
-## Changelog
+- 未经用户明确要求，不得运行 `gh pr checkout`、`git checkout`、`git switch`，也不得通过其他方式将工作区切换到 PR 分支。
+- 使用 `gh pr view`、`gh pr diff`、`gh api` 和本地的 `git show`、`git diff` 检查 PR 元数据、提交和差异，无需切换分支。
+- 如需查看 PR 文件内容，使用 `gh api` 读取，或将文件获取到临时路径和临时引用后用 `git show <ref>:<path>` 查看，保持工作区不变。
 
-Location: `packages/*/CHANGELOG.md` (one per package).
+## 变更日志
 
-Sections under `## [Unreleased]`: `### Breaking Changes` (API changes requiring migration), `### Added`, `### Changed`, `### Fixed`, `### Removed`.
+每个包各有一份 `packages/*/CHANGELOG.md`。
 
-Rules:
+`## [Unreleased]` 下的子标题为 `### Breaking Changes`（需要迁移的 API 变化）、`### Added`、`### Changed`、`### Fixed` 和 `### Removed`。
 
-- All new entries go under `## [Unreleased]`. Read the full section first and append to existing subsections; never duplicate them.
-- Released version sections (e.g. `## [0.12.2]`) are immutable; never modify them.
-- Do not create changelog entries when the work targets a branch other than `main`
+- 新条目全部放在 `## [Unreleased]` 下。先通读该节，再追加到相应子节中，禁止重复创建相同子标题。
+- 已发布版本的章节（如 `## [0.12.2]`）不可更改。
+- 目标分支不是 `main` 时，禁止新增变更日志条目。
 
-Attribution:
+### 署名
 
-- Internal (from issues): `Fixed foo bar ([#123](https://github.com/earendil-works/pi/issues/123))`
-- External contributions: `Added feature X ([#456](https://github.com/earendil-works/pi/pull/456) by [@username](https://github.com/username))`
+- 内部修改（来自议题）示例为 `Fixed foo bar ([#123](https://github.com/earendil-works/pi/issues/123))`。
+- 外部贡献示例为 `Added feature X ([#456](https://github.com/earendil-works/pi/pull/456) by [@username](https://github.com/username))`。
 
-## User Override
+## 用户指令与规则冲突
 
-If the user's instructions conflict with any rule in this document, ask for explicit confirmation before overriding. Only then execute their instructions.
+如果用户指令与本文任何规则冲突，请先请求明确确认。只有得到确认后，才能按用户指令覆盖相应规则。

@@ -153,7 +153,7 @@ describe("ensureTool", () => {
 		]);
 	});
 
-	// #11209: ARM32 previously fell back to x86-64 release archives.
+	// #11209：之前 ARM32 会错误地回退到 x86-64 版本的压缩包。
 	it.each(["arm", "ia32"])("does not download x86-64 binaries on %s", async (architecture) => {
 		delete process.env.PI_OFFLINE;
 		vi.mocked(arch).mockReturnValue(architecture as NodeJS.Architecture);

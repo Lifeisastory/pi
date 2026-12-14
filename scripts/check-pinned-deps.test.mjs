@@ -15,7 +15,7 @@ async function check(t, manifest) {
 	return spawnSync(process.execPath, [script], { cwd: root, encoding: "utf8" });
 }
 
-// #10865: internal workspace dependencies must not allow incompatible newer releases.
+// #10865 内部工作区依赖不得允许安装不兼容的新版本。
 test("rejects internal and external registry dependency ranges in every direct dependency section", async (t) => {
 	const result = await check(t, {
 		dependencies: {

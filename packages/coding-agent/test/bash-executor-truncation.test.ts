@@ -10,7 +10,7 @@ describe("user bash output truncation (#10164)", () => {
 		await Promise.all(tempFiles.splice(0).map((path) => rm(path, { force: true })));
 	});
 
-	// #10164: the retained tail can fit even though earlier output was discarded.
+	// #10164：即使早期输出已被丢弃，所保留的尾部也可能未超限。
 	it.each([false, true])("reports discarded chunks when cancelled=%s", async (cancelled) => {
 		const first = "error: missing build dependency\n".padEnd(64 * 1024, "x");
 		const last = "remaining build output\n".padEnd(44 * 1024, "y");
@@ -32,7 +32,7 @@ describe("user bash output truncation (#10164)", () => {
 			{ signal: controller.signal },
 		);
 		if (result.fullOutputPath) tempFiles.push(result.fullOutputPath);
-		// The executor returns after the file is flushed.
+		// 执行器要等文件刷新完成后才返回。
 		expect(await readFile(result.fullOutputPath!, "utf-8")).toBe(first + last);
 
 		expect(result.cancelled).toBe(cancelled);

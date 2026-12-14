@@ -55,7 +55,7 @@ function eventsWithCacheCreation(
 	];
 }
 
-// claude-opus-4-8: input 5, cacheWrite (5m) 6.25 per Mtok. 1h write = 2x input = 10.
+// claude-opus-4-8 每百万 token 输入价为 5，5 分钟缓存写入价为 6.25，1 小时写入价为输入价的 2 倍，即 10。
 const context = normalizeContext({ messages: [{ role: "user", content: "hi", timestamp: Date.now() }] });
 
 describe("Anthropic 1h cache write cost", () => {
@@ -70,11 +70,11 @@ describe("Anthropic 1h cache write cost", () => {
 
 		expect(result.usage.cacheWrite).toBe(1_000_000);
 		expect(result.usage.cacheWrite1h).toBe(400_000);
-		// 600k * 6.25/Mtok + 400k * 10/Mtok = 3.75 + 4.0 = 7.75
+		// 60 万 × 6.25/百万 + 40 万 × 10/百万 = 3.75 + 4.0 = 7.75。
 		expect(result.usage.cost.cacheWrite).toBeCloseTo(7.75, 10);
 	});
 
-	// Regression for #9210: Vercel AI Gateway sends cache usage in message_delta, not message_start.
+	// #9210 回归测试：Vercel AI Gateway 在 message_delta 而非 message_start 中发送缓存用量。
 	it("falls back to the 5m rate when no breakdown is reported", async () => {
 		const model = getModel("anthropic", "claude-opus-4-8");
 		const response = createSseResponse(eventsWithCacheCreation(undefined));
@@ -84,7 +84,7 @@ describe("Anthropic 1h cache write cost", () => {
 
 		expect(result.usage.cacheWrite).toBe(1_000_000);
 		expect(result.usage.cacheWrite1h ?? 0).toBe(0);
-		// 1M * 6.25/Mtok = 6.25
+		// 100 万 × 6.25/百万 = 6.25。
 		expect(result.usage.cost.cacheWrite).toBeCloseTo(6.25, 10);
 	});
 });

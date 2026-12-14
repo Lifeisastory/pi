@@ -1,10 +1,12 @@
 #!/usr/bin/env node
+/** 命令行进程入口。根据终端能力选择界面，并在中断或退出时清理仍在运行的子进程。 */
+
 import { ProcessTerminal, TuiAltScreen } from "@earendil-works/pi-tui";
 import { runAuthCommand } from "./cli/auth.ts";
 import { runLocalCli } from "./cli/local.ts";
 import { killTrackedDetachedChildren } from "./utils/shell.ts";
 
-// npm workspace scripts start in the package directory, even when invoked from another project.
+// 即使从其他项目调用，npm 工作区脚本也会在包目录启动。这里恢复调用方所在的工作目录。
 if (process.env.npm_lifecycle_event === "local" && process.env.INIT_CWD) process.chdir(process.env.INIT_CWD);
 
 const controller = new AbortController();

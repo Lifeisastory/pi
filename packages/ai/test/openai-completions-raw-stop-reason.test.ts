@@ -186,7 +186,7 @@ describe("OpenRouter native_finish_reason", () => {
 					},
 				],
 			},
-			// Gemini reports STOP for tool calls; OpenRouter's finish_reason carries the tool call.
+			// Gemini 对工具调用报告 STOP，OpenRouter 的 finish_reason 携带工具调用信息。
 			{ id: "gen-2", choices: [{ index: 0, delta: {}, finish_reason: "tool_calls", native_finish_reason: "STOP" }] },
 		];
 

@@ -9,14 +9,13 @@ import { AssistantMessageEventStream } from "../src/utils/event-stream.ts";
 import { normalizeContext } from "../src/utils/transcript.ts";
 import { allocatedBytes, collectUntilReleased } from "./memory-helpers.ts";
 
-// #9265: every provider re-parsed the accumulated tool-call arguments on each delta and kept the raw text on the
-// content block, where it reached partial messages, Durable commits and transcripts.
+// #9265：此前所有提供商每次收到增量都重新解析已累计的工具调用参数。原文保存在内容块上，因而进入了增量消息、Durable 提交和会话记录。
 
 const content = Array.from({ length: 20_000 }, (_, line) => `const line${line} = "value ${line}"; // \\ done\n`).join(
 	"",
 );
 
-/** `write` arguments with `size` characters of file content, and their JSON text. */
+/** 生成文件内容长 `size` 个字符的 `write` 参数及其 JSON 文本。 */
 function writeCall(size: number) {
 	const args = { path: "/src/file.ts", content: content.slice(0, size) };
 	return { args, text: JSON.stringify(args) };
@@ -28,7 +27,7 @@ function deltasOf(text: string, size: number): string[] {
 	return deltas;
 }
 
-/** A fetch whose response streams `events` as server-sent events, produced lazily. */
+/** 模拟 fetch，按需生成 `events` 并以服务端推送事件的形式流式返回。 */
 function sseFetch(events: () => Iterable<string>): typeof fetch {
 	return async () => {
 		const iterator = events()[Symbol.iterator]();
@@ -164,7 +163,7 @@ function* responsesEvents(deltas: readonly string[], text: string): Generator<Re
 
 type Path = {
 	readonly name: string;
-	/** Stream one `write` call whose argument text arrives as `deltas`. */
+	/** 流式模拟一次 `write` 调用，参数文本按 `deltas` 分片到达。 */
 	readonly stream: (deltas: readonly string[], args: object, text: string) => AssistantMessageEventStream;
 };
 
@@ -258,7 +257,7 @@ const PATHS: readonly Path[] = [
 	},
 ];
 
-/** Own keys a content block may carry; anything else is stream state leaking into partial messages. */
+/** 内容块允许拥有的自身属性，出现其他键就表示流状态泄漏至增量消息。 */
 const BLOCK_KEYS: Record<string, readonly string[]> = {
 	text: ["type", "text", "textSignature"],
 	thinking: ["type", "thinking", "thinkingSignature", "redacted"],
@@ -309,7 +308,7 @@ describe.each(PATHS)("$name tool-call argument streaming", (path) => {
 		};
 		const small = await run(25_000);
 		const large = await run(250_000);
-		// Ten times the text: linear growth is about 10x, re-parsing the accumulated text about 100x.
+		// 文本长度扩大 10 倍时，线性处理的开销约为 10 倍，重复解析累计文本约为 100 倍。
 		expect(large / small).toBeLessThan(25);
 		expect(large / writeCall(250_000).text.length).toBeLessThan(5_000);
 	});
@@ -350,7 +349,7 @@ describe("tool-call stream state on errors", () => {
 					apiKey: "sk-ant-test",
 					fetch: sseFetch(function* () {
 						const events = [...anthropicEvents(cut)];
-						// Drop the block stop and the message end, as a dropped connection does.
+						// 模拟断连，丢弃内容块停止和消息结束事件。
 						yield* events.slice(0, -3);
 					}),
 				},

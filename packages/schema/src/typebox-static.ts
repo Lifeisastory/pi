@@ -1,12 +1,16 @@
-// The static types of TypeBox-built schemas, read from the type shapes TypeBox 1.x declares (`'~kind'`, `'~optional'`,
-// `'~readonly'`, `'~unsafe'`) without importing TypeBox, so `Static` also types tool arguments of TypeBox schemas.
-// Only the common kinds are mapped; every other kind (Intersect, Cyclic, Ref, ...) is `unknown`. Tuples are plain
-// tuples: an element marked `Type.Optional`, `Type.Rest` or `Type.Readonly` is typed by its schema alone (`[string]`
-// where TypeBox gives `[string?]`), unlike TypeBox; tuples of tool and API schemas are fixed pairs, typed exactly.
+// 根据 TypeBox 1.x 的类型结构（`'~kind'`、`'~optional'`、`'~readonly'`、
+// `'~unsafe'`）推断静态类型，无需导入 TypeBox，`Static` 也能用于这类模式的工具参数。
+// 只映射常用类型，Intersect、Cyclic、Ref 等其他类型均视为 `unknown`。
+// 元组仅按元素模式推断，忽略 `Type.Optional`、`Type.Rest` 和 `Type.Readonly`
+// 标记。例如 TypeBox 推断为 `[string?]` 的类型在这里为 `[string]`。工具和 API
+// 模式中的定长二元组仍能准确推断。
 
 import type { Static } from "./builders.ts";
 
-/** The value type of a TypeBox schema type by its `'~kind'`, or its `Type.Unsafe` type; `unknown` for other kinds. */
+/**
+ * 根据 `'~kind'` 或 `Type.Unsafe` 声明推断 TypeBox 模式的值类型，
+ * 其他类型返回 `unknown`。
+ */
 export type TypeBoxStatic<S> = S extends { readonly "~kind": infer K }
 	? KindStatic<S, K>
 	: S extends { readonly "~unsafe": infer T }
@@ -61,7 +65,8 @@ type Optional = { readonly "~optional": true };
 
 type Readonly = { readonly "~readonly": true };
 
-// As TypeBox: no properties is `object`; `'~optional'` properties may be omitted, `'~readonly'` ones are readonly.
+// 与 TypeBox 一致，无属性时为 `object`，带 `'~optional'` 的属性可省略，带
+// `'~readonly'` 的属性为只读。
 type ObjectStatic<P> = keyof P extends never
 	? object
 	: Simplify<
@@ -82,7 +87,7 @@ type ObjectStatic<P> = keyof P extends never
 
 type Simplify<T> = { [K in keyof T]: T[K] } & {};
 
-// TypeBox's key patterns for integer and number keys; every other pattern types its keys as strings.
+// 识别 TypeBox 的整数键和数值键模式，其他模式的键类型均为字符串。
 type RecordKey<Pattern> = Pattern extends "^-?(?:0|[1-9][0-9]*)$" | "^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?$"
 	? number
 	: string;

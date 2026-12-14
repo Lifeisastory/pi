@@ -1,6 +1,4 @@
-// Anthropic Claude models: facts that hold on every host that serves them.
-// Ids appear dashed (claude-opus-4-8), dotted (claude-opus-4.8), prefixed
-// (anthropic/claude-opus-4.8), and dated (claude-opus-5-20260723).
+// 各服务端通用的 Claude 模型规则。ID 可能使用连字符（claude-opus-4-8）、点号（claude-opus-4.8）、前缀（anthropic/claude-opus-4.8）或日期后缀（claude-opus-5-20260723）。
 
 import type { Model, ThinkingLevelMap } from "../../src/types.ts";
 import { type ChatModel, mergeCompat, mergeThinking, type ProviderContext } from "../define.ts";
@@ -10,7 +8,7 @@ function stripPrefix(modelId: string): string {
 	return modelId.toLowerCase().replace(/^~?anthropic\//, "");
 }
 
-/** Models that accept per-message `output_config` effort changes. */
+/** 支持逐条消息通过 `output_config` 调整推理强度的模型。 */
 export function supportsClaudeMidConvoEffort(modelId: string): boolean {
 	const id = stripPrefix(modelId);
 	return (
@@ -20,7 +18,7 @@ export function supportsClaudeMidConvoEffort(modelId: string): boolean {
 	);
 }
 
-/** Models that accept system messages and tool changes after the conversation starts. */
+/** 对话开始后仍接受系统消息和工具变更的模型。 */
 export function supportsClaudeMidConvoChanges(modelId: string): boolean {
 	return (
 		/^claude-opus-(?:4[.-]8|5(?:[.-]5)?)(?:-\d{8})?$/.test(modelId) ||
@@ -29,7 +27,7 @@ export function supportsClaudeMidConvoChanges(modelId: string): boolean {
 	);
 }
 
-/** Enable per-message effort changes. */
+/** 允许逐条消息调整推理强度。 */
 export function enableClaudeMidConvoEffort(model: Model<"anthropic-messages">): void {
 	mergeCompat(model, { supportsMidConvoEffort: true });
 }
@@ -56,10 +54,7 @@ const ADAPTIVE_THINKING = [
 	"fable-5",
 	"mythos-5",
 ];
-/**
- * OpenRouter's `~anthropic/claude-*-latest` aliases follow the newest model of each family,
- * all of which use adaptive thinking.
- */
+/** OpenRouter 的 `~anthropic/claude-*-latest` 别名始终指向各系列最新模型，这些模型都使用自适应思考。 */
 function isClaudeLatestAlias(modelId: string): boolean {
 	return /^~anthropic\/claude-[a-z]+-latest$/.test(modelId);
 }
@@ -91,9 +86,8 @@ const XHIGH_AND_MAX_EFFORT = [
 ];
 
 /**
- * Adaptive thinking effort levels (per Anthropic adaptive thinking docs):
- * "max" is available on all adaptive-thinking Claude models; "xhigh" only on
- * Opus 4.7/4.8/5, Sonnet 5, Haiku 5.5, and Fable 5.
+ * 按 Anthropic 自适应思考文档，所有支持该模式的 Claude 模型均可使用 max。只有 Opus 4.7、4.8、5，
+ * Sonnet 5，Haiku 5.5 和 Fable 5 支持 xhigh。
  */
 export function applyClaudeFamilyRules(model: ChatModel, ctx: ProviderContext): void {
 	if (idIncludesAny(model.id, MAX_EFFORT_ONLY)) mergeThinking(model, { max: "max" });
@@ -111,12 +105,9 @@ export function applyClaudeFamilyRules(model: ChatModel, ctx: ProviderContext): 
 }
 
 /**
- * Whether Anthropic's own models.dev entry for this Claude model lists no thinking toggle. Such
- * models reject `thinking: {type: "disabled"}` on every host (Opus 5.5, Sonnet 5.5, Fable 5.x),
- * but most other hosts' entries list no toggle on any Claude model (#12429). Hosts built from
- * models.dev name Anthropic's entry in `canonical_id`. Vercel's gateway, which has no thinking
- * metadata of its own, spells Anthropic's id dotted, `anthropic/`-prefixed, and with `-batch` or
- * `-fast` variants.
+ * 检查 models.dev 上 Anthropic 自己的条目是否缺少思考开关。此类模型（Opus 5.5、Sonnet 5.5、Fable 5.x）在各服务端均拒绝 `thinking: {type: "disabled"}`。
+ * 多数其他服务端在所有 Claude 条目中都省略了开关（#12429），需通过 `canonical_id` 查找 Anthropic 的条目。
+ * Vercel 网关没有思考元数据，使用带 `anthropic/` 前缀的点分 ID，也有 `-batch` 和 `-fast` 变体。
  */
 function cannotTurnThinkingOff(model: ChatModel, ctx: ProviderContext): boolean {
 	const canonicalId = ctx.modelsDevSource(model)?.canonicalId ?? `anthropic/${anthropicModelId(model.id)}`;
@@ -132,7 +123,7 @@ function anthropicModelId(modelId: string): string {
 		.replace(/(\d)\.(\d)/g, "$1-$2");
 }
 
-/** models.dev may list Opus 5.5, Sonnet 5.5, and Haiku 5.5 before their effort metadata is complete. */
+/** models.dev 可能先列出 Opus 5.5、Sonnet 5.5 和 Haiku 5.5，稍后才补齐推理强度元数据。 */
 export const CLAUDE_55_THINKING_LEVELS: ThinkingLevelMap = {
 	minimal: null,
 	low: "low",

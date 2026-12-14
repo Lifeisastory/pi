@@ -25,11 +25,7 @@ function escapeControlCharacter(char: string): string {
 	}
 }
 
-/**
- * Repairs malformed JSON string literals by:
- * - escaping raw control characters inside strings
- * - doubling backslashes before invalid escape characters
- */
+/** 修复格式错误的 JSON 字符串字面量。对未转义的控制字符进行转义，并在非法转义字符前将反斜杠加倍。 */
 export function repairJson(json: string): string {
 	let repaired = "";
 	let inString = false;
@@ -96,12 +92,9 @@ export function parseJsonWithRepair<T>(json: string): T {
 }
 
 /**
- * Parses the model's complete arguments text of a finished tool call.
- *
- * Unlike {@link parseStreamingJson}, this never keeps a partially parsed prefix: once the call is
- * finished, text that is not a valid JSON object means the model sent malformed arguments. In that
- * case `arguments` is `{}` and `argumentsError` describes the problem, including the text the
- * model sent, so tool validation can report it back to the model.
+ * 解析已完成工具调用的完整参数文本。此时不能像 {@link parseStreamingJson} 那样保留已解析的前缀。
+ * 若文本不是有效 JSON 对象，将 `arguments` 置为 `{}`，
+ * 并在 `argumentsError` 中记录原因及原文，以便参数校验将错误反馈给模型。
  */
 export function parseToolCallArguments(json: string | undefined): Pick<ToolCall, "arguments" | "argumentsError"> {
 	if (!json?.trim()) return { arguments: {} };
@@ -120,11 +113,9 @@ export function parseToolCallArguments(json: string | undefined): Pick<ToolCall,
 }
 
 /**
- * Attempts to parse potentially incomplete JSON during streaming.
- * Always returns a valid object, even if the JSON is incomplete.
- *
- * @param partialJson The partial JSON string from streaming
- * @returns Parsed object or empty object if parsing fails
+ * 尝试解析流中尚未完整的 JSON，始终返回有效对象。
+ * @param partialJson 流式接收的 JSON 文本片段
+ * @returns 解析结果，解析失败时返回空对象。
  */
 export function parseStreamingJson<T = Record<string, unknown>>(partialJson: string | undefined): T {
 	if (!partialJson || partialJson.trim() === "") {

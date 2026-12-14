@@ -19,11 +19,10 @@ import {
 
 const BASE_URL = "https://api.openai.com/v1";
 
-// models.dev lists this alias, but it is not accepted by OpenAI APIs.
+// models.dev 列出了该别名，但 OpenAI API 不接受它。
 const UNSUPPORTED_MODEL_IDS = new Set(["gpt-5.6"]);
 
-// Keep direct OpenAI requests in the short-context pricing tier by default. Users can opt into the
-// larger context through model overrides, so retain long-context cost metadata on the capped models.
+// 直连 OpenAI 时默认使用短上下文价格档。用户仍可覆盖配置扩大上下文，因此限长后的模型要保留长上下文价格信息。
 const SHORT_CONTEXT_CAPPED_MODEL_IDS = new Set([
 	"gpt-5.4",
 	"gpt-5.5",
@@ -64,21 +63,21 @@ function correctUpstream(model: ChatModel): ChatModel {
 	if (LONG_CONTEXT_PRICING_MODEL_IDS.has(model.id)) {
 		model.cost = withOpenAiLongContextPricing(OPENAI_STANDARD_COSTS[model.id] ?? model.cost);
 	}
-	// models.dev reports gpt-5-pro output as 272000 (a duplicate of the input sub-limit);
-	// the actual max output is 128000. Also propagates to the derived Azure clone.
+	// models.dev 把 gpt-5-pro 的输入子上限 272000 误作输出上限，实际为 128000。
+	// 此修正也用于派生的 Azure 副本。
 	if (model.id === "gpt-5-pro") model.maxTokens = 128000;
 	return model;
 }
 
 export default defineProvider({
 	id: "openai",
-	// No skipDeprecated: models.dev marks models deprecated once OpenAI announces their shutdown,
-	// and they keep working until then. Shut down models leave models.dev's list.
+	// 不启用 skipDeprecated。OpenAI 公告下线计划后，models.dev 就会标记为已弃用，
+	// 但模型直到实际下线前仍可使用，届时才会移出目录。
 	models: (ctx) =>
 		modelsDevModels(ctx, "openai", {
 			api: "openai-responses",
 			baseUrl: BASE_URL,
-			// Audio models are only served on Chat Completions.
+			// 音频模型只通过 Chat Completions 提供。
 			protocol: "responses",
 			include: (source) => !UNSUPPORTED_MODEL_IDS.has(source.id),
 			map: correctUpstream,
@@ -94,15 +93,12 @@ export default defineProvider({
 			mergeCompat(responsesModel, { supportsAdditionalTools: true, supportsToolSearch: true });
 		}
 		enableOpenAiMidConvoSystemMessages(model, { proxy: false });
-		// OpenAI charges prompt-cache writes starting with the GPT-5.6 family, and exactly
-		// those models accept `prompt_cache_options`; older models reject the parameter.
+		// OpenAI 从 GPT-5.6 系列起对提示词缓存写入计费，这些模型才接受 prompt_cache_options，旧模型会拒绝该参数。
 		// https://developers.openai.com/api/docs/guides/prompt-caching
 		if (model.cost.cacheWrite > 0) mergeCompat(responsesModel, { supportsExplicitPromptCacheMode: true });
-		// No `promptCache`, so pi does not warm OpenAI prompt caches. Before GPT-5.6, caching is best
-		// effort with no fixed lifetime and no write charge: a refresh has no expiry to time and little
-		// to save. From GPT-5.6, entries live 30 minutes (12 hours with `ttl: "12h"`, at twice the write
-		// price). That outlasts pi's 30-minute idle warming window, and every real request renews the
-		// entry, so warming does not look worth it. Decided from the documented lifetimes, not measured.
+		// 省略 promptCache，Pi 不为 OpenAI 预热提示词缓存。GPT-5.6 之前的缓存没有固定有效期，也不收写入费，
+		// 难以安排刷新且节省有限。
+		// 从 GPT-5.6 起，条目保留 30 分钟（ttl: "12h" 时保留 12 小时，写入费翻倍），足以覆盖 Pi 的 30 分钟空闲预热窗口。真实请求还会续期，预热收益有限。该判断依据文档，未经实测。
 		if (OPENAI_MID_CONVO_EFFORT_MODEL_IDS.has(model.id)) {
 			mergeCompat(responsesModel, { supportsMidConvoEffort: true });
 		}

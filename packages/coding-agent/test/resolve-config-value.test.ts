@@ -119,7 +119,7 @@ describe("resolveConfigValue", () => {
 		}
 	});
 
-	// #12340: Git Bash cuts quoted arguments after about 8 KB and splits unquoted ones at newlines.
+	// #12340：Git Bash 会在约 8 KB 处截断带引号的参数，并按换行拆分不带引号的参数。
 	const hostBash = process.platform === "win32" ? `${process.env.ProgramFiles}\\Git\\bin\\bash.exe` : "/bin/bash";
 	test.skipIf(!existsSync(hostBash))("passes the command in an environment variable to Windows bash", () => {
 		const platformDescriptor = Object.getOwnPropertyDescriptor(process, "platform");

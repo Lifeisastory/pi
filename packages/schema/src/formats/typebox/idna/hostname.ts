@@ -35,6 +35,7 @@ function IsValidLabelLength(value: string): boolean {
 function IsLabel(value: string): boolean {
 	return IsValidLabelLength(value) && (LabelPuny.IsPunyLabel(value) || LabelAscii.IsAsciiLabel(value));
 }
+/** 检查总长度和末尾句点，再逐段验证 ASCII 或 Punycode 标签。每段必须包含 1 至 63 个字符。 */
 export function IsHostname(value: string): boolean {
 	if (value.length === 0 || value.length > 253) return false;
 	if (value.charCodeAt(value.length - 1) === 46) return false;

@@ -1,6 +1,6 @@
-// Hot validation speed: ns per check for each case and candidate, after warm-up. Each round times every
-// candidate once, in a rotated order; the result is the median of the rounds.
-// Run: node test/bench/speed.ts [--json <file>]   (add --disallow-code-generation-from-strings for no eval)
+// 测量预热后各库每个用例单次检查的耗时（纳秒）。每轮轮换各库顺序，每库计时一次，取各轮中位数。
+// 运行 node test/bench/speed.ts [--json <file>]。若要禁用 eval，请在脚本名前加
+// --disallow-code-generation-from-strings。
 
 import { writeFileSync } from "node:fs";
 import { candidates } from "./candidates.ts";
@@ -21,8 +21,8 @@ function median(values: number[]): number {
 }
 
 /**
- * Median ns per check, by case name, input ("valid"/"invalid") and candidate name; null where the candidate cannot
- * compile the schema (Ajv without eval).
+ * 按用例、输入（"valid" 或 "invalid"）和库名记录单次检查耗时的中位数（纳秒）。无法编译模式时返回 null，
+ * 例如禁用 eval 后的 Ajv。
  */
 export type SpeedResults = Record<string, Record<"valid" | "invalid", Record<string, number | null>>>;
 

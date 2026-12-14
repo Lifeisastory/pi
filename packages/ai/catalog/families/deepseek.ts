@@ -1,4 +1,4 @@
-// DeepSeek V4 models on OpenAI-compatible hosts.
+// 兼容 OpenAI 的服务端上的 DeepSeek V4 模型。
 
 import type { OpenAICompletionsCompat } from "../../src/types.ts";
 

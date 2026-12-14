@@ -32,8 +32,7 @@ export type ResolvedRequestAuth =
 export { clearApiKeyCache } from "./provider-composer.ts";
 
 /**
- * Synchronous compatibility facade exposed to extensions.
- * Coding-agent internals use ModelRuntime directly.
+ * 为扩展提供的同步兼容接口。代码智能体内部直接使用 ModelRuntime。
  */
 export class ModelRegistry {
 	private readonly runtime: ModelRuntime;
@@ -42,7 +41,7 @@ export class ModelRegistry {
 		this.runtime = runtime;
 	}
 
-	/** Reload models.json asynchronously. Await before making synchronous registry reads. */
+	/** 异步重新加载 models.json。等待完成后再同步读取注册表。 */
 	refresh(options?: ModelsRefreshOptions): Promise<ModelsRefreshResult> {
 		return this.runtime.refresh(options);
 	}
@@ -114,7 +113,7 @@ export class ModelRegistry {
 		return this.runtime.getProvider(provider);
 	}
 
-	/** Stream through the configured provider with request-time authentication. */
+	/** 通过指定的提供商获取流式响应，在请求时认证。 */
 	stream<TApi extends Api>(
 		model: Model<TApi>,
 		context: Context,
@@ -123,7 +122,7 @@ export class ModelRegistry {
 		return this.runtime.stream(model, context, options);
 	}
 
-	/** Stream with provider-neutral options and request-time authentication. */
+	/** 使用与提供商无关的选项获取流式响应，在请求时认证。 */
 	streamSimple(model: Model<Api>, context: Context, options?: ModelsSimpleStreamOptions): AssistantMessageEventStream {
 		return this.runtime.streamSimple(model, context, options);
 	}
@@ -140,7 +139,7 @@ export class ModelRegistry {
 		return this.runtime.getModelsOfType(type, provider);
 	}
 
-	/** Models of a type whose provider has working credentials. */
+	/** 返回指定类型中所属提供商有可用凭据的模型。 */
 	getAvailableOfType<TType extends ModelType>(
 		type: TType,
 		provider?: string,

@@ -29,7 +29,7 @@ THE SOFTWARE.
 const IPv4 = /^(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)$/;
 
 /**
- * Returns true if the value is a IPV4 address
+ * 判断值是否为 IPv4 地址。
  * @specification http://tools.ietf.org/html/rfc2673#section-3.2
  */
 export function IsIPv4(value: string): boolean {

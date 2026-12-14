@@ -24,7 +24,8 @@ function buildEmptyToolResult(toolCallId: string, timestamp: number, text = ""):
 }
 
 describe("OpenAI Responses convertResponsesMessages empty tool result", () => {
-	// Whitespace-only cases: https://github.com/earendil-works/pi/issues/8720
+	// 仅含空白字符的情况。
+	// https://github.com/earendil-works/pi/issues/8720
 	it.each(["", "\r\n", " \n\t"])(
 		"uses '(no tool output)' placeholder for tool result text %j without images",
 		(text) => {

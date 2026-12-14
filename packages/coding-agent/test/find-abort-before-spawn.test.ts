@@ -16,7 +16,7 @@ vi.mock("../src/utils/tools-manager.ts", () => ({
 	ensureTool: async () => "fd",
 }));
 
-// Abort while find looks for a .git directory above the search path.
+// 在 find 向搜索路径上级查找 .git 目录时中止。
 vi.mock("../src/core/tools/path-utils.ts", async (importOriginal) => ({
 	...(await importOriginal<typeof pathUtils>()),
 	pathExists: async (filePath: string) => {
@@ -41,7 +41,7 @@ describe("find abort before fd starts", () => {
 		await expect(def.execute("call-1", { pattern: "*.ts" }, mocks.controller.signal, undefined, ctx)).rejects.toThrow(
 			"Operation aborted",
 		);
-		// Let the rest of execute() run after the rejection.
+		// 请求被拒绝后，等待 execute() 的剩余逻辑运行。
 		await new Promise((resolve) => setTimeout(resolve, 10));
 		expect(mocks.spawn).not.toHaveBeenCalled();
 	});

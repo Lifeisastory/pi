@@ -1,6 +1,6 @@
 /**
- * CredentialStore implementation backed by auth.json.
- * Provider auth orchestration belongs to ModelRuntime and pi-ai Models.
+ * 用 auth.json 实现 CredentialStore。
+ * 提供商的认证流程由 ModelRuntime 和 pi-ai 的 Models 协调。
  */
 
 import type { AuthOperationOptions, Credential, CredentialInfo, CredentialStore } from "@earendil-works/pi-ai";
@@ -16,9 +16,8 @@ import { clearConfigValueCacheEntry, isCommandConfigValue, resolveConfigValue } 
 
 type AuthStorageData = Record<string, Credential>;
 
-// On Windows, a just-removed lock directory can stay "delete pending" while another process
-// (antivirus, indexer, another pi checking the lock) still has it open. mkdir then fails with
-// EPERM until that handle closes. Retry this briefly so real permission errors still fail fast.
+// 在 Windows 上，杀毒软件、索引器或其他 Pi 进程可能仍持有刚删除的锁目录，使其处于等待删除的状态。
+// 句柄关闭前 mkdir 会报 EPERM。只做短暂重试，以便尽快报告真正的权限问题。
 const MAX_EPERM_RETRIES = 5;
 
 function getRetryableLockErrorCode(error: unknown): "ELOCKED" | "EPERM" | undefined {
@@ -33,7 +32,7 @@ type LockResult<T> = {
 	next?: string;
 };
 
-// The mode applies only on creation so administrator-managed modes and ACLs remain intact.
+// 仅在创建时设置权限，保留管理员配置的权限位和访问控制列表。
 const AUTH_FILE_WRITE_OPTIONS = { encoding: "utf-8", mode: 0o600 } as const;
 
 type AuthFileReload = {
@@ -83,13 +82,13 @@ export class FileAuthStorageBackend implements AuthStorageBackend {
 		const delayMs = 20;
 		for (let attempt = 1; ; attempt++) {
 			try {
-				// Lock the resolved file so symlinked aliases of auth.json share one lock (#11655).
+				// 对解析后的真实文件加锁，使指向 auth.json 的符号链接共用一把锁（#11655）。
 				return lockfile.lockSync(path);
 			} catch (error) {
 				if (!getRetryableLockErrorCode(error) || attempt === maxAttempts) throw error;
 				const start = Date.now();
 				while (Date.now() - start < delayMs) {
-					// Sleep synchronously to avoid changing callers to async.
+					// 同步等待，避免要求调用方改用异步接口。
 				}
 			}
 		}
@@ -128,7 +127,7 @@ export class FileAuthStorageBackend implements AuthStorageBackend {
 			signal?.throwIfAborted();
 			let release: (() => Promise<void>) | undefined;
 			try {
-				// Lock the resolved file so symlinked aliases of auth.json share one lock (#11655).
+				// 对解析后的真实文件加锁，使指向 auth.json 的符号链接共用一把锁（#11655）。
 				release = await lockfile.lock(this.authPath, {
 					retries: 0,
 					stale: staleMs,
@@ -139,7 +138,7 @@ export class FileAuthStorageBackend implements AuthStorageBackend {
 				const code = getRetryableLockErrorCode(error);
 				const remainingMs = deadline - Date.now();
 				if (!code || remainingMs <= 0) throw error;
-				// The 30s deadline is for waiting on another holder; cap EPERM retries separately.
+				// 30 秒期限用于等待其他持锁者释放锁。对 EPERM 另设更短的重试上限。
 				if (code === "EPERM" && ++epermRetries > MAX_EPERM_RETRIES) throw error;
 				const baseDelayMs = Math.min(10 * 2 ** retry, maxDelayMs / 2);
 				retry++;
@@ -195,7 +194,7 @@ export class FileAuthStorageBackend implements AuthStorageBackend {
 				try {
 					await release();
 				} catch {
-					// Ignore unlock errors when lock is compromised.
+					// 锁已失效时忽略解锁错误。
 				}
 			}
 		}
@@ -320,7 +319,7 @@ export class InMemoryAuthStorageBackend implements AuthStorageBackend {
 }
 
 /**
- * Credential storage backed by a JSON file.
+ * 使用 JSON 文件存储凭据。
  */
 export class AuthStorage implements CredentialStore {
 	private storage: AuthStorageBackend;
@@ -370,7 +369,7 @@ export class AuthStorage implements CredentialStore {
 	}
 
 	/**
-	 * Reload credentials from storage.
+	 * 从存储后端重新加载凭据。
 	 */
 	reload(): void {
 		let content: string | undefined;
@@ -383,7 +382,7 @@ export class AuthStorage implements CredentialStore {
 			});
 			this.updateReadState(this.parseStorageData(content), revision);
 		} catch {
-			// Preserve the last valid in-memory snapshot.
+			// 保留内存中最后一次有效的快照。
 		}
 	}
 
@@ -468,8 +467,8 @@ export class AuthStorage implements CredentialStore {
 			return { result: next, next: JSON.stringify(merged, null, 2) };
 		}, options);
 		this.updateReadState(latestData, revision);
-		// Command results are cached for the process. Saving a `!command` key, even the same one, runs it
-		// again, so signing in to a secrets manager and saving the key again recovers from a failure.
+		// 命令结果会在进程内缓存。保存 `!command` 形式的密钥时，即使内容相同也会重新执行命令，
+		// 方便用户登录密钥管理器后再次保存以恢复访问。
 		if (written?.type === "api_key" && written.key) clearConfigValueCacheEntry(written.key);
 		return result;
 	}
@@ -485,7 +484,7 @@ export class AuthStorage implements CredentialStore {
 		this.updateReadState(latestData);
 	}
 
-	/** List credential metadata without resolving configured key values. */
+	/** 只列出凭据元数据，不解析配置中的密钥值。 */
 	async list(options?: AuthOperationOptions): Promise<readonly CredentialInfo[]> {
 		const entries = Object.entries(await this.readLatestData(options));
 		options?.signal?.throwIfAborted();
@@ -496,8 +495,7 @@ export class AuthStorage implements CredentialStore {
 }
 
 /**
- * One-off synchronous read of a stored credential from an auth.json file,
- * without instantiating a store or resolving configured key values.
+ * 同步读取一次 auth.json 中保存的凭据，不创建存储实例，也不解析配置中的密钥值。
  */
 export function readStoredCredential(
 	providerId: string,

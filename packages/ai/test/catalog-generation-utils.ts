@@ -1,7 +1,7 @@
 import { writeFileSync } from "node:fs";
 import type { ModelsDevV2Catalog } from "../catalog/sources/models-dev.ts";
 
-/** Mock the catalog source and reject unexpected network requests. */
+/** 模拟目录数据源，拒绝非预期网络请求。 */
 export function writeUpstreamMock(preloadPath: string, modelsDev: ModelsDevV2Catalog): void {
 	const responses = {
 		"https://models.dev/experimental/v2.0/api.json": modelsDev,

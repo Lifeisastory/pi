@@ -36,7 +36,7 @@ afterEach(() => {
 	vi.unstubAllEnvs();
 });
 
-// #9490: identify legacy WSL launchers under the actual Windows directory.
+// #9490：根据实际的 Windows 目录识别旧版 WSL 启动器。
 describe("legacy WSL bash detection", () => {
 	it.each([
 		["D:\\WinNT\\", "d:/WINNT/System32/BASH.EXE", true],
@@ -52,8 +52,8 @@ describe("legacy WSL bash detection", () => {
 	});
 });
 
-// #12340: the Cygwin runtime of Windows bash builds silently cuts quoted argv arguments after
-// about 8 KB and splits unquoted ones at newlines.
+// #12340：Windows 版 Bash 的 Cygwin 运行时会在约 8 KB 处静默截断带引号的 argv 参数，
+// 并按换行拆分不带引号的参数。
 describe("Windows bash command transport", () => {
 	it.each([
 		["C:\\Program Files\\Git\\bin\\bash.exe", "env"],
@@ -75,7 +75,7 @@ describe("Windows bash command transport", () => {
 		expect(getShellConfig("/usr/bin/bash")).toEqual({ shell: "/usr/bin/bash", args: ["-c"] });
 	});
 
-	// Git for Windows may be installed outside Program Files. Avoid the WSL launcher on PATH.
+	// Git for Windows 可能安装在 Program Files 之外。避免误用 PATH 中的 WSL 启动器。
 	const hostBash =
 		hostPlatform === "win32"
 			? ([
@@ -106,7 +106,7 @@ describe("Windows bash command transport", () => {
 	});
 
 	it.skipIf(!existsSync(hostBash))("runs newline-separated commands without spaces in full", async () => {
-		// Split at the newline, `bash -c true` would run with `$0` set to `false` and exit 0.
+		// 若按换行拆分，`bash -c true` 会将 `$0` 设置为 `false` 并以 0 退出。
 		expect(await runCommand("true\nfalse")).toEqual({ exitCode: 1, output: "" });
 	});
 
@@ -137,7 +137,7 @@ describe("Windows bash command transport", () => {
 	});
 });
 
-// #12408: find Git Bash of a Git for Windows installed outside Program Files through git on PATH.
+// #12408：通过 PATH 中的 git 找到安装在 Program Files 之外的 Git for Windows 所带的 Git Bash。
 describe("Git Bash discovery through git on PATH", () => {
 	const git = "G:\\Programmi Aggiuntivi\\Git\\cmd\\git.exe";
 	const gitBash = "G:\\Programmi Aggiuntivi\\Git\\bin\\bash.exe";

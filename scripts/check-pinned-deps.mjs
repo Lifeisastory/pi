@@ -1,3 +1,4 @@
+// 检查直接依赖是否锁定到精确版本。文件路径、工作区协议和 Git 地址不按注册表版本号校验。
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -25,6 +26,7 @@ function isNonRegistrySpecifier(specifier) {
 	return /^(?:workspace:|file:|link:|portal:|git\+|github:|git:|https?:|ssh:|git:\/\/)/.test(specifier);
 }
 
+// 带作用域的 npm 别名本身含有 @，只有最后一个 @ 才可能分隔目标包名与版本。
 function getVersionSpecifier(specifier) {
 	if (!specifier.startsWith("npm:")) return specifier;
 	const aliasTarget = specifier.slice("npm:".length);

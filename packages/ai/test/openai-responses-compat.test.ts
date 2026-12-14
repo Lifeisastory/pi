@@ -75,7 +75,8 @@ describe("openai-responses provider defaults", () => {
 		vi.restoreAllMocks();
 	});
 
-	// #2567: Copilot rejected reasoning.effort "none". gpt-6-sol has off: "none", so this exercises the Copilot exception.
+	// #2567：Copilot 拒绝将 reasoning.effort 设置为 none。
+	// gpt-6-sol 将 off 映射为 none，因此可覆盖这一 Copilot 特例。
 	it("forwards required tool choice", async () => {
 		let capturedPayload: unknown;
 
@@ -117,14 +118,14 @@ describe("openai-responses provider defaults", () => {
 			if (event.type === "done" || event.type === "error") break;
 		}
 
-		// gpt-5.6-luna declares its tools in additional_tools items; tool_choice applies to them.
+		// gpt-5.6-luna 通过 additional_tools 项声明工具，tool_choice 对这些工具生效。
 		expect(capturedPayload).toMatchObject({
 			tool_choice: "required",
 			input: [{ type: "additional_tools", tools: [expect.objectContaining({ name: "ping" })] }, expect.anything()],
 		});
 	});
 
-	// #12286: Copilot treats tools without `strict` as strict and fills omitted optional arguments.
+	// #12286：Copilot 对未指定 strict 的工具默认使用严格模式，并填充省略的可选参数。
 	it.each([
 		"gpt-5.1",
 		"gpt-5.2",
@@ -382,7 +383,7 @@ describe("openai-responses provider defaults", () => {
 		["gpt-5.4", "priority", "priority", 2],
 		["gpt-5.5", "priority", "priority", 2.5],
 		["gpt-5.5", "flex", "flex", 0.5],
-		// GPT-6 models report Fast mode as "fast" even when "priority" is requested (#10034)
+		// GPT-6 即使请求 priority 也会将快速模式报告为 fast（#10034）。
 		["gpt-6-luna", "priority", "fast", 2],
 		["gpt-6-luna", "fast", "fast", 2],
 	] as const)(

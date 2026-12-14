@@ -3,7 +3,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-# Check for --no-env flag
+# 单独处理启动脚本的 --no-env 选项，其余参数原样传给 CLI。
 NO_ENV=false
 ARGS=()
 for arg in "$@"; do
@@ -15,7 +15,7 @@ for arg in "$@"; do
 done
 
 if [[ "$NO_ENV" == "true" ]]; then
-  # Unset API keys (see packages/ai/src/env-api-keys.ts)
+  # 清除环境中的 API 密钥，参见 packages/ai/src/env-api-keys.ts。
   unset ANTHROPIC_API_KEY
   unset ANTHROPIC_OAUTH_TOKEN
   unset OPENAI_API_KEY
@@ -80,6 +80,6 @@ if [[ "$NO_ENV" == "true" ]]; then
   echo "Ignoring built-in provider keys from the environment." >&2
 fi
 
-# --import takes a module specifier, so pass the resolver as a file URL (raw paths break on #, ?, %).
+# --import 接收模块标识符。转换为文件 URL 可正确处理原始路径中的 #、? 和 %。
 RESOLVER_URL="$(node -p 'require("node:url").pathToFileURL(process.argv[1]).href' "$SCRIPT_DIR/packages/coding-agent/src/experimental/source-resolver.ts")"
 node --import "$RESOLVER_URL" "$SCRIPT_DIR/packages/coding-agent/src/cli.ts" ${ARGS[@]+"${ARGS[@]}"}

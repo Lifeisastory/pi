@@ -1,19 +1,13 @@
 import type { ProviderEnv, ProviderHeaders } from "../types.ts";
 
-/**
- * Request auth for a single model request. If a value cannot be expressed as
- * `apiKey`, `headers`, or `baseUrl`, it is provider config, not auth.
- */
+/** 单次模型请求的认证信息。无法通过 `apiKey`、`headers` 或 `baseUrl` 表达的值归入提供商配置。 */
 export interface ModelAuth {
 	apiKey?: string;
 	headers?: ProviderHeaders;
 	baseUrl?: string;
 }
 
-/**
- * Stored api-key credential. `env` holds provider-scoped environment/config
- * values for configured headers.
- */
+/** 已保存的 API 密钥凭据。`env` 存放配置请求头所需的提供商环境变量或配置值。 */
 export interface ApiKeyCredential {
 	type: "api_key";
 	key?: string;
@@ -22,36 +16,27 @@ export interface ApiKeyCredential {
 
 export type Credential = ApiKeyCredential;
 
-/** Non-secret credential metadata for account/status enumeration. */
+/** 用于列出账户和状态的非敏感凭据元数据。 */
 export interface CredentialInfo {
 	providerId: string;
 	type: Credential["type"];
 }
 
-/** Optional cancellation for public auth and credential operations. */
+/** 公开认证和凭据操作可接收取消信号。 */
 export interface AuthOperationOptions {
 	signal?: AbortSignal;
 }
 export interface CredentialStore {
-	/**
-	 * Read the stored API key configuration for display or status. The
-	 * resolved request auth comes from `Models.getAuth()`.
-	 */
+	/** 读取已保存的 API 密钥配置供展示或检查状态。实际请求所需的认证信息由 `Models.getAuth()` 解析。 */
 	read(providerId: string, options?: AuthOperationOptions): Promise<Credential | undefined>;
 
-	/**
-	 * List stored credential metadata without resolving or exposing secrets.
-	 * Implementations must not execute configured API-key commands while listing.
-	 */
+	/** 列出已保存的凭据元数据，禁止解析或泄露密钥。列举期间不得执行配置中的 API 密钥命令。 */
 	list(options?: AuthOperationOptions): Promise<readonly CredentialInfo[]>;
 
 	/**
-	 * Serialized write — the only write path. `fn` sees the current credential
-	 * because correct writes (refresh, login-during-refresh) depend on it;
-	 * return the new credential, or undefined to leave the entry unchanged.
-	 * Mutual exclusion per provider id, cross-process too where the backing
-	 * store supports it (e.g. a file lock). Resolves with the post-write
-	 * credential. Rejections from `fn` propagate.
+	 * 唯一的写入入口，按提供商 ID 互斥，底层存储支持时还应跨进程加锁（如文件锁）。
+	 * 刷新或刷新期间登录需要基于当前凭据更新。`fn` 接收当前值，返回新凭据，返回 undefined 则保持原值。
+	 * 操作完成后返回写入后的凭据，并向上传递 `fn` 抛出的异常。
 	 */
 	modify(
 		providerId: string,
@@ -59,23 +44,23 @@ export interface CredentialStore {
 		options?: AuthOperationOptions,
 	): Promise<Credential | undefined>;
 
-	/** Remove a credential (logout). Implementations serialize this against `modify`. */
+	/** 移除凭据（退出登录）。实现必须与 `modify` 串行执行。 */
 	delete(providerId: string, options?: AuthOperationOptions): Promise<void>;
 }
 
-/** Environment access for auth resolution. Injectable for tests and browsers. */
+/** 解析认证信息所需的环境访问接口，测试和浏览器可注入实现。 */
 export interface AuthContext {
 	env(name: string): Promise<string | undefined>;
-	/** Check whether a file exists. Supports a leading `~`. Always false in browsers. */
+	/** 检查文件是否存在，支持开头的 `~`。浏览器中始终返回 false。 */
 	fileExists(path: string): Promise<boolean>;
 }
 
-/** Result of resolving auth for a model. */
+/** 模型认证信息的解析结果。 */
 export interface AuthResult {
 	auth: ModelAuth;
-	/** Provider-scoped environment/config values resolved from credentials and ambient context. */
+	/** 从凭据和当前环境解析出的提供商专属环境变量或配置。 */
 	env?: ProviderEnv;
-	/** Human-readable label for status UI: "ANTHROPIC_API_KEY", "stored credential". */
+	/** 状态界面显示的标签，如 ANTHROPIC_API_KEY 或已保存凭据。 */
 	source?: string;
 }
 
@@ -97,24 +82,22 @@ export interface AuthInteraction {
 	prompt(prompt: AuthPrompt): Promise<string>;
 }
 
-/** Normalized interaction passed to provider login implementations. */
+/** 传给提供商登录实现的统一交互接口。 */
 export type ProviderAuthInteraction = AuthInteraction & { signal: AbortSignal };
 
 /**
- * Api-key auth: stored key/provider env plus ambient sources (env vars, AWS
- * profiles, ADC files). Ambient-only providers omit `login`.
+ * API 密钥认证结合已保存的密钥、提供商环境配置和外部来源（环境变量、AWS 配置、ADC 文件）。仅依赖环境的提供商可省略 `login`。
  */
 export interface ApiKeyAuth {
-	/** Display name, e.g. "Anthropic API key". */
+	/** 显示名称，如 Anthropic API 密钥。 */
 	name: string;
 
-	/** Interactive setup (prompt for key/provider env). Absent = ambient-only. */
+	/** 交互式配置密钥或提供商环境。省略时仅使用环境信息。 */
 	login?(interaction: ProviderAuthInteraction): Promise<ApiKeyCredential>;
 
 	/**
-	 * Optional side-effect-free availability check. Use this when `resolve()` may
-	 * execute commands or perform other request-time work. Missing means Models
-	 * checks availability by resolving auth.
+	 * 可选的无副作用可用性检查。`resolve()` 可能执行命令或进行其他请求期操作时应实现此接口。
+	 * 省略时 Models 通过解析认证信息检查可用性。
 	 */
 	check?(input: {
 		ctx: AuthContext;
@@ -123,10 +106,8 @@ export interface ApiKeyAuth {
 	}): Promise<AuthCheck | undefined>;
 
 	/**
-	 * Resolve auth from the stored credential and/or ambient sources, merging
-	 * per field (`credential.key ?? env("...")`, `credential.env?.NAME ?? env("...")`).
-	 * undefined = not configured. Resolution is provider-scoped; model-specific
-	 * endpoint preparation happens after auth has been resolved.
+	 * 按字段合并已保存的凭据与环境来源，例如 `credential.key ?? env("...")`、`credential.env?.NAME ?? env("...")`。返回 undefined 表示尚未配置。
+	 * 先按提供商解析认证信息，再为特定模型准备端点。
 	 */
 	resolve(input: {
 		ctx: AuthContext;

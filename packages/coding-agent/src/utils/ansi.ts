@@ -1,5 +1,5 @@
 /*
- * Portions of this file are derived from:
+ * 本文件的部分代码源自以下项目：
  * - ansi-regex (https://github.com/chalk/ansi-regex)
  * - strip-ansi (https://github.com/chalk/strip-ansi)
  *
@@ -26,34 +26,32 @@
  * SOFTWARE.
  */
 
-// Valid string terminator sequences are BEL, ESC\, and 0x9c
+// 有效的字符串终止序列为 BEL、ESC\ 和 0x9c。
 const ST = "(?:\\u0007|\\u001B\\u005C|\\u009C)";
 
-// OSC sequences: ESC ] ... ST
+// OSC 序列的形式为 ESC ] ... ST。
 const OSC_START = "\\u001B\\]";
 
-// CSI and related: ESC/C1, optional intermediates, optional params (supports ; and :), then final byte.
-// A private prefix (<, =, >) is accepted only right after a real CSI introducer (ESC [ or 0x9B), so
-// ESC[<35;59;1M (SGR mouse report) is stripped whole. After a bare ESC these bytes stay final bytes:
-// ESC = and ESC > (keypad modes) must not swallow the digits of the text that follows.
+// CSI 及相关序列从 ESC/C1 开始，后接可选的中间字节、参数（支持 ; 和 :）以及终止字节。
+// 仅在真正的 CSI 引导符（ESC [ 或 0x9B）后接受私有前缀（<、=、>），
+// 以便完整去除 ESC[<35;59;1M 之类的 SGR 鼠标报告。单独的 ESC 后仍将这些字符视为终止字节，
+// 避免 ESC = 或 ESC >（小键盘模式）吞掉后续数字。
 const CSI_START = "(?:(?:\\u001B\\[|\\u009B)[<=>]|[\\u001B\\u009B][[\\]()#;?]*)(?:\\d{1,4}(?:[;:]\\d{0,4})*)?";
 const CSI_FINAL = "[\\dA-PR-TZcf-nq-uy=><~]";
 
-// Complete sequences. OSC is non-greedy until the first ST.
+// 匹配完整序列。OSC 使用非贪婪匹配，遇到首个 ST 即结束。
 const ansiRegex = new RegExp(`(?:${OSC_START}[\\s\\S]*?${ST})|${CSI_START}${CSI_FINAL}`, "g");
 
-// Unfinished sequence at the end of the text: OSC without its ST (a trailing ESC may start ESC\),
-// or CSI without its final byte.
+// 末尾不完整的序列包括缺少 ST 的 OSC（末尾 ESC 可能是 ESC\ 的开头）和缺少终止字节的 CSI。
 const unfinishedAnsiAtEndRegex = new RegExp(
 	`(?:${OSC_START}(?:[^\\u0007\\u009C\\u001B]|\\u001B(?!\\\\))*|${CSI_START})$`,
 );
 
-// Longest unfinished sequence held back while streaming. Longer ones are processed as-is.
+// 流式处理时暂留的未完成序列的最大长度，更长的序列按原样处理。
 const MAX_PENDING_ANSI_LENGTH = 256;
 
 /**
- * Split streamed text into a part that is safe to pass to stripAnsi now and a trailing
- * unfinished escape sequence that should be prepended to the next chunk.
+ * 将流式文本拆分为可立即交给 stripAnsi 的部分和末尾未完成的转义序列。后者应拼到下一块开头。
  */
 export function splitIncompleteAnsiSuffix(value: string): { complete: string; pending: string } {
 	if (!value.includes("\u001B") && !value.includes("\u009B")) {
@@ -73,13 +71,12 @@ export function stripAnsi(value: string): string {
 		throw new TypeError(`Expected a \`string\`, got \`${typeof value}\``);
 	}
 
-	// Fast path: ANSI codes require ESC (7-bit) or CSI (8-bit) introducer
+	// 快速排除不含 ANSI 序列的文本。序列必须以 ESC（7 位）或 CSI（8 位）引导符开头。
 	if (!value.includes("\u001B") && !value.includes("\u009B")) {
 		return value;
 	}
 
-	// Even though the regex is global, we don't need to reset the `.lastIndex`
-	// because unlike `.exec()` and `.test()`, `.replace()` does it automatically
-	// and doing it manually has a performance penalty.
+	// 虽然使用全局正则，但 `.replace()` 与 `.exec()`、`.test()` 不同，
+	// 会自动重置 `.lastIndex`，手动重置反而会降低性能。
 	return value.replace(ansiRegex, "");
 }

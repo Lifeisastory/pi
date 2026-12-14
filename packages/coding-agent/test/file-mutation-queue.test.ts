@@ -302,7 +302,7 @@ describe("built-in edit and write tools", () => {
 		expect(content).toBe("ALPHA\nBETA\n");
 	});
 
-	// An edit looks its file up among the path's spellings inside the queue, so it keeps its place in it.
+	// 编辑操作在队列内从多种拼写中查找文件，以保留原来的排队顺序。
 	describe("an edit and a later write of one file", () => {
 		for (const [name, editPath, writePath] of [
 			["one spelling", "a.txt", "a.txt"],

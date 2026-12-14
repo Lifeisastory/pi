@@ -5,19 +5,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { waitForChildProcess } from "../../../src/utils/child-process.ts";
 
 /**
- * Regression test for https://github.com/earendil-works/pi/issues/5303
+ * 回归测试，详见 https://github.com/earendil-works/pi/issues/5303
  *
- * waitForChildProcess armed a fixed 100ms timer on `exit` and destroyed the
- * stdio streams when it fired. When a short-lived detached descendant kept the
- * stdout pipe open, `close` never fired, so that timer was the only thing that
- * resolved the wait, and any output written more than 100ms after exit was
- * binned. In practice every git commit whose pre-commit hook runs lint-staged
- * came back truncated mid-listr2 output, read by the model as a hang.
+ * 此前 waitForChildProcess 在 `exit` 时启动固定的 100 毫秒计时器，到期便销毁标准输入输出流。
+ * 若脱离的后代进程仍持有标准输出管道，`close` 不会触发，等待只能靠计时器结束，退出 100 毫秒后的输出就会丢失。
+ * 实际表现为执行 lint-staged 提交钩子时，git commit 的输出会在 listr2 的进度信息中途截断，
+ * 模型误以为进程挂起。
  *
- * The fix re-arms the grace on each chunk, so an actively writing pipe keeps us
- * reading while a genuinely idle held-open handle still releases after the
- * grace elapses. Both behaviours are covered below with virtual time so host
- * load cannot reorder a real subprocess's writes and the grace timer.
+ * 修复后每收到一个数据块都重新计时。管道仍在写入时继续读，持有管道却没有输出时才在宽限期后返回。下方用虚拟时间验证这两种行为，
+ * 避免系统负载改变实际写入和计时器触发的先后顺序。
  */
 describe("issue #5303 bash output truncation past exit", () => {
 	function createChild(): ChildProcessByStdio<null, PassThrough, PassThrough> {

@@ -1,3 +1,5 @@
+/** 按文件路径协调修改顺序。只要候选路径重叠，后来的操作就要等待前一个操作结束。 */
+
 import { realpath } from "node:fs/promises";
 import { resolve } from "node:path";
 import { getPathComparisonKey } from "../../utils/paths.ts";
@@ -5,7 +7,8 @@ import { getPathComparisonKey } from "../../utils/paths.ts";
 const fileMutationQueues = new Map<string, Promise<void>>();
 let registrationQueue = Promise.resolve();
 
-// A key, not a lookup (path-utils' `isAbsence`): a path under a file (ENOTDIR) has no real path either.
+// 此处只计算队列键，与 path-utils 的 isAbsence 查找规则不同。
+// 位于普通文件之下的路径（ENOTDIR）也没有真实路径。
 function isMissingPathError(error: unknown): boolean {
 	return (
 		typeof error === "object" &&
@@ -15,8 +18,8 @@ function isMissingPathError(error: unknown): boolean {
 	);
 }
 
-// Platform casing too: a file that does not exist yet has no real path, so on
-// Windows `a.txt` and `A.txt` would otherwise get separate queues for one file.
+// 还要遵循平台的大小写规则。文件尚不存在时无法取得真实路径，
+// 否则 Windows 会为同一文件的 `a.txt` 和 `A.txt` 分配不同队列。
 async function getMutationQueueKey(filePath: string): Promise<string> {
 	const resolvedPath = resolve(filePath);
 	try {
@@ -30,19 +33,16 @@ async function getMutationQueueKey(filePath: string): Promise<string> {
 }
 
 /**
- * Serialize file mutation operations targeting the same file.
- * Operations for different files still run in parallel.
+ * 同一文件的修改串行执行，不同文件的操作仍可并行。
  */
 export async function withFileMutationQueue<T>(filePath: string, fn: () => Promise<T>): Promise<T> {
 	return withFileMutationQueues([filePath], fn);
 }
 
 /**
- * Serialize a mutation with every mutation of any of `filePaths` requested before it, in request order: for a tool
- * that picks its file among a path's spellings (`readCandidates`) inside `fn`. The first is the path as written; the
- * others are places the lookup may pick, and one that doesn't resolve (a link loop, a name too long) is queued by its
- * lexical place, so it never fails the mutation: the lookup reports what is wrong with the place it picks. Operations
- * whose files share none of these still run in parallel.
+ * 按请求顺序排在 `filePaths` 中任一路径已有的修改之后。
+ * 适用于在 `fn` 内从多种路径拼写（`readCandidates`）中选择目标的工具。第一项为原始路径，其余为备选。
+ * 若因链接循环或文件名过长等原因无法解析，就按路径字面值排队，由实际查找过程报告选中路径的错误。没有共同候选路径的操作仍可并行。
  */
 export async function withFileMutationQueues<T>(filePaths: readonly string[], fn: () => Promise<T>): Promise<T> {
 	const registration = registrationQueue.then(async () => {

@@ -1,8 +1,7 @@
-// Core only, side-effect free: no generated catalogs, no provider factories,
-// no api-registry, no compat. Provider factories
-// live under "@earendil-works/pi-ai/providers/*", API implementations under
-// "@earendil-works/pi-ai/api/*", the old global API under
-// "@earendil-works/pi-ai/compat".
+// 核心入口无副作用，不引入生成目录、提供商工厂、API 注册表或兼容层。
+// 提供商工厂位于 @earendil-works/pi-ai/providers/*，
+// API 实现位于 @earendil-works/pi-ai/api/*，
+// 旧版全局 API 位于 @earendil-works/pi-ai/compat。
 export type {
 	AnthropicEffort,
 	AnthropicOptions,

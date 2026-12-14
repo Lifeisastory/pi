@@ -1,3 +1,5 @@
+// 未接入遥测时复用同一组空操作对象。业务回调照常执行，返回值和异常仍传给调用方。
+
 import type { SpanOptions, TelemetryPropagation, TelemetrySpan } from "./index.ts";
 import type { TelemetryCounter, TelemetryHistogram, TelemetryMetrics, TelemetryUpDownCounter } from "./metrics.ts";
 
@@ -9,14 +11,14 @@ const noopCounter: TelemetryCounter = Object.freeze({ add: () => {} });
 const noopUpDownCounter: TelemetryUpDownCounter = Object.freeze({ add: () => {} });
 const noopHistogram: TelemetryHistogram = Object.freeze({ record: () => {} });
 
-/** Shared instruments that never inspect or retain metadata, measurements, or contexts. */
+/** 共享的空操作指标工具，不读取或保留元数据、测量值和上下文。 */
 export const NOOP_TELEMETRY_METRICS: TelemetryMetrics = Object.freeze({
 	counter: () => noopCounter,
 	upDownCounter: () => noopUpDownCounter,
 	histogram: () => noopHistogram,
 });
 
-/** Shared propagation capability that neither inspects nor retains its inputs. */
+/** 共享的空操作传播实现，不读取或保留输入。 */
 export const NOOP_TELEMETRY_PROPAGATION: TelemetryPropagation = Object.freeze({
 	inject: () => undefined,
 	extract: () => NOOP_TELEMETRY_CONTEXT,
@@ -33,5 +35,5 @@ const noopTelemetrySpan: TelemetrySpan = {
 };
 Object.freeze(noopTelemetrySpan);
 
-/** Shared telemetry context used when an application does not provide one. */
+/** 应用未提供遥测上下文时使用的共享空操作上下文。 */
 export const NOOP_TELEMETRY_CONTEXT: TelemetrySpan = noopTelemetrySpan;

@@ -9,7 +9,7 @@ interface JsonSchemaObject {
 
 class UnsupportedStrictJsonSchemaError extends Error {}
 
-/** Returns true when a provider's strict mode rejects this schema keyword with this value. */
+/** 提供商严格模式拒绝此关键字及其值时返回 true。 */
 export type UnsupportedStrictSchemaKeywordCheck = (key: string, value: unknown) => boolean;
 
 const UNSUPPORTED_STRICT_SCHEMA_KEYS = [
@@ -70,7 +70,7 @@ function makeJsonSchemaNodeStrict(schema: unknown, isUnsupportedKeyword?: Unsupp
 		}
 	}
 
-	// OpenAI strict mode rejects nodes without a type; a bare enum counts as typed, a bare const does not.
+	// OpenAI 严格模式拒绝缺少类型的节点。单独的 enum 视为已指定类型，单独的 const 则不算。
 	if (schema.type === undefined && schema.anyOf === undefined && schema.enum === undefined) {
 		throw new UnsupportedStrictJsonSchemaError("schemas without a type are unsupported");
 	}
@@ -128,7 +128,7 @@ function makeJsonSchemaNodeStrict(schema: unknown, isUnsupportedKeyword?: Unsupp
 	schema.additionalProperties = false;
 }
 
-/** Convert a tool schema to the strict subset expected by provider constrained sampling. */
+/** 将工具模式转换为提供商约束采样支持的严格子集。 */
 export function makeStrictJsonSchema(
 	schema: Tool["parameters"],
 	isUnsupportedKeyword?: UnsupportedStrictSchemaKeywordCheck,
@@ -144,7 +144,7 @@ export function makeStrictJsonSchema(
 	return cloned;
 }
 
-/** Returns true for a tool that asks for strict JSON-schema sampling only when possible (`strict: "prefer"`). */
+/** 工具仅在可用时请求严格 JSON Schema 采样（`strict: "prefer"`）时返回 true。 */
 export function prefersJsonSchemaStrictSampling(tool: Tool): boolean {
 	const config = tool.constrainedSampling;
 	return !!config && config.type === "json_schema" && config.strict === "prefer";
@@ -179,8 +179,8 @@ export function getGrammarToolInput(
 }
 
 /**
- * Append `inputDelta` to a streaming grammar tool input and return the matching piece of its JSON arguments text, or
- * `undefined` for an empty delta. Costs time linear in the delta, never in the input so far.
+ * 将 `inputDelta` 追加到语法工具输入流中并返回对应的 JSON 参数片段，空增量返回 `undefined`。
+ * 处理时间仅随增量长度线性增长，与累计输入量无关。
  */
 export function appendGrammarToolInputJsonDelta(
 	buffer: GrammarToolInputJsonBuffer,
@@ -196,9 +196,8 @@ export function appendGrammarToolInputJsonDelta(
 }
 
 /**
- * Close a streaming grammar tool input and return the rest of its JSON arguments text. `finalInput` is the complete
- * input when the provider sends one; it must continue the input streamed so far. Closing again with the same input
- * returns `undefined`.
+ * 结束语法工具输入流并返回剩余 JSON 参数文本。若提供商返回完整输入 `finalInput`，它必须延续此前收到的前缀。
+ * 用相同输入再次结束时返回 `undefined`。
  */
 export function closeGrammarToolInputJson(
 	buffer: GrammarToolInputJsonBuffer,
@@ -218,7 +217,7 @@ export function closeGrammarToolInputJson(
 	return `${grammarToolInputJsonStart(buffer, inputProperty)}${JSON.stringify(rest).slice(1, -1)}"}`;
 }
 
-/** The opening of the JSON arguments text, once. */
+/** 仅输出一次 JSON 参数的起始部分。 */
 function grammarToolInputJsonStart(buffer: GrammarToolInputJsonBuffer, inputProperty: string): string {
 	if (buffer.started) return "";
 	buffer.started = true;
@@ -245,8 +244,8 @@ function inferGrammarInputProperty(tool: Tool): string {
 }
 
 /**
- * Decide whether a JSON-schema tool is sent in strict mode. `isUnsupportedKeyword` lets a provider
- * reject extra keywords its strict mode does not accept, so "prefer" tools fall back to non-strict.
+ * 决定是否以严格模式发送 JSON Schema 工具。
+ * 提供商可用 `isUnsupportedKeyword` 标出额外不支持的关键字，使 prefer 工具回退到非严格模式。
  */
 export function resolveJsonSchemaStrictSampling(
 	tool: Tool,

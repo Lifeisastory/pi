@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { sliceHead, sliceTail, truncateLine } from "../src/core/tools/truncate.ts";
 
-const EMOJI = "\u{1F600}"; // two UTF-16 code units: \uD83D\uDE00
+const EMOJI = "\u{1F600}"; // 两个 UTF-16 码元，即 \uD83D\uDE00。
 
 function hasLoneSurrogate(text: string): boolean {
 	return /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(text);

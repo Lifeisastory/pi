@@ -30,7 +30,7 @@ const Duration =
 	/^P((\d+Y(\d+M(\d+D)?)?|\d+M(\d+D)?|\d+D)(T(\d+H(\d+M(\d+S)?)?|\d+M(\d+S)?|\d+S))?|T(\d+H(\d+M(\d+S)?)?|\d+M(\d+S)?|\d+S)|\d+W)$/;
 
 /**
- * Returns true if the value is a valid ISO-8601 duration.
+ * 判断值是否为有效的 ISO 8601 时长。
  * @specification https://tools.ietf.org/html/rfc3339
  */
 export function IsDuration(value: string): boolean {

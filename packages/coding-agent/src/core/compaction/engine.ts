@@ -1,8 +1,5 @@
 /**
- * Context compaction for long sessions.
- *
- * Pure functions for compaction logic. The session manager handles I/O,
- * and after compaction the session is reloaded.
+ * 长会话的上下文压缩逻辑。会话管理器负责读写，压缩完成后根据最新记录重新构造上下文。
  */
 
 import type { AgentMessage, StreamFn, ThinkingLevel } from "@earendil-works/pi-agent-core";
@@ -42,17 +39,17 @@ import {
 } from "./utils.ts";
 
 // ============================================================================
-// File Operation Tracking
+// 文件操作追踪
 // ============================================================================
 
-/** Details stored in CompactionEntry.details for file tracking */
+/** 存入 CompactionEntry.details 的文件操作记录。 */
 export interface CompactionDetails {
 	readFiles: string[];
 	modifiedFiles: string[];
 }
 
 /**
- * Extract file operations from messages and previous compaction entries.
+ * 从消息和上一次压缩记录中提取文件操作。
  */
 function extractFileOperations(
 	messages: AgentMessage[],
@@ -61,7 +58,7 @@ function extractFileOperations(
 ): FileOperations {
 	const fileOps = createFileOps();
 
-	// Collect from previous compaction's details (if pi-generated)
+	// 如果上一次压缩由 Pi 生成，就继承其详情中的文件操作。
 	if (prevCompactionIndex >= 0) {
 		const prevCompaction = entries[prevCompactionIndex] as CompactionEntry;
 		if (prevCompaction.details) {
@@ -75,7 +72,7 @@ function extractFileOperations(
 		}
 	}
 
-	// Extract from tool calls in messages
+	// 从消息内的工具调用提取文件操作。
 	for (const msg of messages) {
 		extractFileOpsFromMessage(msg, fileOps);
 	}
@@ -83,20 +80,20 @@ function extractFileOperations(
 	return fileOps;
 }
 
-/** Result from compact() - SessionManager adds entry IDs when saving */
+/** compact() 的返回结果，记录 ID 由 SessionManager 在保存时补充。 */
 export interface CompactionResult<T = unknown> {
 	summary: string;
 	firstKeptEntryId: string;
 	tokensBefore: number;
 	estimatedTokensAfter?: number;
-	/** Usage from the LLM call(s) that generated this summary, if available */
+	/** 生成摘要所用的一次或多次模型请求的用量，若模型提供则记录。 */
 	usage?: Usage;
-	/** Extension-specific data (e.g., ArtifactIndex, version markers for structured compaction) */
+	/** 扩展专用数据，例如 ArtifactIndex 或结构化压缩的版本标记。 */
 	details?: T;
 }
 
 // ============================================================================
-// Types
+// 类型定义
 // ============================================================================
 
 export interface CompactionSettings {
@@ -112,20 +109,18 @@ export const DEFAULT_COMPACTION_SETTINGS: CompactionSettings = {
 };
 
 // ============================================================================
-// Token calculation
+// Token 计数
 // ============================================================================
 
 /**
- * Calculate total context tokens from usage.
- * Uses the native totalTokens field when available, falls back to computing from components.
+ * 根据用量计算上下文的 token 总数。优先使用原生 totalTokens 字段，缺失时将各项相加。
  */
 export function calculateContextTokens(usage: Usage): number {
 	return usage.totalTokens || usage.input + usage.output + usage.cacheRead + usage.cacheWrite;
 }
 
 /**
- * Get usage from an assistant message if available.
- * Skips aborted, error, and all-zero usage messages as they don't have valid usage data.
+ * 从助手消息中提取用量。跳过中止、错误和各项用量全为零的消息，它们不含有效的用量数据。
  */
 function getAssistantUsage(msg: AgentMessage): Usage | undefined {
 	if (msg.role === "assistant" && "usage" in msg) {
@@ -143,7 +138,7 @@ function getAssistantUsage(msg: AgentMessage): Usage | undefined {
 }
 
 /**
- * Only usage recorded after the latest compaction describes the active context.
+ * 只有最近一次压缩后产生的用量才反映当前上下文。
  */
 export function getLastAssistantUsage(entries: SessionEntry[]): Usage | undefined {
 	for (let i = entries.length - 1; i >= 0; i--) {
@@ -173,11 +168,10 @@ function getLastAssistantUsageInfo(messages: AgentMessage[]): { usage: Usage; in
 }
 
 /**
- * Estimate context tokens from messages, using the last assistant usage when available.
- * If there are messages after the last usage, estimate their tokens with estimateTokens.
+ * 优先根据最近一条有效助手消息的用量估算上下文大小。其后新增的消息用 estimateTokens 逐条估算。
  */
 export function estimateContextTokens(messages: AgentMessage[], entries?: SessionEntry[]): ContextUsageEstimate {
-	// Replay puts the summary before retained messages, so only file order identifies stale usage.
+	// 回放时摘要会移到保留的消息之前，所以只有文件中的记录顺序能区分已过期的用量。
 	const usageInfo = !entries || getLastAssistantUsage(entries) ? getLastAssistantUsageInfo(messages) : undefined;
 
 	if (!usageInfo) {
@@ -208,7 +202,7 @@ export function estimateContextTokens(messages: AgentMessage[], entries?: Sessio
 }
 
 /**
- * Check if compaction should trigger based on context usage.
+ * 根据上下文用量判断是否应触发压缩。
  */
 export function shouldCompact(contextTokens: number, contextWindow: number, settings: CompactionSettings): boolean {
 	if (!settings.enabled) return false;
@@ -216,7 +210,7 @@ export function shouldCompact(contextTokens: number, contextWindow: number, sett
 }
 
 // ============================================================================
-// Cut point detection
+// 切分点检测
 // ============================================================================
 
 const ESTIMATED_IMAGE_CHARS = 4800;
@@ -238,8 +232,7 @@ function estimateTextAndImageContentChars(content: string | Array<{ type: string
 }
 
 /**
- * Estimate token count for a message using chars/4 heuristic.
- * This is conservative (overestimates tokens).
+ * 按每 4 个字符约 1 个 token 估算消息大小。这种保守估计往往偏高。
  */
 export function estimateTokens(message: AgentMessage): number {
 	let chars = 0;
@@ -281,7 +274,7 @@ export function estimateTokens(message: AgentMessage): number {
 			return Math.ceil(chars / 4);
 		}
 		case "bashExecution": {
-			// !! output is excluded from the LLM context (see convertToLlm)
+			// 以 !! 开头的命令输出不进入模型上下文，详见 convertToLlm。
 			if (message.excludeFromContext) return 0;
 			chars = message.command.length + message.output.length;
 			return Math.ceil(chars / 4);
@@ -333,10 +326,8 @@ function isTurnStartEntry(entry: SessionEntry): boolean {
 }
 
 /**
- * Find valid cut points: indices of context-visible user-like or assistant messages.
- * Never cut at tool results (they must follow their tool call).
- * When we cut at an assistant message with tool calls, its tool results follow it
- * and will be kept.
+ * 查找上下文中可见的用户类消息或助手消息的下标。工具结果必须紧随相应调用，不能从结果处切分。从带工具调用的助手消息处切分时，
+ * 后续结果会一同保留。
  */
 function findValidCutPoints(entries: SessionEntry[], startIndex: number, endIndex: number): number[] {
 	const cutPoints: number[] = [];
@@ -353,8 +344,7 @@ function findValidCutPoints(entries: SessionEntry[], startIndex: number, endInde
 }
 
 /**
- * Find the context-visible user-role message that starts the turn containing the given entry index.
- * Returns -1 if no turn start found before the index.
+ * 查找指定记录所属轮次的起点，即上下文中可见的用户角色消息。此前找不到起点时返回 -1。
  */
 export function findTurnStartIndex(entries: SessionEntry[], entryIndex: number, startIndex: number): number {
 	for (let i = entryIndex; i >= startIndex; i--) {
@@ -366,29 +356,22 @@ export function findTurnStartIndex(entries: SessionEntry[], entryIndex: number, 
 }
 
 export interface CutPointResult {
-	/** Index of first entry to keep */
+	/** 首条保留记录的下标。 */
 	firstKeptEntryIndex: number;
-	/** Index of user message that starts the turn being split, or -1 if not splitting */
+	/** 被拆分轮次的起始用户消息下标。没有拆分时为 -1。 */
 	turnStartIndex: number;
-	/** Whether this cut splits a turn (cut point is not a user message) */
+	/** 是否在轮次内切分，即切分点是否落在非用户消息上。 */
 	isSplitTurn: boolean;
 }
 
 /**
- * Find the cut point in session entries that keeps approximately `keepRecentTokens`.
+ * 在 `[startIndex, endIndex)` 中从后往前累加消息的估算大小，
+ * 找到可保留约 `keepRecentTokens` 个 token 的切分点。
  *
- * Algorithm: Walk backwards from newest, accumulating estimated message sizes.
- * Stop when we've accumulated >= keepRecentTokens. Cut at that point.
+ * 只能从用户或助手消息处切分，不能从工具结果处切分。若从发起工具调用的助手消息处切分，后面的工具结果也一起保留。
  *
- * Can cut at user OR assistant messages (never tool results). When cutting at an
- * assistant message with tool calls, its tool results come after and will be kept.
- *
- * Returns CutPointResult with:
- * - firstKeptEntryIndex: the entry index to start keeping from
- * - turnStartIndex: if cutting mid-turn, the user message that started that turn
- * - isSplitTurn: whether we're cutting in the middle of a turn
- *
- * Only considers entries between `startIndex` and `endIndex` (exclusive).
+ * 返回的 CutPointResult 中，firstKeptEntryIndex 标明保留起点，
+ * isSplitTurn 标明是否拆分轮次，turnStartIndex 标明被拆分轮次的起始用户消息。
  */
 export function findCutPoint(
 	entries: SessionEntry[],
@@ -402,9 +385,9 @@ export function findCutPoint(
 		return { firstKeptEntryIndex: startIndex, turnStartIndex: -1, isSplitTurn: false };
 	}
 
-	// Walk backwards from newest, accumulating estimated message sizes
+	// 从最新记录开始向前累加消息的估算大小。
 	let accumulatedTokens = 0;
-	let cutIndex = cutPoints[0]; // Default: keep from first message (not header)
+	let cutIndex = cutPoints[0]; // 默认从第一条消息开始保留，跳过文件头。
 
 	for (let i = endIndex - 1; i >= startIndex; i--) {
 		const entry = entries[i];
@@ -415,27 +398,25 @@ export function findCutPoint(
 		if (messageTokens === 0) continue;
 		accumulatedTokens += messageTokens;
 
-		// Check if we've exceeded the budget
+		// 检查累计用量是否达到预算。
 		if (accumulatedTokens >= keepRecentTokens) {
-			// Prefer the closest valid cut point at or after this entry. If trailing
-			// tool results exceed the budget by themselves, keep their preceding
-			// assistant tool call instead of falling back to the first message.
+			// 优先选取当前记录处或其后的最近有效切分点。若末尾工具结果本身已超出预算，保留其前面的助手工具调用，避免退回到第一条消息。
 			cutIndex = cutPoints.find((candidate) => candidate >= i) ?? cutPoints[cutPoints.length - 1];
 			break;
 		}
 	}
 
-	// Scan backwards from cutIndex to include adjacent metadata entries that do not affect context.
+	// 从 cutIndex 向前扫描，把相邻且不影响上下文的元数据记录一并保留。
 	while (cutIndex > startIndex) {
 		const prevEntry = entries[cutIndex - 1];
-		// Stop at compaction boundaries or context-visible entries.
+		// 遇到压缩边界或上下文中可见的记录就停止。
 		if (prevEntry.type === "compaction" || sessionEntryToContextMessages(prevEntry).length > 0) {
 			break;
 		}
 		cutIndex--;
 	}
 
-	// Determine if this is a split turn
+	// 判断切分点是否在轮次中间。
 	const cutEntry = entries[cutIndex];
 	const startsTurn = isTurnStartEntry(cutEntry);
 	const turnStartIndex = startsTurn ? -1 : findTurnStartIndex(entries, cutIndex, startIndex);
@@ -448,7 +429,7 @@ export function findCutPoint(
 }
 
 // ============================================================================
-// Summarization
+// 生成摘要
 // ============================================================================
 
 const SUMMARIZATION_PROMPT = `The messages above are a conversation to summarize. Create a structured context checkpoint summary that another LLM will use to continue the work.
@@ -526,8 +507,7 @@ const UPDATE_SUMMARIZATION_PROMPT = `The messages above are NEW conversation mes
 ${UPDATE_SUMMARIZATION_INSTRUCTIONS}`;
 
 /**
- * Returns an error message when a summarization response cannot safely be persisted.
- * A length stop contains partial text and must not become a session checkpoint.
+ * 如果摘要响应不能安全写入会话，返回错误信息。因长度限制而停止的响应只包含部分文本，不能用作会话检查点。
  */
 export function getSummarizationFailure(response: AssistantMessage, label: string): string | undefined {
 	if (response.stopReason === "error") {
@@ -572,24 +552,24 @@ function buildSummarizationContext(promptText: string): TranscriptContext {
 	});
 }
 export interface CompactionPreparation {
-	/** UUID of first entry to keep */
+	/** 首条保留记录的 UUID。 */
 	firstKeptEntryId: string;
-	/** Messages that will be summarized and discarded */
+	/** 将被摘要替代并移出当前上下文的消息。 */
 	messagesToSummarize: AgentMessage[];
-	/** Messages that will be turned into turn prefix summary (if splitting) */
+	/** 拆分轮次时，用于生成该轮前半段摘要的消息。 */
 	turnPrefixMessages: AgentMessage[];
-	/** Whether this is a split turn (cut point in middle of turn) */
+	/** 是否在轮次中间切分。 */
 	isSplitTurn: boolean;
 	tokensBefore: number;
-	/** Summary from previous compaction, for iterative update */
+	/** 上一次压缩的摘要，用于增量更新。 */
 	previousSummary?: string;
-	/** File operations extracted from messagesToSummarize */
+	/** 从 messagesToSummarize 提取的文件操作。 */
 	fileOps: FileOperations;
-	/** Compaction settings */
+	/** 压缩设置。 */
 	settings: CompactionSettings;
 }
 
-/** Select a prefix once. Keep complete assistant/tool-result groups at the boundary. */
+/** 只选择一次要压缩的历史前缀。切分处的助手消息和对应工具结果必须成组保留。 */
 export function prepareCompaction(
 	entries: SessionEntry[],
 	settings: CompactionSettings,
@@ -639,7 +619,7 @@ Create a concise checkpoint of the user's request and the progress shown above. 
 
 Only summarize information explicitly present above. Do not infer or recreate later messages.`;
 
-/** Bind summary requests to the session's provider without loading a second model catalog. */
+/** 沿用会话的提供商发起摘要请求，避免再次加载模型目录。 */
 export function createSummarizer(
 	completeSimple: (
 		model: Model<Api>,
@@ -648,11 +628,9 @@ export function createSummarizer(
 	) => Promise<AssistantMessage>,
 ) {
 	/**
-	 * Shared choke point for every compaction summarization call. Wraps the
-	 * single LLM call in {@link retryAssistantCall} so transient stream drops (e.g.
-	 * `terminated`, socket close) honor the configured retry policy instead of failing
-	 * the whole compaction on the first attempt. Deterministic errors and aborts return
-	 * immediately (see {@link retryAssistantCall}).
+	 * 所有压缩摘要请求都从此处发出。用 {@link retryAssistantCall} 包装单次模型调用，
+	 * 使流式响应意外中断（例如 `terminated` 或套接字关闭）时能按配置重试。确定性错误和主动中止会立即返回，
+	 * 详见 {@link retryAssistantCall}。
 	 */
 	async function completeSummarization(
 		model: Model<Api>,
@@ -662,8 +640,7 @@ export function createSummarizer(
 		retry?: RetryPolicy,
 		callbacks?: RetryCallbacks,
 	): Promise<AssistantMessage> {
-		// Avoid cache writes for one-off summaries. Reuse caller-supplied routing when available;
-		// callers without a session ID receive a fresh routing ID.
+		// 一次性摘要无需写入提示词缓存。优先沿用调用方提供的路由信息，没有会话 ID 时生成新的路由 ID。
 		const requestOptions: SimpleStreamOptions = {
 			...options,
 			cacheRetention: "none",
@@ -677,13 +654,12 @@ export function createSummarizer(
 	}
 
 	/**
-	 * Generate a summary of the conversation using the LLM.
-	 * If previousSummary is provided, uses the update prompt to merge.
+	 * 调用模型生成对话摘要。若提供 previousSummary，则用更新提示词合并新旧内容。
 	 */
 	async function generateSummary(
 		currentMessages: AgentMessage[],
 		model: Model<Api>,
-		// Unused. Kept for existing callers; summaries use the model's output limit (#9512).
+		// 该参数已停用，为现有调用方保留。摘要使用模型的输出上限（#9512）。
 		_reserveTokens: number | undefined,
 		apiKey: string | undefined,
 		headers?: Record<string, string>,
@@ -717,12 +693,12 @@ export function createSummarizer(
 		).text;
 	}
 
-	/** Build the provider context for a standalone summary request. */
-	/** Generate or update a conversation summary and return its provider usage. */
+	/** 构建独立摘要请求所需的提供商上下文。 */
+	/** 生成或更新对话摘要，并返回提供商报告的用量。 */
 	async function generateSummaryWithUsage(
 		currentMessages: AgentMessage[],
 		model: Model<Api>,
-		// Unused. Kept for existing callers; summaries use the model's output limit (#9512).
+		// 该参数已停用，为现有调用方保留。摘要使用模型的输出上限（#9512）。
 		_reserveTokens: number | undefined,
 		apiKey: string | undefined,
 		headers?: Record<string, string>,
@@ -736,18 +712,17 @@ export function createSummarizer(
 		callbacks?: RetryCallbacks,
 		sessionId?: string,
 	): Promise<{ text: string; usage: Usage }> {
-		// Use update prompt if we have a previous summary, otherwise initial prompt
+		// 有旧摘要时使用更新提示词，否则使用初始提示词。
 		let basePrompt = previousSummary ? UPDATE_SUMMARIZATION_PROMPT : SUMMARIZATION_PROMPT;
 		if (customInstructions) {
 			basePrompt = `${basePrompt}\n\nAdditional focus: ${customInstructions}`;
 		}
 
-		// Serialize conversation to text so model doesn't try to continue it
-		// Convert to LLM messages first (handles custom types like bashExecution, custom, etc.)
+		// 先转为模型消息，处理 bashExecution、custom 等自定义类型，再将对话序列化为文本，避免模型接着对话作答。
 		const llmMessages = convertToLlm(currentMessages);
 		const conversationText = serializeConversation(llmMessages);
 
-		// Build the prompt with conversation wrapped in tags
+		// 用标签包裹对话内容，再构造提示词。
 		let promptText = `<conversation>\n${conversationText}\n</conversation>\n\n`;
 		if (previousSummary) {
 			promptText += `<previous-summary>\n${previousSummary}\n</previous-summary>\n\n`;
@@ -786,12 +761,11 @@ export function createSummarizer(
 		return { text: textContent, usage: response.usage };
 	}
 	/**
-	 * Generate summaries for compaction using prepared data.
-	 * Returns CompactionResult - SessionManager adds entry IDs when saving.
+	 * 根据准备好的数据生成压缩摘要，返回 CompactionResult。SessionManager 在保存时补充记录 ID。
 	 *
-	 * @param preparation - Pre-calculated preparation from prepareCompaction()
-	 * @param customInstructions - Optional custom focus for the summary
-	 * @param sessionId - Optional routing session ID forwarded without enabling prompt caching
+	 * @param preparation - prepareCompaction() 预先计算的切分结果
+	 * @param customInstructions - 可选的摘要侧重点
+	 * @param sessionId - 可选的路由会话 ID，透传该值不会启用提示词缓存
 	 */
 	async function compact(
 		preparation: CompactionPreparation,
@@ -858,7 +832,7 @@ export function createSummarizer(
 			summary += `\n\n---\n\n**Turn Context (split turn):**\n\n${prefix.text}`;
 			summaryUsage = summaryUsage ? combineUsage(summaryUsage, prefix.usage) : prefix.usage;
 		}
-		// Compute file lists and append to summary
+		// 计算文件列表并附加到摘要末尾。
 		const { readFiles, modifiedFiles } = computeFileLists(fileOps);
 		summary += formatFileOperations(readFiles, modifiedFiles);
 
@@ -876,7 +850,7 @@ export function createSummarizer(
 	}
 
 	/**
-	 * Generate a summary for a turn prefix (when splitting a turn).
+	 * 拆分轮次时，为该轮的前半段生成摘要。
 	 */
 	async function generateTurnPrefixSummary(
 		messages: AgentMessage[],

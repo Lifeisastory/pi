@@ -9,7 +9,7 @@ import {
 
 type ProviderCompat = Static<typeof ProviderCompatSchema>;
 
-/** The `default` annotation of each property of an object schema. */
+/** 对象模式中每个属性的 `default` 注解。 */
 function defaults(schema: { readonly [keyword: string]: unknown }): Record<string, unknown> {
 	const properties = schema.properties as Record<string, { default?: unknown }>;
 	return Object.fromEntries(

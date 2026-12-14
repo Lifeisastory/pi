@@ -1,3 +1,5 @@
+// 供离线测试使用的模拟提供商。按脚本生成回复和流式事件，以真实的参数解析流程验证调用方行为。
+
 import { createProvider, type Provider } from "../models.ts";
 import type {
 	AssistantMessage,
@@ -123,7 +125,7 @@ export interface RegisterFauxProviderOptions {
 	provider?: string;
 	models?: FauxModelDefinition[];
 	deferred?: {
-		/** Number of fetches that return the original handle before the scripted response becomes ready. */
+		/** 脚本预设的响应就绪前，查询仍返回原句柄的次数。 */
 		pendingFetches?: number;
 		pollAfterMs?: number;
 	};
@@ -217,17 +219,14 @@ function messageToText(message: Message): string {
 	return toolResultToText(message);
 }
 
-/** Length of the prompt text that joins `messages` with blank lines. */
+/** 用空行拼接 `messages` 后的提示词文本长度。 */
 function joinedLength(messages: readonly string[], count = messages.length): number {
 	let length = count > 0 ? (count - 1) * 2 : 0;
 	for (let index = 0; index < count; index++) length += messages[index]!.length;
 	return length;
 }
 
-/**
- * Length of the common prefix of the two joined prompts. Equal messages are compared whole; characters are compared
- * only from the first message that differs.
- */
+/** 计算两个拼接后提示词的公共前缀长度。整条比较相同消息，遇到首条不同的消息时才逐字符比较。 */
 function commonPromptPrefixLength(previous: readonly string[], current: readonly string[]): number {
 	let index = 0;
 	while (index < previous.length && index < current.length && previous[index] === current[index]) index++;
@@ -251,7 +250,7 @@ function withUsageEstimate(
 	options: StreamOptions | undefined,
 	promptCache: Map<string, readonly string[]>,
 ): AssistantMessage {
-	// One text per message; the whole prompt joins them with blank lines.
+	// 每条消息对应一段文本，完整提示词用空行拼接这些文本。
 	const prompt = context.messages.map((message) => `${message.role}:${messageToText(message)}`);
 	const promptLength = joinedLength(prompt);
 	const promptTokens = Math.ceil(promptLength / 4);
@@ -270,7 +269,7 @@ function withUsageEstimate(
 		} else {
 			cacheWrite = promptTokens;
 		}
-		// Every prompt token is either read from or written to the simulated cache.
+		// 每个提示词 token 要么从模拟缓存读取，要么写入模拟缓存。
 		input = 0;
 		promptCache.set(sessionId, prompt);
 	}
@@ -428,7 +427,7 @@ async function streamWithDeltas(
 
 		partial.content = [...partial.content, { type: "toolCall", id: block.id, name: block.name, arguments: {} }];
 		stream.push({ type: "toolcall_start", contentIndex: index, partial: { ...partial } });
-		// Partial arguments come from the same parser real providers use, so consumers see them grow.
+		// 用真实提供商共用的解析器生成尚未完整的参数，让调用方看到参数逐步补全的过程。
 		const toolArguments = new ToolCallArgumentsStream();
 		for (const chunk of splitStringByTokenSize(JSON.stringify(block.arguments), minTokenSize, maxTokenSize)) {
 			await scheduleChunk(chunk, tokensPerSecond);
@@ -701,7 +700,7 @@ export function createFauxCore(options: RegisterFauxProviderOptions) {
 }
 
 /**
- * Faux provider for tests built on explicit `Models` collections:
+ * 在测试中将模拟提供商注册到显式创建的 `Models` 集合。
  *
  * ```ts
  * const faux = fauxProvider();

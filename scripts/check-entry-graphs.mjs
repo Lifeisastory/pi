@@ -1,14 +1,12 @@
 #!/usr/bin/env node
 /**
- * Entry points are cost contracts.
+ * 对每个公开入口限制运行时依赖规模。
  *
- * A package's `exports` map is the only place that says which modules are public, and one stray
- * `export *` can silently make a narrow entry drag an entire barrel: importing a 1-file pure
- * function through a barrel costs ~37 MB of evaluated module graph, and nothing fails until someone
- * measures a process. This walks the value-import graph of every declared entry point and enforces a
- * budget per entry, so that regression fails at commit time instead.
+ * 包的 `exports` 映射定义了公开模块。一次意外的 `export *` 就可能让轻量入口引入整个聚合模块。
+ * 例如经聚合模块导入单个纯函数，可能需要加载约 37 MB 的模块依赖，通常要测量进程才能察觉。
+ * 这里遍历所有公开入口的值导入关系并逐项核对预算，让此类回归在提交阶段暴露。
  *
- * Only value imports count. `import type` / `export type` are erased before Node sees them.
+ * 只统计运行时的值导入。Node 执行前，`import type` 和 `export type` 已被擦除。
  */
 
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
@@ -17,7 +15,7 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
-/** Workspace package name -> its source root, so cross-package imports are followed. */
+/** 记录工作区包名到源码根目录的映射，以便跨包跟踪导入。 */
 const WORKSPACE = {
 	"@earendil-works/pi-ai": "packages/ai/src",
 	"@earendil-works/pi-agent-core": "packages/agent/src",
@@ -25,10 +23,7 @@ const WORKSPACE = {
 	"@earendil-works/pi-schema": "packages/schema/src",
 };
 
-/**
- * Budgets are deliberate. Entries with no budget remain unbounded; each listed entry states the
- * graph it is allowed to reach.
- */
+/** 仅对列出的入口限制可达的依赖范围，未设预算的入口不受限制。 */
 const BUDGETS = {
 	"packages/coding-agent": {
 		".": { maxFiles: 150, forbid: ["coding-agent/src/cli/", "coding-agent/src/modes/", "extensions/"] },
@@ -59,13 +54,13 @@ const BUDGETS = {
 		},
 	},
 	"packages/schema": {
-		// The format checks (vendored from TypeBox, about 40 KB) load only through ./formats.
+		// 从 TypeBox 引入的格式检查代码约 40 KB，只能通过 ./formats 加载。
 		".": { maxFiles: 10, forbid: ["schema/src/formats/"] },
 	},
 	"packages/ai": {
 		"./models": {
-			// Request telemetry reaches pi-ai's telemetry.ts and pi-telemetry's root (index, noop, metrics, memory).
-			// Request identity reaches utils/identity.ts and its version constant.
+			// 请求追踪依赖 pi-ai 的 telemetry.ts 和 pi-telemetry 主入口（index、noop、metrics、memory）。
+			// 请求身份还需加载 utils/identity.ts 及其版本常量。
 			maxFiles: 20,
 			forbid: ["providers/", "models.generated.ts", "index.ts", "utils/validation.ts", "utils/string-enum.ts"],
 			allow: ["packages/telemetry/src/index.ts"],
@@ -74,8 +69,8 @@ const BUDGETS = {
 			maxFiles: 3,
 			forbid: ["providers/", "api/", "index.ts"],
 			overrides: {
-				// Tool argument validation runs on pi-schema: its validator, coercion and format checks (the checks TypeBox's
-				// validator ran by default). TypeBox, an external package, was not counted before.
+				// 工具参数由 pi-schema 校验，涵盖验证器、类型转换以及此前 TypeBox 默认启用的格式检查。
+				// 过去 TypeBox 属于外部依赖，不计入工作区预算。
 				"./utils/validation": { maxFiles: 42, forbid: ["providers/", "api/", "packages/ai/src/index.ts"] },
 			},
 		},
@@ -102,9 +97,10 @@ function resolveSpec(spec, fromFile) {
 			if (existsSync(file) && statSync(file).isFile()) return file;
 		}
 	}
-	return null; // external dependency: not part of the workspace graph
+	return null; // 外部依赖不计入工作区依赖图。
 }
 
+/** 跟踪入口可达的工作区源码。每个文件只计一次，避免循环导入或多条路径导致重复统计。 */
 function walk(entryFile) {
 	const seen = new Set();
 	const queue = [entryFile];
@@ -120,7 +116,7 @@ function walk(entryFile) {
 	return seen;
 }
 
-/** `./dist/coding-session.js` in the exports map is `src/coding-session.ts` on disk. */
+/** 导出映射中的 `./dist/coding-session.js` 对应磁盘上的 `src/coding-session.ts`。 */
 function sourceFor(pkgDir, distPath) {
 	const rel = distPath.replace(/^\.\/dist\//, "").replace(/\.js$/, ".ts");
 	const file = resolve(ROOT, pkgDir, "src", rel);
@@ -148,7 +144,7 @@ for (const [pkgDir, budgets] of Object.entries(BUDGETS)) {
 		}
 		const target = typeof declared === "string" ? declared : declared.import;
 		for (const [name, distPath] of expand(pkgDir, entry, target)) {
-			// A wildcard entry's budget applies to every file it exports, unless `overrides` names that file.
+			// 通配符入口的预算适用于它导出的每个文件，除非 `overrides` 为该文件单独指定预算。
 			const limits = budget.overrides?.[name] ?? budget;
 			const source = sourceFor(pkgDir, distPath);
 			if (!source) {

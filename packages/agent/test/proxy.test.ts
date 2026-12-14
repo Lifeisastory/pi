@@ -74,7 +74,7 @@ describe("streamProxy", () => {
 		});
 	});
 
-	// Regression tests for https://github.com/earendil-works/pi/issues/8996
+	// 回归测试见 https://github.com/earendil-works/pi/issues/8996
 	it("processes terminal metadata when the event is not newline-terminated", async () => {
 		const start = `data: ${JSON.stringify({ type: "start" })}\n\n`;
 		const done = `data: ${JSON.stringify({ type: "done", reason: "stop", usage, providerThinkingLevel: "high" })}`;
@@ -154,7 +154,7 @@ describe("streamProxy", () => {
 			expect(Object.keys(block!).sort()).toEqual(["arguments", "id", "name", "type"]);
 			const partial = block?.type === "toolCall" ? block.arguments.content : undefined;
 			if (typeof partial !== "string") continue;
-			// Comparing the whole text on every delta would make this test itself quadratic.
+			// 每次接收增量都比较全文，会让测试本身的时间复杂度变成平方级。
 			if (deltas++ % 500 === 0) expect(content.startsWith(partial)).toBe(true);
 			expect(partial.length).toBeGreaterThanOrEqual(shown);
 			shown = partial.length;
@@ -165,7 +165,7 @@ describe("streamProxy", () => {
 		expect(result.content).toEqual([
 			{ type: "toolCall", id: "call_1", name: "write", arguments: { path: "a.ts", content } },
 		]);
-		// Re-parsing the accumulated 520 KB of arguments on each of its 16,000 deltas took minutes.
+		// 此前逐次解析全部已累积参数，处理 16,000 个增量、共 520 KB 的参数需要数分钟。
 		expect(performance.now() - started).toBeLessThan(10_000);
 	});
 });

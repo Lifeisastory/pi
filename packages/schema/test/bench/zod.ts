@@ -1,7 +1,6 @@
-// Zod in the comparison. Zod is not a JSON Schema validator: the speed cases are written here as the native Zod
-// schemas a developer would write (z.strictObject for closed objects, z.discriminatedUnion for tagged unions, z.lazy
-// for recursion), and the corpus schemas are built into the same native calls by `nativeZod`. Only the conformance run
-// goes through z.fromJSONSchema, Zod's (semi-experimental) JSON Schema import.
+// Zod 使用自己的模式体系。速度测试直接编写原生 Zod 模式，封闭对象使用 z.strictObject，
+// 带标签的联合类型使用 z.discriminatedUnion，递归使用 z.lazy。样本集通过 `nativeZod`
+// 构造相同形式的原生调用。仅在一致性测试中使用仍带有实验性质的 JSON Schema 导入接口 z.fromJSONSchema。
 
 import * as z from "zod";
 import type { JsonSchema } from "../../src/index.ts";
@@ -49,7 +48,7 @@ const pageBlock: z.ZodType<PageBlock> = z.lazy(() =>
 	}),
 );
 
-/** The speed cases as native Zod schemas, by case name (the JSON Schema cases in cases.ts, one for one). */
+/** 按用例名称组织的原生 Zod 速度测试模式，与 cases.ts 中的 JSON Schema 一一对应。 */
 const native: Record<string, z.ZodType> = {
 	"small closed object": z.strictObject({ text: z.string() }),
 	"nested object with tagged unions": z.strictObject({
@@ -120,7 +119,7 @@ const native: Record<string, z.ZodType> = {
 	}),
 };
 
-/** The native Zod schema of each speed case's JSON Schema. */
+/** 为各速度测试用例的 JSON Schema 提供对应的原生 Zod 模式。 */
 export const nativeCases: ReadonlyMap<JsonSchema, z.ZodType> = new Map(
 	cases.map((c) => {
 		const schema = native[c.name];
@@ -132,9 +131,8 @@ export const nativeCases: ReadonlyMap<JsonSchema, z.ZodType> = new Map(
 type Json = Record<string, unknown>;
 
 /**
- * The native Zod schema a developer would write for a corpus schema (corpus.ts): objects (closed ones strict),
- * strings with bounds, patterns and enums, bounded integers, numbers, booleans, string arrays, descriptions, and
- * $defs reused through their constant. Throws for any other shape.
+ * 将 corpus.ts 中的样本模式转换为开发者通常编写的原生 Zod 模式。支持对象（封闭对象启用严格模式）、带长度限制、
+ * 正则表达式或枚举的字符串、有界整数、数值、布尔值、字符串数组和描述。通过常量复用 $defs。遇到其他结构会抛错。
  */
 export function nativeZod(schema: Json, root: Json = schema): z.ZodType {
 	if (typeof schema.$ref === "string") {
@@ -181,7 +179,7 @@ function nativeType(schema: Json, root: Json): z.ZodType {
 	}
 }
 
-/** z.fromJSONSchema with the draft given; it accepts only local $refs, so remote documents are not passed. */
+/** 将指定的草案版本传给 z.fromJSONSchema。该接口仅接受本地 $ref，因此不传入远程文档。 */
 export function zodFromJsonSchema(schema: JsonSchema, draft: "2020-12" | "7"): z.ZodType {
 	return z.fromJSONSchema(schema as never, { defaultTarget: draft === "7" ? "draft-7" : "draft-2020-12" });
 }

@@ -1,3 +1,5 @@
+/** 为显式输出密钥的命令筛选凭据。只在恰好一个候选提供商返回可用密钥时交付结果，避免歧义时泄露其他密钥。 */
+
 import type { Api, CredentialInfo, Model } from "@earendil-works/pi-ai";
 import { resolveCliModel, resolveModelReference } from "../core/model-resolver.ts";
 import type { ModelRuntime } from "../core/model-runtime.ts";

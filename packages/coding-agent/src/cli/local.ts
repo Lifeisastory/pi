@@ -1,3 +1,5 @@
+/** 组装本地运行环境。单次请求、逐行输入和全屏终端共用模型选择、会话恢复及工具配置。 */
+
 import { createInterface } from "node:readline";
 import type { Readable, Writable } from "node:stream";
 import { parseArgs } from "node:util";
@@ -42,6 +44,7 @@ interface CliIO {
 	cwd: string;
 }
 
+/** 标准输出只接收回复正文。若流中已输出增量，消息结束时不再重复打印全文。 */
 function display(session: CodingSession, io: CliIO): () => void {
 	let streamed = false;
 	return session.agent.subscribe((event) => {
@@ -64,6 +67,7 @@ function display(session: CodingSession, io: CliIO): () => void {
 	});
 }
 
+/** 逐行处理输入。终端允许在执行中补充指令，管道输入则按顺序执行完整请求。 */
 async function interactive(session: CodingSession, io: CliIO): Promise<void> {
 	const lines = createInterface({
 		input: io.input,
@@ -104,7 +108,7 @@ async function interactive(session: CodingSession, io: CliIO): Promise<void> {
 					if (!io.signal.aborted) io.error.write(`${error instanceof Error ? error.message : String(error)}\n`);
 				})
 				.finally(showPrompt);
-			// A pipe is a sequence of complete turns. A terminal can supply steering during a run.
+			// 管道中的每一行都要等上一轮完成。终端输入则可以在执行期间补充指令。
 			if (!io.terminal) await active;
 		}
 	} finally {
@@ -115,6 +119,7 @@ async function interactive(session: CodingSession, io: CliIO): Promise<void> {
 	}
 }
 
+/** 先处理无需模型的参数，再创建运行时。会话和模型运行时按创建的逆序释放。 */
 export async function runLocalCli(args: string[], io: CliIO, createRuntime = ModelRuntime.create): Promise<void> {
 	const { values, positionals } = parseArgs({
 		args,
@@ -174,6 +179,7 @@ export async function runLocalCli(args: string[], io: CliIO, createRuntime = Mod
 			if (savedCwd && !pathsEqual(savedCwd, cwd)) throw new Error(`Resume this session from ${savedCwd}`);
 		} else manager = SessionManager.create(cwd, dir);
 
+		// 选择顺序为命令行指定的模型、会话保存的模型、默认模型。恢复失败时提示用户显式切换。
 		const previous = manager.buildSessionContext();
 		const saved = previous.model;
 		const selected = values.model

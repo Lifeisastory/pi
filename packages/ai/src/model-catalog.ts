@@ -1,3 +1,5 @@
+// 把按 API 分组、以 type:id 为键的生成数据展开为按模型 ID 查询的目录，同时保留提供商和 API 的字面量类型。
+
 import type { Api, Model, ModelType, ProviderId } from "./types.ts";
 
 export type ModelGroups = Record<string, Record<string, object>>;
@@ -34,6 +36,7 @@ function flattenModelCatalog(groups: ModelGroups, type: ModelType): Record<strin
 	);
 }
 
+/** 仅提取对话模型。提供商参数用于静态类型推导，运行时以各条目自身的 ID 建立索引。 */
 export function flattenChatModelCatalog<const TProvider extends ProviderId, const TGroups extends ModelGroups>(
 	_provider: TProvider,
 	groups: TGroups,

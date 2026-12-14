@@ -31,20 +31,17 @@ import * as Pattern from "../pattern/pattern.ts";
 import * as LabelUnicode from "./unicode.ts";
 
 // ------------------------------------------------------------------
-// IsPunyLabel
+// IsPunyLabel 验证经 Punycode 编码的标签。
 // ------------------------------------------------------------------
 export function IsPunyLabel(value: string): boolean {
 	if (!FormatPuny.IsAcePrefixed(value)) return false;
 	try {
 		const body = value.slice(4).toLowerCase();
-		// A payload consisting of only a hyphen, or starting with the delimiter
-		// (like "-9uc"), has 0 basic ASCII characters preceding it and is malformed.
+		// 载荷仅含连字符或以分隔符开头（如 “-9uc”）时，分隔符前没有基本 ASCII 字符，格式无效。
 		if (body.lastIndexOf("-") === 0) return false;
 		const decoded = FormatPuny.Decode(body);
-		// RFC 5890 §2.3.2.1 - a U-label must contain at least one non-ASCII
-		// character. Code-unit level check: any non-ASCII codepoint has at least
-		// one UTF-16 unit >= 0x80 (surrogate halves included), so no need to
-		// decode codepoints or allocate a character array to answer this.
+		// RFC 5890 第 2.3.2.1 节要求 U 标签至少含一个非 ASCII 字符。任何非 ASCII 码点都至少有一个
+		// UTF-16 码元不小于 0x80（包括代理码元），故可直接检查码元，无需解码码点或分配字符数组。
 		if (!Pattern.RE_NON_ASCII.test(decoded)) return false;
 		return LabelUnicode.IsUnicodeLabel(decoded);
 	} catch {

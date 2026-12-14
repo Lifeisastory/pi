@@ -1,12 +1,12 @@
 import type { AnyModel, Api, Model, ModelType, ModelTypeMap } from "../types.ts";
 import { ModelsError } from "./models-error.ts";
 
-/** The type of a model. Models without `type` are chat models. */
+/** 模型类型。缺少 `type` 时视为对话模型。 */
 export function getModelType(model: AnyModel): ModelType {
 	return model.type ?? "chat";
 }
 
-/** Runtime-checked model type narrowing, including legacy chat models without `type`. */
+/** 运行时检查并收窄模型类型，兼容省略 `type` 的旧版对话模型。 */
 export function isModelType<TType extends ModelType>(model: AnyModel, type: TType): model is ModelTypeMap[TType] {
 	return getModelType(model) === type;
 }

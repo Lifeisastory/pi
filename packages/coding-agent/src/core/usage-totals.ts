@@ -27,7 +27,7 @@ export function addUsageToTotals(totals: UsageTotals, usage: Usage): void {
 	totals.cost += usage.cost.total;
 }
 
-/** Sum of two usages, keeping the optional token splits when either side reports them. */
+/** 合计两份用量。任一方报告了可选的 token 明细，就在结果中保留该项。 */
 export function combineUsage(first: Usage, second: Usage): Usage {
 	return {
 		input: first.input + second.input,
@@ -47,7 +47,7 @@ export function combineUsage(first: Usage, second: Usage): Usage {
 			cacheRead: first.cost.cacheRead + second.cost.cacheRead,
 			cacheWrite: first.cost.cacheWrite + second.cost.cacheWrite,
 			total: first.cost.total + second.cost.total,
-			// A sum is provider-reported only when every part is.
+			// 只有各部分都由提供商报告，合计值才标记为提供商报告。
 			totalFromProvider: first.cost.totalFromProvider === true && second.cost.totalFromProvider === true,
 		},
 	};
@@ -59,7 +59,7 @@ export interface UsageCostBreakdownEntry {
 	tokens: number;
 }
 
-/** Group model-attributed usage by model and all other usage into a separate bucket. */
+/** 按模型汇总可归属到具体模型的用量，其余用量单独归为一组。 */
 export function getUsageCostBreakdown(entries: SessionEntry[]): UsageCostBreakdownEntry[] {
 	const totalsByKey = new Map<string, UsageTotals>();
 

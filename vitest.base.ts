@@ -1,3 +1,4 @@
+// 将工作区包名映射到本地源码，测试可以在构建前运行，也不会误用 dist 中过期的实现。
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 

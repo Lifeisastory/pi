@@ -1,3 +1,5 @@
+/** 将内置模型和本地配置组合成统一目录。对外提供可用性快照，并在请求时解析认证信息。 */
+
 import { join } from "node:path";
 import {
 	type AnyModel,
@@ -83,13 +85,13 @@ interface ModelRuntimeSnapshot {
 }
 
 export interface CreateModelRuntimeOptions {
-	/** Credential storage. Defaults to the file at authPath. */
+	/** 凭据存储后端。默认使用 authPath 指向的文件。 */
 	credentials?: CredentialStore;
 	authPath?: string;
 	modelsPath?: string | null;
-	/** Optional caller cancellation for initial availability checks. */
+	/** 调用方可用此信号取消初始可用性检查。 */
 	signal?: AbortSignal;
-	/** Skip the initial availability refresh. Static models remain available. */
+	/** 跳过首次可用性刷新。静态模型仍可使用。 */
 	refreshOnCreate?: boolean;
 }
 
@@ -100,7 +102,7 @@ export interface ModelRuntimeAuthOverrides extends AuthOperationOptions {
 
 export type CredentialSynchronizationOperation = "login" | "logout" | "setRuntimeApiKey" | "removeRuntimeApiKey";
 
-/** Credentials changed successfully, but the local model/auth snapshot could not be synchronized. */
+/** 凭据更改已生效，但本地模型和认证快照同步失败。 */
 export class CredentialSynchronizationError extends Error {
 	readonly providerId: string;
 	readonly operation: CredentialSynchronizationOperation;
@@ -136,14 +138,14 @@ function mergeHeaders(
 	return merged;
 }
 
-/** Configured pi-ai Models collection used by coding-agent and SDK consumers. */
+/** 供代码智能体和 SDK 调用方使用的已配置 pi-ai Models 集合。 */
 export class ModelRuntime implements Models {
 	private readonly models: MutableModels;
 	private readonly credentials: RuntimeCredentials;
 	private readonly builtins = new Map<string, Provider>();
 	private readonly nativeExtensionProviders = new Map<string, Provider>();
 	private readonly extensionProviders = new Map<string, ProviderConfigInput>();
-	/** Virtual models by provider id, then model id. */
+	/** 虚拟模型先按提供商 ID 分组，再按模型 ID 索引。 */
 	private readonly virtualModels = new Map<string, Map<string, RegisteredVirtualModel>>();
 	private readonly compositionErrors = new Map<string, string>();
 	private readonly modelsPath: string | undefined;
@@ -171,6 +173,7 @@ export class ModelRuntime implements Models {
 		this.rebuildProviders();
 	}
 
+	/** 加载配置并构造目录。modelsPath 为 null 时跳过本地模型文件，refreshOnCreate 控制首次刷新。 */
 	static async create(options: CreateModelRuntimeOptions = {}): Promise<ModelRuntime> {
 		const credentials = new RuntimeCredentials(options.credentials ?? DefaultAuthStorage.create(options.authPath));
 		const modelsPath =
@@ -191,7 +194,7 @@ export class ModelRuntime implements Models {
 		]);
 	}
 
-	/** Returns the provider without virtual models, or undefined when only virtual models define it. */
+	/** 返回去除虚拟模型后的提供商。若该提供商仅由虚拟模型定义，则返回 undefined。 */
 	private recomposeProvider(providerId: string): Provider | undefined {
 		const provider = this.composeProvider(providerId);
 		const virtualModels = [...(this.virtualModels.get(providerId)?.values() ?? [])].map((entry) => entry.model);
@@ -201,12 +204,12 @@ export class ModelRuntime implements Models {
 		return provider;
 	}
 
-	/** The provider without virtual models, or undefined when nothing defines it. */
+	/** 去除虚拟模型后的提供商。没有任何定义时为 undefined。 */
 	private composeProvider(providerId: string): Provider | undefined {
 		const base = this.nativeExtensionProviders.get(providerId) ?? this.builtins.get(providerId);
 		const extension = this.extensionProviders.get(providerId);
 		if (!this.config.getProvider(providerId) && !extension) {
-			// No overlays: use the builtin untouched so its auth/login/stream behavior is exact.
+			// 没有覆盖配置，直接使用内置提供商以完整保留其认证、登录和流式响应行为。
 			this.compositionErrors.delete(providerId);
 			return base;
 		}
@@ -236,6 +239,7 @@ export class ModelRuntime implements Models {
 		};
 	}
 
+	/** 并行检查模型、认证和凭据。只发布最新批次的快照，避免慢请求覆盖后来的配置变更。 */
 	private async runAvailabilityRefresh(seq: number, errorSeq: number, signal: AbortSignal): Promise<void> {
 		const providers = this.models.getProviders();
 		const [available, checks, credentials] = await Promise.all([
@@ -283,7 +287,7 @@ export class ModelRuntime implements Models {
 	}
 
 	private async refreshProviderAvailability(providerId: string, signal: AbortSignal): Promise<void> {
-		// Invalidate any full availability pass that started before this credential change.
+		// 使本次凭据变更前已启动的所有全量可用性检查失效。
 		++this.availabilityRefreshSeq;
 		const providerSeq = (this.providerAvailabilitySeq.get(providerId) ?? 0) + 1;
 		this.providerAvailabilitySeq.set(providerId, providerSeq);
@@ -428,7 +432,7 @@ export class ModelRuntime implements Models {
 		return this.nativeExtensionProviders.get(providerId);
 	}
 
-	/** @internal Compatibility fallback for ModelRegistry when provider auth is unconfigured. */
+	/** @internal 提供商未配置认证时，供 ModelRegistry 兼容旧行为。 */
 	getCompatibilityRequestConfig(model: Model<Api>): CompatibilityRequestConfig {
 		return resolveCompatibilityRequestConfig(
 			model,
@@ -547,9 +551,8 @@ export class ModelRuntime implements Models {
 
 	getProviderAuthStatus(providerId: string): AuthStatus {
 		if (this.credentials.hasRuntimeApiKey(providerId)) return { configured: true, source: "runtime" };
-		// A stored credential owns the provider, so it is configured only when it resolves. A failing
-		// `!command` key leaves it unresolved, and requests fail with it (#12164). The source still says
-		// that a stored credential exists, so the UI can tell this apart from no credential at all.
+		// 已有存储凭据时，只有该凭据成功解析才视为已配置。`!command` 密钥命令失败会导致解析和请求一起失败（#12164）。
+		// 仍将来源标记为已存储，让界面能区分解析失败与完全没有凭据。
 		if (this.snapshot.storedProviders.has(providerId)) {
 			return { configured: this.snapshot.configuredProviders.has(providerId), source: "stored" };
 		}
@@ -635,8 +638,7 @@ export class ModelRuntime implements Models {
 	streamSimple(model: Model<Api>, context: Context, options?: ModelsSimpleStreamOptions): AssistantMessageEventStream {
 		const transcript = normalizeContext(context);
 		if (isVirtualModel(model)) {
-			// Requests outside the agent loop are routed here. Callers sized them before routing, so
-			// cap the output budget to the routed model.
+			// 智能体循环外的请求在此路由。调用方已在路由前计算预算，因此还要按最终模型限制输出量。
 			return lazyStream(
 				model,
 				async () => {
@@ -649,8 +651,7 @@ export class ModelRuntime implements Models {
 					const maxTokens =
 						options?.maxTokens && limit > 0 ? Math.min(options.maxTokens, limit) : options?.maxTokens;
 					const reasoning = route.thinkingLevel === "off" ? undefined : route.thinkingLevel;
-					// Caller credentials were resolved for the virtual model's provider. Another provider
-					// resolves its own, so they are not sent to the wrong vendor.
+					// 调用方凭据针对虚拟模型所属的提供商解析。跨提供商时由目标方自行解析，避免将凭据发给错误的厂商。
 					const { apiKey, headers, env, ...rest } = options ?? {};
 					const auth = route.model.provider === model.provider ? { apiKey, headers, env } : {};
 					return this.streamSimple(route.model, context, { ...rest, ...auth, maxTokens, reasoning });
@@ -767,7 +768,7 @@ export class ModelRuntime implements Models {
 			try {
 				await this.queueAvailabilityRefresh(signal);
 			} catch {
-				// Availability errors are recorded by the latest pass; refreshed models remain usable.
+				// 可用性错误由最新一次检查记录。已刷新成功的模型仍可使用。
 			}
 		}
 		return { aborted: result.aborted || signal.aborted, errors };
@@ -788,9 +789,8 @@ export class ModelRuntime implements Models {
 	}
 
 	/**
-	 * Mark a newly registered provider as configured when it has a stored credential or a configured
-	 * API key. Availability checks run asynchronously, and callers such as initial model selection
-	 * read the snapshot before they finish. The next availability pass replaces this entry.
+	 * 新注册的提供商若已有存储凭据或配置了 API 密钥，先暂时标记为已配置。可用性检查是异步的，初始模型选择等调用可能提前读取快照。
+	 * 下次检查会替换此条目。
 	 */
 	private markProvisionallyConfigured(
 		providerId: string,
@@ -800,7 +800,7 @@ export class ModelRuntime implements Models {
 		if (!this.snapshot.storedProviders.has(providerId) && !configuredStatus?.configured) return;
 		const configuredProviders = new Set(this.snapshot.configuredProviders).add(providerId);
 		const auth = new Map(this.snapshot.auth);
-		// Never clobber a real check result.
+		// 不要覆盖实际检查结果。
 		if (!auth.get(providerId)) auth.set(providerId, { type, source: "configured provider" });
 		this.snapshot = {
 			...this.snapshot,
@@ -811,12 +811,10 @@ export class ModelRuntime implements Models {
 	}
 
 	registerProvider(providerId: string, config: ProviderConfigInput): void {
-		// Validate the incoming registration on its own, like the legacy registry:
-		// a broken re-registration must throw without touching the stored config.
+		// 与旧版注册表一致，先单独验证新注册信息。重复注册无效配置时必须抛错并保留旧配置。
 		validateExtensionProvider(providerId, this.builtins.get(providerId), this.config.getProvider(providerId), config);
 		this.nativeExtensionProviders.delete(providerId);
-		// Re-registration merges defined values over the previous registration and
-		// preserves undefined ones, matching the legacy ModelRegistry contract.
+		// 重复注册时只覆盖有定义的值，遇到 undefined 保留旧值，与旧版 ModelRegistry 的约定一致。
 		const previous = this.extensionProviders.get(providerId);
 		const effective: ProviderConfigInput = { ...previous };
 		for (const [key, value] of Object.entries(config)) {
@@ -842,9 +840,8 @@ export class ModelRuntime implements Models {
 	}
 
 	/**
-	 * Register a virtual model under `definition.provider`, which may also list physical models or
-	 * several virtual models. Re-registering the same provider and id replaces the virtual model.
-	 * Throws when the id belongs to a physical model of that provider.
+	 * 在 `definition.provider` 下注册虚拟模型。一个提供商可同时列出实体模型和多个虚拟模型。
+	 * 相同提供商和 ID 的重复注册会替换原虚拟模型，若 ID 已被实体模型占用则抛错。
 	 */
 	registerVirtualModel(definition: VirtualModelDefinition): void {
 		const { provider: providerId, id } = definition;
@@ -857,8 +854,7 @@ export class ModelRuntime implements Models {
 		models.set(id, { model: createVirtualModel(definition), route: (request) => definition.route(request) });
 		this.virtualModels.set(providerId, models);
 		if (!this.recomposeProvider(providerId) && !this.snapshot.configuredProviders.has(providerId)) {
-			// A provider of only virtual models needs no credentials. Mark it configured now: session
-			// restore checks auth before the refresh below lands.
+			// 只有虚拟模型的提供商无需凭据。恢复会话时的认证检查可能先于下方刷新完成，因此现在就标记为已配置。
 			const auth = new Map(this.snapshot.auth).set(providerId, { type: "api_key", source: "virtual" });
 			const configuredProviders = new Set(this.snapshot.configuredProviders).add(providerId);
 			this.snapshot = { ...this.snapshot, auth, configuredProviders };
@@ -877,13 +873,11 @@ export class ModelRuntime implements Models {
 	}
 
 	/**
-	 * Ask a virtual model's router for the model and thinking level of one request. The router must
-	 * return a physical catalog model whose provider has credentials; the thinking level is clamped
-	 * to that model. Throws when routing fails.
+	 * 向虚拟模型的路由器查询本次请求的实际模型和思考级别。目标必须是目录中的实体模型，且其提供商须有凭据。
+	 * 思考级别会限制在该模型支持的范围内。路由失败会抛错。
 	 *
-	 * `previous` reports the latest successful response in `messages`. A retry passes the failed
-	 * response as `options.failed`; `messages` no longer contains it. `options.state` is the router
-	 * state stored by the caller, which also stores the returned state.
+	 * `previous` 指向 `messages` 中最近一次成功的响应。重试时，失败响应会移出 `messages`，
+	 * 通过 `options.failed` 单独传入。调用方负责保存返回的路由状态，并在下一次通过 `options.state` 传入。
 	 */
 	async resolveModel(
 		model: Model<Api>,
@@ -902,7 +896,7 @@ export class ModelRuntime implements Models {
 		const { failed, ...request } = options;
 		const latest = findLatestResponse(messages);
 		const previousModel = latest && this.getPhysicalModel(latest.provider, latest.model);
-		// A failed routing attempt names the virtual model; there is no physical request to report.
+		// 路由失败时还没有实际发出的实体模型请求，因此报告虚拟模型名称。
 		const failedModel = failed && this.getPhysicalModel(failed.provider, failed.model);
 		const route = await virtual.route({
 			...request,
@@ -918,7 +912,7 @@ export class ModelRuntime implements Models {
 		return { model: target, thinkingLevel: clampThinkingLevel(target, route.thinkingLevel), state: route.state };
 	}
 
-	/** A catalog chat model that is not virtual. */
+	/** 目录中非虚拟的聊天模型。 */
 	getPhysicalModel(providerId: string, modelId: string): Model<Api> | undefined {
 		const model = this.models.getModel(providerId, modelId);
 		return model && !isVirtualModel(model) ? model : undefined;

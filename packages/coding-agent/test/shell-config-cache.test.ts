@@ -17,7 +17,7 @@ function setPlatform(platform: NodeJS.Platform): void {
 	Object.defineProperty(process, "platform", { configurable: true, value: platform });
 }
 
-/** A lookup that finds `shell` and counts its calls. */
+/** 查找 `shell` 并记录调用次数的函数。 */
 function countingLookup(shell: string) {
 	const lookup = {
 		calls: 0,
@@ -36,7 +36,7 @@ function createShellFile(): string {
 	return shell;
 }
 
-// The Store (MSIX) PowerShell is an app execution alias: a reparse point that existsSync() rejects but runs.
+// 商店版（MSIX）PowerShell 使用应用执行别名。这类重解析点可运行，但 existsSync() 会返回 false。
 const msixPwsh = win32.join(
 	process.env.LOCALAPPDATA ?? "",
 	"Microsoft",

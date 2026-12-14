@@ -1,3 +1,5 @@
+// 定义模型能力、价格、缓存和输入限制的配置模式。由模式推导静态类型，保证运行时校验与调用方类型一致。
+
 import {
 	type Annotations,
 	arr,
@@ -37,7 +39,7 @@ export const ThinkingLevelMapSchema = object(
 	},
 	{
 		description:
-			"Provider value sent for each thinking level. A string is sent to the provider; null hides the level. Levels left out use the provider's default value for off through high; xhigh and max are opt-in and only offered when mapped to a string.",
+			"各思考级别对应的提供商参数值。字符串会直接发送给提供商，null 会隐藏该级别。未指定时，off 到 high 使用提供商默认值，xhigh 和 max 仅在映射为字符串时可选。",
 	},
 );
 
@@ -45,22 +47,21 @@ const PromptCacheLifetimeSchema = num({ exclusiveMinimum: 0 });
 export const ModelPromptCacheSchema = object(
 	{ short: opt(PromptCacheLifetimeSchema), long: opt(PromptCacheLifetimeSchema) },
 	{
-		description:
-			"Best-effort prompt cache lifetime in seconds for the short and long retention tiers. Pi warms only tiers with a known lifetime.",
+		description: "短期和长期提示词缓存的预计有效期，单位为秒。pi 仅预热已知有效期的缓存。",
 	},
 );
 
 const ModelCostRatesProperties = {
-	input: num({ description: "Input cost in USD per million tokens." }),
-	output: num({ description: "Output cost in USD per million tokens." }),
-	cacheRead: num({ description: "Cache-read cost in USD per million tokens." }),
-	cacheWrite: num({ description: "Cache-write cost in USD per million tokens." }),
+	input: num({ description: "每百万个输入 token 的费用（美元）。" }),
+	output: num({ description: "每百万个输出 token 的费用（美元）。" }),
+	cacheRead: num({ description: "每百万个缓存读取 token 的费用（美元）。" }),
+	cacheWrite: num({ description: "每百万个缓存写入 token 的费用（美元）。" }),
 };
 
 export const ModelCostRatesSchema = object(ModelCostRatesProperties);
 export const ModelCostTierSchema = object({
 	inputTokensAbove: num({
-		description: "Use this tier when total request input exceeds this token count.",
+		description: "请求的输入 token 总数超过此阈值时使用该档价格。",
 	}),
 	...ModelCostRatesProperties,
 });
@@ -68,7 +69,7 @@ export const ModelCostSchema = object({
 	...ModelCostRatesProperties,
 	tiers: opt(
 		arr(ModelCostTierSchema, {
-			description: "Request-wide pricing tiers. The highest matching input threshold applies to the full request.",
+			description: "整个请求的计价档位。取满足条件的最高输入阈值，其对应的价格适用于整个请求。",
 		}),
 	),
 });
@@ -76,7 +77,7 @@ export const ModelCostSchema = object({
 const ModelImageResizeProperties = {
 	maxWidth: opt(int({ minimum: 1 })),
 	maxHeight: opt(int({ minimum: 1 })),
-	maxBytes: opt(int({ minimum: 1, description: "Maximum base64-encoded payload size in bytes." })),
+	maxBytes: opt(int({ minimum: 1, description: "Base64 编码后允许的最大字节数。" })),
 	jpegQuality: opt(int({ minimum: 1, maximum: 100 })),
 };
 
@@ -89,15 +90,15 @@ export const ModelImageResizeOptionsSchema = modelImageResizeOptions();
 export const ModelImageInputLimitsSchema = object({
 	resize: opt(
 		modelImageResizeOptions({
-			description: "Cache-safe resize profile applied before a new image enters conversation history.",
+			description: "新图片写入对话历史前使用的缩放配置，避免后续缩放影响缓存。",
 		}),
 	),
-	maxPerMessage: opt(int({ minimum: 1, description: "Maximum images accepted in one provider message." })),
-	maxPerRequest: opt(int({ minimum: 1, description: "Maximum images accepted across one provider request." })),
+	maxPerMessage: opt(int({ minimum: 1, description: "提供商允许单条消息包含的最大图片数。" })),
+	maxPerRequest: opt(int({ minimum: 1, description: "提供商允许单次请求包含的最大图片总数。" })),
 });
 
 export const ModelInputLimitsSchema = object({
-	maxRequestBytes: opt(int({ minimum: 1, description: "Maximum serialized provider request size in bytes." })),
+	maxRequestBytes: opt(int({ minimum: 1, description: "提供商允许的请求序列化后的最大字节数。" })),
 	images: opt(ModelImageInputLimitsSchema),
 });
 

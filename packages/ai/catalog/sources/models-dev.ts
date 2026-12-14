@@ -1,7 +1,6 @@
 import type { ModelCost } from "../../src/types.ts";
 
-// models.dev v2 catalog. The schema is published as experimental, so everything
-// the catalog reads goes through `normalizeModelsDevModel()` below.
+// models.dev v2 目录仍采用实验性模式，因此所有输入都经过下方的 normalizeModelsDevModel() 规范化。
 // https://github.com/anomalyco/models.dev/blob/dev/packages/core/src/schema-v2.ts
 export const MODELS_DEV_URL = "https://models.dev/experimental/v2.0/api.json";
 
@@ -40,10 +39,10 @@ interface V2ApiEntry {
 	capabilities?: Record<string, unknown>;
 }
 
-/** The subset of a models.dev v2 model the catalog reads. */
+/** 目录需要读取的 models.dev v2 模型字段。 */
 export interface ModelsDevV2Model {
 	id: string;
-	/** The lab's own `<provider>/<id>`, e.g. `anthropic/claude-sonnet-5-5`. Some of the lab's own entries omit it. */
+	/** 模型原厂的 `<provider>/<id>`，如 `anthropic/claude-sonnet-5-5`。部分原厂条目省略此字段。 */
 	canonical_id?: string;
 	type: string;
 	name: string;
@@ -66,27 +65,27 @@ export interface ModelsDevV2Model {
 
 export type ModelsDevV2Catalog = Record<string, { models?: Record<string, ModelsDevV2Model> }>;
 
-/** Prices as models.dev lists them. Missing prices stay undefined. */
+/** models.dev 列出的价格，缺失时保留 undefined。 */
 export interface ModelsDevCost {
 	input?: number;
 	output?: number;
 	cacheRead?: number;
 	cacheWrite?: number;
-	/** Context-size tiers. Unlisted rates fall back to the base rates. */
+	/** 按上下文长度划分的价格档，缺少的费率沿用基础价。 */
 	tiers?: Array<{ above: number; input?: number; output?: number; cacheRead?: number; cacheWrite?: number }>;
 }
 
-/** One API a model is served on, in the order models.dev lists them. */
+/** 提供该模型的一种 API，顺序与 models.dev 一致。 */
 export interface ModelsDevApi {
 	protocol: string;
 	baseUrl: string;
 	aisdk?: string;
 }
 
-/** A models.dev model normalized for the catalog. */
+/** 供目录使用的规范化 models.dev 模型。 */
 export interface ModelsDevModel {
 	id: string;
-	/** The model's id on its lab's own models.dev provider, e.g. `anthropic/claude-sonnet-5-5`. */
+	/** 模型在 models.dev 原厂条目中的 ID，如 `anthropic/claude-sonnet-5-5`。 */
 	canonicalId?: string;
 	name: string;
 	type: string;
@@ -94,7 +93,7 @@ export interface ModelsDevModel {
 	toolCall: boolean;
 	structuredOutput: boolean;
 	reasoning: boolean;
-	/** Undefined when the model does not reason. */
+	/** 模型不支持推理时为 undefined。 */
 	reasoningOptions?: ModelsDevReasoningOption[];
 	imageInput: boolean;
 	textInput: boolean;
@@ -103,7 +102,7 @@ export interface ModelsDevModel {
 	maxTokens?: number;
 	cost: ModelsDevCost;
 	apis: ModelsDevApi[];
-	/** The full v2 entry, for fields not normalized above. */
+	/** 完整的 v2 条目，供读取上方未规范化的字段。 */
 	source: ModelsDevV2Model;
 }
 
@@ -111,7 +110,7 @@ function firstPrice(write: number | Record<string, number> | undefined): number 
 	return typeof write === "object" ? Object.values(write)[0] : write;
 }
 
-// models.dev lists one cache write price per TTL; the first is the host's default.
+// models.dev 为各缓存有效期分别列出写入价，第一项是服务端默认值。
 function cacheWritePrice(cache: V2CachePrices | undefined): number | undefined {
 	return firstPrice(cache?.write) ?? firstPrice(cache?.explicit?.write);
 }
@@ -130,8 +129,7 @@ function normalizeCost(cost: ModelsDevV2Model["cost"]): ModelsDevCost {
 	const perToken = (unit: string | undefined) => unit === undefined || unit === "token";
 	if (!input || !output || !perToken(input.unit) || !perToken(output.unit)) return {};
 
-	// Only context-size overrides map onto pi's cost tiers. Region, service-tier,
-	// and time-based prices have no pi equivalent yet.
+	// Pi 只映射按上下文长度调整的价格，尚不支持按地区、服务等级和时段计费。
 	const tiers = new Map<number, NonNullable<ModelsDevCost["tiers"]>[number]>();
 	const tier = (above: number) => {
 		let entry = tiers.get(above);
@@ -205,7 +203,7 @@ export function roundCost(value: number): number {
 	return Number(value.toFixed(6));
 }
 
-/** Converts models.dev prices to pi's cost shape. Missing rates are free. */
+/** 将 models.dev 价格转换为 Pi 的费用结构，未列费率按零计费。 */
 export function modelsDevCost(cost: ModelsDevCost): ModelCost {
 	const base = {
 		input: cost.input || 0,
@@ -223,7 +221,7 @@ export function modelsDevCost(cost: ModelsDevCost): ModelCost {
 	return tiers && tiers.length > 0 ? { ...base, tiers } : base;
 }
 
-/** Models of one type (`chat`, `decision`, ...) of one models.dev provider. */
+/** models.dev 中某提供商指定类型（`chat`、`decision` 等）的模型。 */
 export function modelsDevModelsOfType(
 	catalog: ModelsDevV2Catalog,
 	provider: string,
@@ -231,7 +229,7 @@ export function modelsDevModelsOfType(
 ): ModelsDevModel[] {
 	return (
 		Object.values(catalog[provider]?.models ?? {})
-			// Unlike pi models, models.dev v2 always states the type.
+			// models.dev v2 始终标明模型类型，Pi 模型可以省略。
 			.filter((model) => model.type === type)
 			.map(normalizeModelsDevModel)
 	);

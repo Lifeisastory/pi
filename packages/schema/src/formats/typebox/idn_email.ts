@@ -30,7 +30,7 @@ const IdnEmail =
 	/^(?:[A-Za-z0-9!#$%&'*+/=?^_`{|}~\u{0080}-\u{10FFFF}-]+(?:\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~\u{0080}-\u{10FFFF}-]+)*|"(?:[^"\\]|\\.)*")@[\p{L}\p{N}](?:[\p{L}\p{N}-]{0,62})(?<!-)(?:\.[\p{L}\p{N}](?:[\p{L}\p{N}-]{0,62})(?<!-))*$/iu;
 
 /**
- * Returns true if the value is an IdnEmail
+ * 判断值是否为国际化电子邮件地址。
  * @specification https://datatracker.ietf.org/doc/html/rfc4952
  */
 export function IsIdnEmail(value: string): boolean {

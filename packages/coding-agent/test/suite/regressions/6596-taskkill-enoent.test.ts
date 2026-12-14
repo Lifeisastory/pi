@@ -28,7 +28,7 @@ afterEach(() => {
 });
 
 describe("issue #6596 taskkill spawn failures", () => {
-	// #9490: missing or empty SystemRoot must retain an absolute taskkill fallback.
+	// #9490：即使 SystemRoot 缺失或为空，也必须有一个指向 taskkill 的绝对路径可用。
 	it.each([
 		["D:\\CustomWindows", "D:\\CustomWindows"],
 		[undefined, "C:\\Windows"],

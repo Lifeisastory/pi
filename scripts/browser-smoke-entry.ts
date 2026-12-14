@@ -3,8 +3,8 @@ import { complete, getModel, getProviders, streamSimple } from "@earendil-works/
 import { Agent, streamProxy } from "@earendil-works/pi-agent-core";
 import { obj, str } from "@earendil-works/pi-schema";
 
-// Keep this entry browser-safe. It is bundled by scripts/check-browser-smoke.mjs
-// to catch accidental Node-only runtime imports in browser-facing package exports.
+// 此入口必须能在浏览器中使用。scripts/check-browser-smoke.mjs 会打包它，
+// 防止面向浏览器的包入口意外引入仅适用于 Node 的运行时依赖。
 const model = getModel("google", "gemini-2.5-flash");
 const schema = obj({ prompt: str() });
 const args = validateToolArguments(

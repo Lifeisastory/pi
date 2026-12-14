@@ -1,10 +1,10 @@
 import type { AuthOperationOptions, Credential, CredentialInfo, CredentialStore } from "@earendil-works/pi-ai";
 
-/** Async credential store overlay for non-persistent runtime API keys. */
+/** 在异步凭据存储上叠加仅在运行时有效、不写入磁盘的 API 密钥。 */
 export class RuntimeCredentials implements CredentialStore {
 	private readonly store: CredentialStore;
 	private readonly overrides = new Map<string, string>();
-	/** Modifications not yet written or failed. */
+	/** 尚未完成写入且尚未失败的修改。 */
 	private readonly pendingModifications = new Set<Promise<void>>();
 
 	constructor(store: CredentialStore) {
@@ -54,7 +54,7 @@ export class RuntimeCredentials implements CredentialStore {
 	}
 
 	/**
-	 * Resolves when every modification started so far is written or failed.
+	 * 等到目前已发起的所有修改都已写入或失败后再返回。
 	 */
 	async settled(): Promise<void> {
 		await Promise.all(this.pendingModifications);

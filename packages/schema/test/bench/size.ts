@@ -1,6 +1,6 @@
-// Bundle size of what a validator needs from each library, as a browser app ships it: esbuild bundles and minifies the
-// import for the browser platform (one file, no code splitting), then gzip -9.
-// Run: node test/bench/size.ts [--json <file>]
+// 按浏览器应用的发布方式测量各库验证功能的打包体积。用 esbuild 面向浏览器打包并压缩为单文件，禁用代码拆分，
+// 再执行 gzip -9。
+// 运行 node test/bench/size.ts [--json <file>]。
 
 import { writeFileSync } from "node:fs";
 import { gzipSync } from "node:zlib";
@@ -16,14 +16,14 @@ const entries: Record<string, string> = {
 	ajv: `export { default } from "ajv/dist/2020.js";`,
 	"ajv + ajv-formats": `export { default } from "ajv/dist/2020.js"; export { default as addFormats } from "ajv-formats";`,
 	"ata-validator": `export { Validator } from "ata-validator";`,
-	// Zod's documented `import * as z` (a named `{ z }` import keeps every locale, about 90 KB gzipped). Its core with
-	// native schemas, and with z.fromJSONSchema for JSON Schema.
+	// 采用 Zod 文档建议的 `import * as z`。具名导入 `{ z }` 会保留全部语言包，gzip 后约 90
+	// KB。分别测量使用原生模式的核心包和增加 z.fromJSONSchema 后的体积。
 	zod: `import * as z from "zod"; export const check = (v: unknown) => z.object({ a: z.string() }).safeParse(v).success;`,
 	"zod + fromJSONSchema": `import * as z from "zod"; export const fromJSONSchema = z.fromJSONSchema;`,
 	omptype: `export { fromJsonSchema } from "@oh-my-pi/omptype";`,
 };
 
-/** Minified and gzipped bytes by entry. */
+/** 按入口记录最小化及 gzip 压缩后的字节数。 */
 export type SizeResults = Record<string, { minified: number; gzip: number }>;
 
 const results: SizeResults = {};

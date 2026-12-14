@@ -1,8 +1,8 @@
 import { registerSessionResourceCleanup } from "../session-resources.ts";
 
 /**
- * Claude rejects (on the Anthropic API and on Bedrock) a request whose strict tools exceed its limits with one of these
- * messages. Observed limits: 20 strict tools, and 16 optional or union-typed parameters across all strict tools.
+ * Claude 在 Anthropic API 和 Bedrock 上对严格工具超限的请求会返回以下错误之一。
+ * 实测上限为 20 个严格工具，且全部严格工具的可选参数或联合类型参数合计最多 16 个。
  */
 const STRICT_TOOL_LIMIT_ERROR_MESSAGES = [
 	"The compiled grammar is too large",
@@ -10,26 +10,24 @@ const STRICT_TOOL_LIMIT_ERROR_MESSAGES = [
 	"Schemas contains too many parameters with union types (",
 ];
 
-/** Returns true when a provider error message says the request's strict tools exceed the provider's limits. */
+/** 提供商错误消息表明严格工具超限时返回 true。 */
 export function isStrictToolLimitErrorMessage(message: string): boolean {
 	return STRICT_TOOL_LIMIT_ERROR_MESSAGES.some((limitMessage) => message.includes(limitMessage));
 }
 
 /**
- * Sessions whose strict tools Claude rejected for exceeding its limits. Their later requests send `strict: "prefer"`
- * tools non-strict right away: the tool set rarely changes between turns, so trying strict again would only repeat
- * the rejection, and switching back to strict later would rewrite the tool definitions and miss the prompt cache.
- * Shared by the Anthropic and Bedrock providers, which run the same Claude limits.
+ * 记录因严格工具超限而被 Claude 拒绝的会话。后续请求对 `strict: "prefer"` 工具直接使用非严格模式。
+ * 轮次间工具集很少变化，重试严格模式通常只会再次失败，切回严格模式还会改变工具定义并导致提示词缓存失效。
+ * Anthropic 和 Bedrock 使用相同限制，共享这些记录。
  */
 const sessionsOverStrictToolLimits = new Set<string>();
 const MAX_SESSIONS_OVER_STRICT_TOOL_LIMITS = 10_000;
 
 /**
- * Records that a session's strict tools exceeded Claude's limits; does nothing without a session. Keeps at most
- * `MAX_SESSIONS_OVER_STRICT_TOOL_LIMITS` sessions.
- *
- * Entries are normally freed by `cleanupSessionResources(sessionId)` when a session ends. The cap bounds memory for
- * library users that never call it; a dropped session just pays one more rejection.
+ * 记录会话的严格工具已超出 Claude 限制，缺少会话时跳过。
+ * 最多保留 `MAX_SESSIONS_OVER_STRICT_TOOL_LIMITS` 个会话。
+ * 会话结束时通常由 `cleanupSessionResources(sessionId)` 释放记录。
+ * 上限可约束不执行清理的调用方的内存占用，被淘汰的会话最多再经历一次拒绝。
  */
 export function markStrictToolLimitsExceeded(sessionId: string | undefined): void {
 	if (sessionId === undefined) return;
@@ -40,7 +38,7 @@ export function markStrictToolLimitsExceeded(sessionId: string | undefined): voi
 	}
 }
 
-/** Returns true when an earlier request of this session had its strict tools rejected for exceeding Claude's limits. */
+/** 本会话曾因严格工具超出 Claude 限制被拒绝时返回 true。 */
 export function hasExceededStrictToolLimits(sessionId: string | undefined): boolean {
 	return sessionId !== undefined && sessionsOverStrictToolLimits.has(sessionId);
 }

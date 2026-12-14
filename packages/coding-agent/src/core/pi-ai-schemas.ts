@@ -1,6 +1,6 @@
 /**
- * pi-ai's configuration schemas (built with pi-schema) as TypeBox schemas, for the coding agent's own TypeBox-built
- * configuration schemas (models.json, settings.json): the same JSON, typed for TypeBox's `Static`.
+ * 将 pi-ai 用 pi-schema 定义的配置模式作为 TypeBox 模式提供给代码智能体的
+ * models.json 和 settings.json。保持 JSON 不变，只调整类型以适配 TypeBox 的 `Static`。
  */
 
 import {
@@ -31,7 +31,7 @@ export const ModelPromptCacheSchema = Type.Unsafe<ModelPromptCache>(ModelPromptC
 export const ModelThinkingLevelSchema = Type.Unsafe<ModelThinkingLevel>(ModelThinkingLevelJsonSchema);
 export const ThinkingLevelMapSchema = Type.Unsafe<ThinkingLevelMap>(ThinkingLevelMapJsonSchema);
 
-/** `ModelCostSchema` with every field optional, for model overrides that change some of the rates. */
+/** 将 `ModelCostSchema` 的所有字段改为可选，以便只覆盖部分费率。 */
 export const PartialModelCostSchema = Type.Unsafe<Partial<ModelCost>>(withoutRequired(ModelCostJsonSchema));
 
 function withoutRequired(schema: object): object {

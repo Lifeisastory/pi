@@ -30,55 +30,54 @@ import {
 } from "./resolve-config-value.ts";
 
 interface ProviderModelConfigBase {
-	/** Model ID. */
+	/** 模型 ID。 */
 	id: string;
-	/** Display name. */
+	/** 显示名称。 */
 	name: string;
-	/** API type override for this model. */
+	/** 覆盖该模型的 API 类型。 */
 	api?: string;
-	/** API endpoint URL override for this model. */
+	/** 覆盖该模型的 API 端点地址。 */
 	baseUrl?: string;
-	/** Supported input types. */
+	/** 支持的输入类型。 */
 	input: ("text" | "image")[];
-	/** Provider input limits and cache-safe image preprocessing metadata. */
+	/** 提供商的输入限制和确保缓存安全的图片预处理元数据。 */
 	inputLimits?: AnyModel["inputLimits"];
-	/** Per-million-token cost rates and optional request-wide input pricing tiers. */
+	/** 每百万 token 的费率，以及可选的按整次请求输入量划分的计价档位。 */
 	cost: AnyModel["cost"];
-	/** Custom headers for this model. */
+	/** 此模型的自定义请求头。 */
 	headers?: Record<string, string>;
 	/**
-	 * Place among similar matches in model lists and fuzzy lookups, on one scale across all providers.
-	 * Lower sorts first; unset is 0.
+	 * 模型列表和模糊查找中相似候选项的排名。所有提供商使用同一尺度，数值越小越靠前，默认为 0。
 	 */
 	rank?: number;
-	/** Short note that model lists show next to the model and search. */
+	/** 显示在模型旁且可供搜索的简短说明。 */
 	label?: string;
 }
 
-/** Chat model configuration. Omitted `type` is normalized to `"chat"`. */
+/** 聊天模型配置。省略的 `type` 会补为 `"chat"`。 */
 export interface ProviderChatModelConfig extends ProviderModelConfigBase {
 	type?: "chat";
 	api?: Api;
-	/** Whether the model supports extended thinking. */
+	/** 模型是否支持扩展思考。 */
 	reasoning: boolean;
-	/** Maps pi thinking levels to provider/model-specific values; null marks a level unsupported. */
+	/** 将 Pi 思考级别映射到提供商或模型特定的值。null 表示不支持该级别。 */
 	thinkingLevelMap?: Model<Api>["thinkingLevelMap"];
-	/** Best-effort prompt cache lifetime in seconds per retention tier. Unset disables cache warming. */
+	/** 各缓存保留档位下预计的提示词缓存有效期，单位为秒。省略时禁用缓存预热。 */
 	promptCache?: Model<Api>["promptCache"];
-	/** Maximum context window size in tokens. */
+	/** 上下文窗口的 token 上限。 */
 	contextWindow: number;
-	/** Maximum output tokens. */
+	/** 输出 token 上限。 */
 	maxTokens: number;
 	samplingParams?: Model<Api>["samplingParams"];
 	samplingParamsByThinkingLevel?: Model<Api>["samplingParamsByThinkingLevel"];
-	/** OpenAI compatibility settings. */
+	/** OpenAI 兼容性设置。 */
 	compat?: Model<Api>["compat"];
 }
 
-/** Configuration for a model within a provider. */
+/** 提供商下单个模型的配置。 */
 export type ProviderModelConfig = ProviderChatModelConfig;
 
-/** Input type for the extension registerProvider API. */
+/** 扩展 registerProvider API 的输入类型。 */
 export interface ProviderConfigInput {
 	name?: string;
 	baseUrl?: string;
@@ -95,7 +94,7 @@ export interface ProviderConfigInput {
 	refreshModels?(context: RefreshModelsContext): Promise<ProviderModelConfig[]>;
 }
 
-/** Whether and how a provider has auth. `configured: false` with `source: "stored"` is a stored credential that does not resolve. */
+/** 提供商的认证状态和来源。`configured: false` 与 `source: "stored"` 同时出现表示已存储的凭据无法解析。 */
 export type AuthStatus = {
 	configured: boolean;
 	source?: "stored" | "runtime" | "environment" | "fallback" | "models_json_key" | "models_json_command";
@@ -440,8 +439,7 @@ function rawModelHeaders(
 	config: ModelsJsonProvider | undefined,
 	extension: ProviderConfigInput | undefined,
 ): Record<string, string> | undefined {
-	// models.json definitions and overrides are chat-only. Extension definitions
-	// are matched by operation and id so colliding models cannot share headers.
+	// models.json 中的定义和覆盖只适用于聊天模型。扩展定义按操作和 ID 一起匹配，避免同名模型共用请求头。
 	const chatDefinition = isModelType(model, "chat")
 		? config?.models?.find((entry) => entry.id === model.id)
 		: undefined;
@@ -468,7 +466,7 @@ export function validateExtensionProvider(
 	applyExtension(providerId, applyModelsJson(providerId, getAllProviderModels(base), modelsConfig), extension);
 }
 
-/** Compose built-in, models.json, and extension layers without reading credentials. */
+/** 合并内置、models.json 和扩展配置，此阶段不读取凭据。 */
 export function composeModelProvider(
 	providerId: string,
 	base: Provider | undefined,
@@ -479,7 +477,7 @@ export function composeModelProvider(
 	let refreshedExtensionModels: ProviderConfigInput["models"];
 	const currentExtension = (): ProviderConfigInput | undefined =>
 		extension && refreshedExtensionModels ? { ...extension, models: refreshedExtensionModels } : extension;
-	// models.json modelOverrides are the topmost user-config layer: they apply once,
+	// models.json 的 modelOverrides 位于用户配置的最上层，只应用一次。
 	const getAllModels = (): AnyModel[] => {
 		const models = applyExtension(
 			providerId,
@@ -491,7 +489,7 @@ export function composeModelProvider(
 			return override && isModelType(model, "chat") ? applyModelOverride(model, override) : model;
 		});
 	};
-	// Validate eagerly so registration/reload reports structural errors immediately.
+	// 立即验证，确保在注册或重载时就能报告结构错误。
 	getAllModels();
 	const apiKey = composeApiKeyAuth(providerId, base, config, extension);
 
@@ -531,7 +529,7 @@ export function composeModelProvider(
 		auth: { apiKey },
 		getModels: () => getAllModels().filter((model) => isModelType(model, "chat")),
 		getAllModels,
-		// Extension hooks read context.credential, so they need the default credential refresh.
+		// 扩展钩子读取 context.credential，因此需要沿用默认的凭据刷新逻辑。
 		refreshModelsAuth: extension?.refreshModels ? undefined : base?.refreshModelsAuth,
 		refreshModels:
 			base?.refreshModels || extension?.refreshModels
@@ -543,7 +541,7 @@ export function composeModelProvider(
 						await context.publish({
 							update: () => {
 								if (refreshed) {
-									// Validate before publishing the new synchronous list.
+									// 发布新的同步列表前先验证。
 									applyExtension(providerId, applyModelsJson(providerId, getAllProviderModels(base), config), {
 										...extension,
 										models: refreshed,

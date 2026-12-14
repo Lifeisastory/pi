@@ -14,7 +14,7 @@ function setup() {
 	const input = new PassThrough();
 	const output = new PassThrough();
 	streams.push(input, output);
-	// Readline only needs the stream; real terminal capabilities are added by the Ctrl+C test below.
+	// readline 只需要输入流。下方的 Ctrl+C 测试会另行补齐终端能力。
 	vi.spyOn(process, "stdin", "get").mockReturnValue(input as unknown as typeof process.stdin);
 	const controller = new AbortController();
 	const onInterrupt = vi.fn();

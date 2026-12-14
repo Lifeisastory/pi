@@ -1,3 +1,5 @@
+/** 在交互终端中以不回显的方式读取 API 密钥，交由模型运行时保存。中止输入时不提交凭据。 */
+
 import type { ModelRuntime } from "../core/model-runtime.ts";
 import { findMatchingProviders } from "../core/provider-matching.ts";
 import { replaceControlCharacters } from "../utils/text.ts";

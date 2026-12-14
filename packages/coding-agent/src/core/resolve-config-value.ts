@@ -1,12 +1,11 @@
 /**
- * Resolve configuration values that may be shell commands, environment variables, or literals.
- * Used by auth-storage.ts and model-registry.ts.
+ * 解析配置中的 Shell 命令、环境变量或字面量，供 auth-storage.ts 和 model-registry.ts 使用。
  */
 
 import { execSync, spawnSync } from "child_process";
 import { getShellConfig, SHELL_COMMAND_ENV_VAR } from "../utils/shell.ts";
 
-// Cache for shell command results (persists for process lifetime)
+// Shell 命令结果缓存，与进程同寿命。
 const commandResultCache = new Map<string, string | undefined>();
 const ENV_VAR_NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const ENV_VAR_NAME_PREFIX_RE = /^[A-Za-z_][A-Za-z0-9_]*/;
@@ -136,11 +135,11 @@ export function isConfigValueConfigured(config: string, env?: Record<string, str
 }
 
 /**
- * Resolve a config value (API key, header value, etc.) to an actual value.
- * - If starts with "!", executes the rest as a shell command and uses stdout (cached)
- * - Interpolates "$ENV_VAR" or "${ENV_VAR}" references with the named environment variable
- * - In non-command values, "$$" escapes a literal "$" and "$!" escapes a literal "!"
- * - Otherwise treats the value as a literal
+ * 将 API 密钥、请求头等配置解析为实际值。
+ * - 以 "!" 开头时，将其余内容作为 Shell 命令执行并缓存标准输出。
+ * - 用对应环境变量替换 "$ENV_VAR" 或 "${ENV_VAR}"。
+ * - 在非命令值中，"$$" 表示字面量 "$"，"$!" 表示字面量 "!"。
+ * - 其他内容按字面量处理。
  */
 export function resolveConfigValue(config: string, env?: Record<string, string>): string | undefined {
 	const reference = parseConfigValueReference(config);
@@ -218,7 +217,7 @@ function executeCommand(commandConfig: string): string | undefined {
 }
 
 /**
- * Resolve all header values using the same resolution logic as API keys.
+ * 使用与 API 密钥相同的规则解析所有请求头的值。
  */
 export function resolveConfigValueUncached(config: string, env?: Record<string, string>): string | undefined {
 	const reference = parseConfigValueReference(config);
@@ -253,7 +252,7 @@ export function resolveConfigValueOrThrow(config: string, description: string, e
 }
 
 /**
- * Resolve all header values using the same resolution logic as API keys.
+ * 使用与 API 密钥相同的规则解析所有请求头的值。
  */
 export function resolveHeaders(
 	headers: Record<string, string> | undefined,
@@ -283,12 +282,12 @@ export function resolveHeadersOrThrow(
 	return Object.keys(resolved).length > 0 ? resolved : undefined;
 }
 
-/** Forget the cached result of one config value, so its next resolution runs the command again. */
+/** 清除单个配置值的命令缓存，下次解析时重新执行命令。 */
 export function clearConfigValueCacheEntry(config: string): void {
 	commandResultCache.delete(config);
 }
 
-/** Clear the config value command cache. Exported for testing. */
+/** 清空配置命令缓存，导出供测试使用。 */
 export function clearConfigValueCache(): void {
 	commandResultCache.clear();
 }

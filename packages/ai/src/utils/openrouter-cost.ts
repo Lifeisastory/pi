@@ -1,18 +1,18 @@
 import type { Usage } from "../types.ts";
 
 export interface OpenRouterUsageAccounting {
-	/** Amount charged to the user's OpenRouter account. */
+	/** 用户 OpenRouter 账户实际支付的费用。 */
 	cost: number | null;
-	/** Whether OpenRouter used the user's upstream provider key. */
+	/** OpenRouter 是否使用了用户的上游提供商密钥。 */
 	is_byok: boolean;
 	cost_details: {
-		/** Total inference cost billed through the user's upstream provider account, when available. */
+		/** 通过用户的上游提供商账户结算的推理总费用（若提供）。 */
 		upstream_inference_cost: number | null;
-		/** Upstream cost for prompt processing, including any provider-side cache pricing. */
+		/** 上游处理提示词的费用，包括提供商端的缓存费用。 */
 		upstream_inference_prompt_cost: number;
-		/** Upstream cost for completion generation. */
+		/** 上游生成回复的费用。 */
 		upstream_inference_completions_cost: number;
-		/** Metered server-tool cost already included in OpenRouter's charged `cost`. */
+		/** OpenRouter 收取的 `cost` 中已包含的按量计费服务端工具费用。 */
 		server_tool_cost?: number | null;
 	} | null;
 }
@@ -21,12 +21,12 @@ function isValidCost(value: unknown): value is number {
 	return typeof value === "number" && Number.isFinite(value) && value >= 0;
 }
 
-/** OpenRouter by provider ID, which survives baseUrl overrides, or by host, which covers regional endpoints. */
+/** 通过提供商 ID 识别覆盖了 baseUrl 的 OpenRouter 请求，通过主机名识别区域端点。 */
 export function isOpenRouterModel(model: { provider: string; baseUrl: string }): boolean {
 	return model.provider === "openrouter" || model.baseUrl.includes("openrouter.ai");
 }
 
-/** Replace the catalog total with OpenRouter's billed cost when the response contains complete, valid accounting. */
+/** 响应提供完整有效的计费明细时，用 OpenRouter 实收费用替换目录估算总额。 */
 export function applyOpenRouterReportedCost(usage: Usage, reported: OpenRouterUsageAccounting): void {
 	if (!isValidCost(reported.cost)) return;
 

@@ -1,16 +1,17 @@
-// The reviewers' probes of the schema switch (round 1) as regression tests: TypeBox-built and plain JSON
-// (MCP-shaped) tool schemas with arguments through validateToolArguments. Each case's outcome is "ok <coerced
-// arguments>", "REJECT <first error line>" or "THROW <message>". Cases marked as TypeBox-only record the documented
-// differences from TypeBox (see the CHANGELOG): Refine. BigInt and Undefined convert as TypeBox converted them.
+// 将审查第一轮模式切换时的探测用例保留为回归测试。
+// 用 validateToolArguments 校验 TypeBox 构建的工具模式和 MCP 风格普通 JSON 模式对应的参数。
+// 结果为 “ok <转换后的参数>”、“REJECT <首行错误>” 或 “THROW <消息>”。
+// 标有 TypeBox 专用的用例记录了与 TypeBox 的已知差异（Refine，见变更日志）。
+// BigInt 和 Undefined 的转换方式与 TypeBox 一致。
 
-// biome-ignore-all lint/suspicious/noTemplateCurlyInString: TypeBox template literal syntax.
-// biome-ignore-all lint/suspicious/noThenProperty: JSON Schema's `then` keyword.
+// biome-ignore-all lint/suspicious/noTemplateCurlyInString: TypeBox 模板字面量语法。
+// biome-ignore-all lint/suspicious/noThenProperty: JSON Schema 中的 then 关键字。
 import { Type } from "typebox";
 import { describe, expect, it } from "vitest";
 import type { Tool, ToolCall } from "../src/types.ts";
 import { validateToolArguments } from "../src/utils/validation.ts";
 
-/** The outcome of one call, in the probes' format. */
+/** 以探测格式记录一次调用的结果。 */
 function outcome(name: string, schema: object, args: unknown): string {
 	const tool = { name, description: "", parameters: schema } as Tool;
 	const call = { type: "toolCall", id: "1", name, arguments: args } as ToolCall;
@@ -167,7 +168,7 @@ const cases: Case[] = [
 		schema: Type.Object({}, { additionalProperties: Type.Array(Type.String()) }),
 		args: [JSON.parse('{"__proto__": "x", "a": "y"}')],
 	},
-	// Plain JSON (MCP-shaped)
+	// MCP 风格的普通 JSON。
 	{
 		name: "mcp-draft7-ref-definitions",
 		schema: {
@@ -605,7 +606,7 @@ const expected: Record<string, string> = {
 	"filter deep bad": "REJECT - where.and.0.and.0.and.0.and.0.and.0.eq: missing",
 };
 
-/** Every case with the key of its expected outcome: the name and the arguments, or the name alone for recursion. */
+/** 各用例及预期结果对应的键，通常为名称和参数，递归用例仅用名称。 */
 const all: Array<[string, string, object, unknown]> = [
 	...cases.flatMap(({ name, schema, args }) =>
 		args.map((arg): [string, string, object, unknown] => [`${name} ${JSON.stringify(arg)}`, name, schema, arg]),
@@ -631,24 +632,24 @@ describe("reviewer probes (Sol)", () => {
 		$defs: { Tree: { anyOf: [{ type: "string" }, { type: "array", items: { $ref: "#/$defs/Tree" } }] } },
 	};
 	const solCases: Array<[string, object, unknown, string]> = [
-		// Type.BigInt and Type.Undefined have no JSON form: arguments convert to them, as TypeBox converted them.
+		// Type.BigInt 和 Type.Undefined 没有 JSON 表示，参数按 TypeBox 原有规则转换为这些类型。
 		["BigInt from a JSON string", Type.Object({ n: Type.BigInt() }), { n: "42" }, 'ok {"n":"42n"}'],
 		["Undefined from JSON null", Type.Object({ n: Type.Undefined() }), { n: null }, "ok {}"],
-		// TypeBox-only: its additionalProperties also converted declared properties; pi-schema converts only undeclared ones.
+		// TypeBox 专用：其 additionalProperties 也会转换已声明属性，pi-schema 只转换未声明属性。
 		[
 			"additionalProperties on declared properties",
 			Type.Object({ amount: Type.Number(), label: Type.String() }, { additionalProperties: Type.Integer() }),
 			{ amount: 3.5, label: "7" },
 			'ok {"amount":3.5,"label":"7"}',
 		],
-		// TypeBox-only: property names are names, not regular expressions.
+		// TypeBox 专用：属性名是字面名称，不用作正则表达式。
 		[
 			"property names are not patterns",
 			Type.Object({ "a.b": Type.Integer(), axb: Type.String() }),
 			{ "a.b": "4", axb: "5.8" },
 			'ok {"a.b":4,"axb":"5.8"}',
 		],
-		// TypeBox-only: Refine runs only in TypeBox's own validator.
+		// TypeBox 专用：Refine 仅在 TypeBox 自己的校验器中执行。
 		[
 			"Refine is not run",
 			Type.Object({ mode: Type.Refine(Type.String(), (value) => value === "safe") }),

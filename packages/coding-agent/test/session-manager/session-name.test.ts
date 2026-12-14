@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { SessionManager } from "../../src/core/session-manager.ts";
 
-// #11567: the footer reads the session name on every frame; the lookup keeps its answer and walks only new entries.
+// #11567：状态栏每帧读取会话名称。查找时应缓存结果，只遍历新增记录。
 describe("SessionManager.getSessionName", () => {
 	it("follows names appended after the answer was kept", () => {
 		const session = SessionManager.inMemory();
@@ -19,7 +19,7 @@ describe("SessionManager.getSessionName", () => {
 		session.appendModelChange("anthropic", "claude-2");
 		expect(session.getSessionName()).toBe("first");
 
-		// An empty name clears the title.
+		// 空名称用于清除标题。
 		session.appendSessionInfo("  ");
 		expect(session.getSessionName()).toBeUndefined();
 
@@ -31,7 +31,7 @@ describe("SessionManager.getSessionName", () => {
 	it("starts over when the session is replaced", () => {
 		const dir = mkdtempSync(join(tmpdir(), "pi-session-name-"));
 		try {
-			// A session file with a name, written directly: a created session writes its file only later.
+			// 直接写入带名称的会话文件。通过接口新建的会话会延迟到之后才写文件。
 			const file = join(dir, "named.jsonl");
 			const header = {
 				type: "session",

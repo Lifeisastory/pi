@@ -1,4 +1,4 @@
-// equal(): JSON equality, a drop-in for TypeBox's Value.Equal.
+// equal() 检查 JSON 值是否相等，可直接替代 TypeBox 的 Value.Equal。
 
 import { Value } from "typebox/value";
 import { describe, expect, it } from "vitest";

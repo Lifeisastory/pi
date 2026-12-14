@@ -33,7 +33,7 @@ function IsLeapYear(year: number): boolean {
 	return year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
 }
 /**
- * Returns true if the value is a ISO8601 Date component string
+ * 判断值是否为 ISO 8601 日期字符串。
  * @description https://datatracker.ietf.org/doc/html/rfc3339
  * @example `2020-12-12`
  */

@@ -1,5 +1,5 @@
-// Static for TypeBox-built schemas: the common kinds give TypeBox's own static type, without pi-schema importing
-// TypeBox; other kinds give `unknown`. Type-level tests (they pass when this file type-checks), against TypeBox 1.3.27.
+// 针对 TypeBox 1.3.27 的类型级测试。pi-schema 无需导入 TypeBox，Static
+// 对常见模式推断出与 TypeBox 一致的类型，其他类型推断为 `unknown`。本文件通过类型检查即表示测试通过。
 
 import { Type, type Static as TypeBoxOwn } from "typebox";
 import { describe, expectTypeOf, it } from "vitest";
@@ -77,7 +77,7 @@ describe("Static of TypeBox schemas", () => {
 	it("gives unknown for kinds it does not map", () => {
 		const intersect = Type.Intersect([Type.Object({ a: Type.String() }), Type.Object({ b: Type.String() })]);
 		expectTypeOf<Static<typeof intersect>>().toEqualTypeOf<unknown>();
-		// Inside a mapped kind, an unmapped kind is unknown only where it stands.
+		// 已映射的类型中含有未映射的类型时，只有后者所在位置推断为 unknown。
 		const object = Type.Object({ both: intersect, name: Type.String() });
 		expectTypeOf<Static<typeof object>>().toEqualTypeOf<{ both: unknown; name: string }>();
 	});

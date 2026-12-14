@@ -1,3 +1,5 @@
+// 内存遥测适配器。每个实例隔离记录状态，通过可序列化的载体关联不同记录器中的追踪片段。
+
 import type {
 	MetricQuery,
 	SpanAttributes,
@@ -36,7 +38,7 @@ export interface RecordedTelemetryLink {
 
 export interface RecordedTelemetrySpan {
 	readonly id: number;
-	/** Local parent ID, or null for roots and parents owned by another recorder. */
+	/** 本地父片段的 ID。对于根片段或由其他记录器管理父片段的情况，取 null。 */
 	readonly parentId: number | null;
 	readonly context: Readonly<TelemetryCarrier>;
 	readonly parentContext: Readonly<TelemetryCarrier> | null;
@@ -94,24 +96,25 @@ function carrierId(carrier: Readonly<TelemetryCarrier>): string {
 	return `${carrier["pi-memory-scope"]}:${carrier["pi-memory-span"]}`;
 }
 
-// The clock of span times: wall-clock milliseconds at microsecond resolution, from the monotonic high-resolution
-// clock anchored to the wall clock (`telemetryNow`, also Chord's SQLite store's).
+// 追踪片段的时间取自校准到系统时间的高精度单调时钟。telemetryNow 和 Chord 的 SQLite
+// 存储均以毫秒表示系统时间，精确到微秒。
 
 /**
- * How far the anchored clock may part from `Date.now()` before it is anchored anew: more than `Date.now()`'s own
- * truncation to whole milliseconds, less than any step worth following (a wall clock set, a sleep the monotonic clock
- * did not count).
+ * 允许校准时钟与 `Date.now()` 偏离的上限，超过后重新校准。阈值大于 `Date.now()`
+ * 截断至整毫秒造成的误差，又足以捕捉值得跟随的跳变，例如手动调整系统时间或单调时钟未计入的睡眠时间。
  */
 const TOLERANCE_MS = 10;
 
-/** The wall-clock time of `performance.now()`'s zero; `performance.timeOrigin` until the first step is followed. */
+/**
+ * `performance.now()` 的零点对应的系统时间。首次跟随时钟跳变前使用
+ * `performance.timeOrigin`。
+ */
 let anchor = performance.timeOrigin;
 
 /**
- * Now as milliseconds since the epoch, rounded to the microsecond: `performance.now()` (monotonic, sub-millisecond)
- * plus an anchor to the wall clock. While the two agree within 10 ms, times in one process keep their order and
- * spacing to the microsecond; past that the clock follows `Date.now()` again, at whole milliseconds. Every adapter
- * of this package and Chord's SQLite store stamp span starts with it, so their times agree.
+ * 返回自 Unix 纪元起的毫秒数，四舍五入到微秒。用单调且具有亚毫秒精度的 `performance.now()`
+ * 加上与系统时间的偏移。两者偏差在 10 毫秒以内时，进程内各时间点的顺序和间隔精确到微秒。超出后重新以整毫秒精度对齐
+ * `Date.now()`。本包的适配器和 Chord 的 SQLite 存储均通过此函数记录片段开始时间，以保持一致。
  */
 export function telemetryNow(): number {
 	const clock = performance.now();
@@ -120,12 +123,12 @@ export function telemetryNow(): number {
 	return microseconds(anchor + clock);
 }
 
-/** `ms` rounded to the microsecond, as span times are. */
+/** 将 `ms` 四舍五入到微秒，与片段时间精度一致。 */
 function microseconds(ms: number): number {
 	return Math.round(ms * 1000) / 1000;
 }
 
-// Identity survives settlement without exposing backend IDs on the generic context contract.
+// 片段结束后仍保留身份信息，同时避免在通用上下文接口中暴露后端 ID。
 const contextCarriers = new WeakMap<TelemetryContext, TelemetryCarrier>();
 
 interface InMemoryTelemetryState {
@@ -192,6 +195,7 @@ function createSpan(
 	};
 }
 
+/** 父片段结束后仍执行回调，保留指标与传播能力，但不再记录新的子片段。 */
 function startInertSpan<T>(
 	state: InMemoryTelemetryState,
 	options: SpanOptions,
@@ -210,6 +214,7 @@ function startInertSpan<T>(
 	);
 }
 
+/** 以回调为片段的生命周期。异常只在没有显式状态时标记失败，结束顺序在 finally 中统一记录。 */
 async function startInMemorySpan<T>(
 	state: InMemoryTelemetryState,
 	parent: InMemoryParent | undefined,
@@ -276,6 +281,7 @@ async function startInMemorySpan<T>(
 	}
 }
 
+/** 创建时复制指标元数据，记录时快照属性与可选的上下文，将每次测量归入对应的十秒区间。 */
 function createMeasurementRecorder(
 	state: InMemoryTelemetryState,
 	kind: RecordedTelemetryMeasurement["kind"],
@@ -307,8 +313,7 @@ function createMeasurementRecorder(
 }
 
 /**
- * Backend-neutral reference implementation that records spans in process memory.
- * Create a fresh instance to isolate tests or independent recording scopes.
+ * 不依赖特定后端的参考实现，在进程内存中记录追踪片段。为各项测试或独立记录范围创建新实例即可隔离数据。
  */
 export class InMemoryTelemetryContext
 	implements TelemetryContext, TelemetryPropagation, TelemetryMetrics, TelemetryStore
@@ -329,13 +334,13 @@ export class InMemoryTelemetryContext
 		return startInMemorySpan(this.state, undefined, options, callback);
 	}
 
-	/** Returns a detached carrier for a known span or extracted parent, including settled spans. */
+	/** 为已知片段或提取的父上下文返回一份独立的载体副本，已结束的片段也适用。 */
 	inject(context: TelemetryContext): TelemetryCarrier | undefined {
 		const carrier = contextCarriers.get(context);
 		return carrier ? { ...carrier } : undefined;
 	}
 
-	/** Missing or non-string carrier identities fall back to this recorder's root context. */
+	/** 载体标识符缺失或类型不是字符串时，回退到当前记录器的根上下文。 */
 	extract(carrier: TelemetryCarrier | undefined): TelemetryContext {
 		const scope = carrier?.["pi-memory-scope"];
 		const span = carrier?.["pi-memory-span"];
@@ -365,6 +370,7 @@ export class InMemoryTelemetryContext
 		return { record: createMeasurementRecorder(this.state, "histogram", name, options) };
 	}
 
+	/** 存储查询只返回已结束的片段。先按开始时间排序，再以 ID 消除同一时间戳的歧义。 */
 	private storedSpans(): StoredSpan[] {
 		return this.state.spans
 			.filter((span) => span.settled)
@@ -396,6 +402,7 @@ export class InMemoryTelemetryContext
 		return spans.length ? { traceId, spans } : undefined;
 	}
 
+	/** 按调用链分组后筛选。游标同时保存首个片段的开始时间和调用链 ID，避免同一时间开始的调用链在翻页时遗漏。 */
 	async findTraces(query: TraceQuery = {}): Promise<{ traces: readonly StoredTrace[]; cursor?: string }> {
 		const limit = query.limit ?? 20;
 		const after = query.cursor === undefined ? undefined : (JSON.parse(query.cursor) as [number, string]);
@@ -436,7 +443,7 @@ export class InMemoryTelemetryContext
 		};
 	}
 
-	/** Read raw measurements as count-one rows, without changing getMetrics() snapshots. */
+	/** 将原始测量值逐条读取为计数为 1 的记录，不影响 getMetrics() 的快照。 */
 	async findMetrics(query: MetricQuery): Promise<readonly StoredMetric[]> {
 		return this.state.measurements
 			.filter(
@@ -459,7 +466,7 @@ export class InMemoryTelemetryContext
 			}));
 	}
 
-	/** Returns detached measurements in recording order, without aggregation. */
+	/** 按记录顺序返回独立的原始测量值副本，不聚合。 */
 	getMetrics(): readonly RecordedTelemetryMeasurement[] {
 		return this.state.measurements.map(({ measurement }) => ({
 			...measurement,
@@ -469,7 +476,7 @@ export class InMemoryTelemetryContext
 		}));
 	}
 
-	/** Returns detached snapshots in span-start order. */
+	/** 按片段开始顺序返回独立快照。 */
 	getSpans(): readonly RecordedTelemetrySpan[] {
 		return this.state.spans.map((span) => ({
 			id: span.id,

@@ -2,7 +2,7 @@ import { Worker } from "node:worker_threads";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { resizeImage } from "../src/utils/image-resize.ts";
 
-// Small 1x1 red PNG image (base64) - same fixture as image-resize-callers.test.ts.
+// Base64 编码的 1×1 红色 PNG 图片，与 image-resize-callers.test.ts 使用相同的测试数据。
 const TINY_PNG_BASE64 =
 	"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==";
 
@@ -11,10 +11,8 @@ describe("image resize worker teardown", () => {
 		vi.restoreAllMocks();
 	});
 
-	// Issue #10695: the resize wrapper did not await terminate(), so serial image reads
-	// could start a new worker while the previous one was still shutting down, which
-	// aborted the process on macOS with Node 24. resizeImage must not resolve while a
-	// worker it started is still terminating.
+	// #10695：缩放封装没有等待 terminate() 完成，导致串行读取图片时前一个工作线程尚未关闭就启动了下一个，
+	// 曾使 macOS 上的 Node 24 进程异常中止。resizeImage 必须等它启动的工作线程终止后才能返回。
 	it("does not resolve until the resize worker has finished terminating", async () => {
 		const originalTerminate = Worker.prototype.terminate;
 		let pendingTerminations = 0;

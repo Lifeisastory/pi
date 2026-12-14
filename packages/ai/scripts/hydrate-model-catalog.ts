@@ -31,9 +31,8 @@ function isCatalogEntry(value: unknown): value is CatalogEntry {
 }
 
 /**
- * Hydrate the checkout's provider data files from a published typed catalog
- * (`models.all.json`) without network access. With `validateOnly`, stage and
- * validate the data without replacing the checkout's current data.
+ * 使用已发布的分类目录（`models.all.json`）离线填充当前仓库的提供商数据。
+ * 启用 `validateOnly` 时仅暂存和校验，保留当前数据。
  */
 export function hydrateModelCatalog(
 	packageRoot: string,
@@ -62,8 +61,7 @@ export function hydrateModelCatalog(
 		files[`${provider}.json`] = `${JSON.stringify(grouped.groups)}\n`;
 	}
 
-	// Public catalogs have no generation timestamp. Use a fixed stamp so hydration
-	// produces identical bytes for identical input, regardless of build time.
+	// 公开目录没有生成时间戳。使用固定时间戳，保证相同输入在不同构建时间产生相同的字节。
 	const manifest = createModelDataManifest(structure, files, "1970-01-01T00:00:00.000Z");
 	const providersDir = join(packageRoot, "src", "providers");
 	const stagingRoot = mkdtempSync(join(providersDir, ".model-hydration-"));

@@ -331,7 +331,7 @@ describe("faux provider", () => {
 		const options = { sessionId: "session-1", cacheRetention: "short" } as const;
 		const user = (content: string) => ({ role: "user" as const, content, timestamp: 1 });
 
-		// Prompt texts: "user:hello world" (16 characters), then 16 + 2 + "user:next" (9) = 27.
+		// 提示词文本 “user:hello world” 长 16 个字符，追加后为 16 + 2 + 9（“user:next”）= 27。
 		const first = await complete(registration.getModel(), { messages: [user("hello world")] }, options);
 		expect(first.usage).toMatchObject({ input: 0, cacheRead: 0, cacheWrite: 4 });
 		const extended = await complete(
@@ -341,7 +341,8 @@ describe("faux provider", () => {
 		);
 		expect(extended.usage).toMatchObject({ input: 0, cacheRead: 4, cacheWrite: 3 });
 
-		// The first message now differs after "user:hello w" (12 characters): "user:hello wide" + 2 + 9 = 26.
+		// 第一条消息从 “user:hello w”（12 个字符）之后开始不同，
+		// 长度为 “user:hello wide” 的长度 + 2 + 9 = 26。
 		const edited = await complete(registration.getModel(), { messages: [user("hello wide"), user("next")] }, options);
 		expect(edited.usage).toMatchObject({ input: 0, cacheRead: 3, cacheWrite: 4 });
 	});

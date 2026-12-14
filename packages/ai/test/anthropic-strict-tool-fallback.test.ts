@@ -64,13 +64,14 @@ function harness(respond: (payload: MessageCreateParamsStreaming, attempt: numbe
 	return { payloads, options: { apiKey: "test-key", fetch, maxRetries: 0 } satisfies AnthropicOptions };
 }
 
-// Regression tests for https://github.com/earendil-works/pi/issues/10409.
+// 回归测试见下方问题。
+// https://github.com/earendil-works/pi/issues/10409
 describe("Anthropic preferred strict tool fallback", () => {
 	afterEach(() => cleanupSessionResources());
 
 	it.each([
 		grammarError,
-		// Observed from the live API: 32 strict tools, then 20 tools with 24 optional fields each.
+		// 真实 API 返回的两种限制错误，分别对应 32 个严格工具，以及 20 个各含 24 个可选字段的工具。
 		"Too many strict tools (32). The maximum number of strict tools supported is 20. Try reducing the number of tools marked as strict.",
 		"Schemas contains too many parameters with union types (480 parameters with type arrays or anyOf). This causes exponential compilation cost. Reduce the number of nullable or union-typed parameters (limit: 16 parameters with unions).",
 	])("retries %s with original non-strict schemas and preserves required tools", async (message) => {
@@ -79,7 +80,7 @@ describe("Anthropic preferred strict tool fallback", () => {
 		const ordinary = tool("ordinary");
 		const transcript = context([preferred, required, ordinary]);
 		const original = JSON.stringify(transcript);
-		// Use the real SDK's HTTP error parsing, not a synthetic thrown Error.
+		// 使用真实 SDK 的 HTTP 错误解析流程，避免手工构造异常。
 		const { payloads, options } = harness((_payload, attempt) =>
 			attempt === 1 ? errorResponse(message) : successResponse(),
 		);
@@ -98,7 +99,7 @@ describe("Anthropic preferred strict tool fallback", () => {
 		expect(events).toEqual(["start", "done"]);
 		expect(payloads).toHaveLength(2);
 		expect(onPayload).toHaveBeenCalledTimes(2);
-		// The rejected request and the fallback each report their response (#12376).
+		// 被拒绝的请求和回退请求应分别报告各自的响应（#12376）。
 		expect(onResponse.mock.calls.map(([response]) => response.status)).toEqual([400, 200]);
 		const first = payloads[0].tools as BetaTool[];
 		const second = payloads[1].tools as BetaTool[];
@@ -261,7 +262,8 @@ describe("Anthropic preferred strict tool fallback", () => {
 		expect(payloads.map((payload) => (payload.tools as BetaTool[])[0].strict)).toEqual([true, undefined, true]);
 	});
 
-	// Regression tests for https://github.com/earendil-works/pi/issues/11626.
+	// 回归测试见下方问题。
+	// https://github.com/earendil-works/pi/issues/11626
 	it("sends preferred tools non-strict right away on later requests of a rejected session", async () => {
 		const { payloads, options } = harness((_payload, attempt) =>
 			attempt === 1 ? errorResponse() : successResponse(),

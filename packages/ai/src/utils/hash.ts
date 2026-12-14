@@ -1,4 +1,4 @@
-/** Fast deterministic hash to shorten long strings */
+/** 用快速、确定性的哈希缩短长字符串。 */
 export function shortHash(str: string): string {
 	let h1 = 0xdeadbeef;
 	let h2 = 0x41c6ce57;

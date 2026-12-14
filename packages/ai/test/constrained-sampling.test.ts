@@ -155,7 +155,7 @@ describe("constrained tool sampling", () => {
 		});
 	});
 
-	// #12049: OpenAI and Anthropic strict mode accept an enum without a type
+	// #12049：OpenAI 和 Anthropic 严格模式都允许不含 type 的 enum。
 	it("keeps strict mode for enum-only schemas", () => {
 		const parameters = Type.Object({ level: Type.Enum({ Low: "low", High: "high" }) });
 		const tool = makeTool({ parameters, constrainedSampling: { type: "json_schema", strict: "prefer" } });
@@ -188,7 +188,7 @@ describe("constrained tool sampling", () => {
 				} as Tool["parameters"],
 				error: "$ref schemas are unsupported",
 			},
-			// #12049: OpenAI strict mode rejects schema nodes without a type
+			// #12049：OpenAI 严格模式拒绝缺少 type 的模式节点。
 			{
 				parameters: Type.Object({ commandArguments: Type.Optional(Type.Array(Type.Unknown())) }),
 				error: "schemas without a type are unsupported",
@@ -285,7 +285,7 @@ describe("constrained tool sampling", () => {
 		});
 	});
 
-	// earendil-works/radius#115: a gateway forwards another model's history as a foreign provider.
+	// earendil-works/radius#115：网关以不同提供商的身份转发另一个模型的历史。
 	it("drops foreign item ids when replaying grammar calls as custom Responses items", () => {
 		const context = normalizeContext({
 			messages: [

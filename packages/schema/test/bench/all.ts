@@ -1,7 +1,7 @@
-// Runs every benchmark, each in its own process, and writes the results as JSON next to the printed tables.
-// Speed runs twice: normally and with code generation from strings disabled, as under a strict CSP.
-// The children run with ATA_NO_NATIVE=1 (see candidates.ts).
-// Run: npm run bench [-- --out <file>]   (default: pi-schema-bench-results.json in the temp directory)
+// 每项基准测试使用独立进程，打印表格并将结果另存为 JSON。速度测试运行两次，分别使用默认设置和严格 CSP
+// 下禁止从字符串生成代码的设置。子进程指定 ATA_NO_NATIVE=1（见 candidates.ts）。
+// 运行 npm run bench [-- --out <file>]，默认将
+// pi-schema-bench-results.json 写入临时目录。
 
 import { execFileSync } from "node:child_process";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";

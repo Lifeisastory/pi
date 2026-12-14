@@ -1,3 +1,5 @@
+/** 连接模型、项目指令、本地工具和会话历史。轮次调度由 Agent 负责，CLI 和 SDK 共用这里的装配逻辑。 */
+
 import {
 	Agent,
 	type AgentMessage,
@@ -56,7 +58,7 @@ export interface CodingAgentOptions {
 	>;
 }
 
-/** Owns a single conversation. The caller owns the provider behind streamFn. */
+/** 管理单个会话。streamFn 背后的提供商由调用方管理。 */
 export class CodingSession {
 	readonly agent: Agent;
 	readonly sessionManager: SessionManager;
@@ -66,6 +68,7 @@ export class CodingSession {
 	constructor(agent: Agent, sessionManager: SessionManager) {
 		this.agent = agent;
 		this.sessionManager = sessionManager;
+		// 只在消息结束后写入一次，避免将流式片段当成独立消息回放。
 		this.unsubscribe = agent.subscribe((event) => {
 			if (event.type !== "message_end") return;
 			const message = event.message;
@@ -85,6 +88,7 @@ export class CodingSession {
 		}
 	}
 
+	/** 把补充指令加入当前运行的队列，交由智能体循环在安全的时机取用。 */
 	steer(text: string): void {
 		if (!this.agent.state.isStreaming || this.closing) throw new Error("No active turn");
 		this.agent.steer({ role: "user", content: [{ type: "text", text }], timestamp: Date.now() });
@@ -95,6 +99,7 @@ export class CodingSession {
 		this.agent.abort();
 	}
 
+	/** 先中止再等待智能体空闲，保证结束事件仍能写入会话。重复调用共用同一个清理任务。 */
 	dispose(): Promise<void> {
 		if (!this.closing) {
 			this.abort();
@@ -107,7 +112,7 @@ export class CodingSession {
 	}
 }
 
-/** Check the budget after pending messages and tool results have been recorded. */
+/** 待处理的消息和工具结果入库后再检查上下文预算。 */
 export async function compactSessionContext(
 	{ model, context, thinkingLevel }: PrepareRequestContext,
 	manager: SessionManager,
@@ -141,7 +146,7 @@ export async function compactSessionContext(
 	const { tokens } = estimateContextTokens(context.messages, entries);
 	if (mode === "automatic" && !shouldCompact(tokens, window, settings)) return;
 	const history = entries ?? manager.getEntries();
-	// Explicit compaction can be requested before the normal recent-history budget is full.
+	// 即使近期消息还没用满预算，用户也可以主动请求压缩。
 	const preparation =
 		prepareCompaction(history, settings) ??
 		(mode === "manual" ? prepareCompaction(history, { ...settings, keepRecentTokens: 1 }) : undefined);
@@ -161,6 +166,7 @@ export async function compactSessionContext(
 		thinkingLevel,
 	);
 	signal?.throwIfAborted();
+	// 摘要成功且未中止才追加检查点。回放时沿用当前系统消息，避免恢复过期的工具说明。
 	manager.appendCompaction(result.summary, result.firstKeptEntryId, tokens, result.details, undefined, result.usage);
 	const system = getCurrentSystemMessage(context.messages);
 	const messages: AgentMessage[] = manager.buildSessionContext().messages.filter((m) => m.role !== "system");
@@ -168,6 +174,7 @@ export async function compactSessionContext(
 	return messages;
 }
 
+/** 基于当前工作目录和历史恢复会话。每次请求先检查上下文压缩，再让调用方的 prepareRequest 钩子处理更新后的上下文。 */
 export function createCodingAgent(options: CodingAgentOptions): CodingSession {
 	const { model, streamFn, shell } = options;
 	const sessionManager = options.sessionManager ?? SessionManager.create(options.cwd ?? process.cwd());
@@ -194,14 +201,14 @@ export function createCodingAgent(options: CodingAgentOptions): CodingSession {
 		async prepareRequest(request, signal) {
 			const messages = await compactSessionContext(request, sessionManager, options, signal);
 			if (!messages) return (await options.loop?.prepareRequest?.(request, signal)) ?? undefined;
-			// The agent's transcript and the running loop snapshot are separate arrays.
+			// 智能体的对话记录与运行中循环的快照分别存放在两个数组中，压缩后两边都要更新。
 			agent.state.messages = messages;
 			const context = { ...request.context, messages };
 			const update = await options.loop?.prepareRequest?.({ ...request, context }, signal);
 			return { ...update, context: update?.context ?? context };
 		},
 		streamFn(model, context, request) {
-			// A cancelled tool still produces a result. Stop before dispatching the next request.
+			// 取消工具调用后仍会产生结果。发送下一个请求之前必须检查中止信号。
 			request?.signal?.throwIfAborted();
 			return streamFn(model, context, request);
 		},
@@ -210,7 +217,7 @@ export function createCodingAgent(options: CodingAgentOptions): CodingSession {
 			model,
 			thinkingLevel,
 			systemPrompt,
-			// A restored system message may advertise tools from the full extension host.
+			// 恢复出的旧系统消息可能包含仅在完整扩展宿主中可用的工具。
 			messages: previous.messages.filter((message) => message.role !== "system"),
 			tools: tools.map(
 				(tool): Tool => ({

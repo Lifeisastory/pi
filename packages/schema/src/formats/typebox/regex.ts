@@ -27,7 +27,7 @@ THE SOFTWARE.
 ---------------------------------------------------------------------------*/
 
 /**
- * Returns true if the value is a regular expression string pattern
+ * 判断值是否为合法的正则表达式字符串。
  * @specification https://ecma-international.org/ecma-262
  */
 export function IsRegex(value: string): boolean {

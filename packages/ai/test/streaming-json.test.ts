@@ -5,9 +5,9 @@ import { parseStreamingJson, parseToolCallArguments } from "../src/utils/json-pa
 import { type JsonChange, StreamingJsonParser, ToolCallArgumentsStream } from "../src/utils/streaming-json.ts";
 import { allocatedBytes, collectGarbage } from "./memory-helpers.ts";
 
-// #9265: streamed tool-call arguments were re-parsed in full on every delta.
+// #9265：此前每收到一次增量都会重新解析全部已接收的工具调用参数。
 
-/** Seeded random numbers, so every run checks the same documents. */
+/** 固定随机种子，让每次运行都检查同一组文档。 */
 function random(seed: number): () => number {
 	let state = seed;
 	return () => {
@@ -74,7 +74,7 @@ function randomValue(rand: Random, depth: number): JsonValue {
 	return Array.from({ length: Math.floor(rand() * 4) }, () => randomValue(rand, depth + 1));
 }
 
-/** JSON text of `value`, with random insignificant whitespace when `spaced`. */
+/** 生成 `value` 的 JSON 文本。启用 `spaced` 时在不影响语义的位置随机插入空白。 */
 function render(value: JsonValue, rand: Random, spaced: boolean): string {
 	const space = () => (spaced ? pick(rand, ["", "", " ", "\n  ", "\t", "\r\n"]) : "");
 	if (Array.isArray(value)) {
@@ -86,7 +86,7 @@ function render(value: JsonValue, rand: Random, spaced: boolean): string {
 		);
 		return `{${space()}${members.join(`${space()},${space()}`)}${space()}}`;
 	}
-	// JSON.stringify(-0) is "0"; keep the sign so the text parses back to the same value.
+	// JSON.stringify(-0) 会得到 "0"，此处保留负号以便解析后得到原值。
 	return Object.is(value, -0) ? "-0" : JSON.stringify(value);
 }
 
@@ -101,13 +101,13 @@ function randomDocuments(seed: number, count: number, spaced: boolean): string[]
 	);
 }
 
-/** Whether the reference shows unterminated numbers and literals, as snapshots do; changes leave them out. */
+/** 参照实现是否像快照一样展示未结束的数字和字面量。增量变更暂不包含它们。 */
 let pendingScalars = true;
 
 /**
- * Reference for `StreamingJsonParser` on a prefix of valid JSON (strings may also hold raw control characters and
- * invalid escapes): a plain recursive-descent reading of the whole prefix that follows the documented rules. It is
- * written independently of the incremental parser so the two check each other.
+ * `StreamingJsonParser` 的参照实现。对有效 JSON 的前缀按文档规则完整执行一次递归下降解析，
+ * 字符串中也允许原始控制字符和非法转义。
+ * 此实现与增量解析器相互独立，便于交叉验证。
  */
 function referenceSnapshot(text: string, options: { pendingScalars?: boolean } = {}): JsonValue | undefined {
 	pendingScalars = options.pendingScalars ?? true;
@@ -163,12 +163,12 @@ function readString(text: string, start: number): Read & { readonly value: strin
 				continue;
 			}
 			if (end === text.length) return { value, complete: false, end };
-			// Not four hex digits: the escape stays literal and the next character is read normally.
+			// 不满足四位十六进制数字的要求，保留原始转义文本并正常读取下一个字符。
 			value += text.slice(index, end);
 			index = end;
 			continue;
 		}
-		// Invalid escape: the backslash stays literal and the next character is read normally.
+		// 转义非法时保留反斜杠，正常读取下一个字符。
 		value += "\\";
 		index++;
 	}
@@ -229,7 +229,7 @@ function readScalar(text: string, start: number): Read | undefined {
 	const token = text.slice(start, end);
 	if (end < text.length) return { value: JSON.parse(token) as JsonValue, complete: true, end };
 	if (!pendingScalars) return undefined;
-	// At the end of the text: a literal prefix, a number, or a number whose exponent has no digits yet.
+	// 文本末尾可能是字面量前缀、数字或指数部分还没有数字的数值。
 	for (const [literal, value] of [
 		["true", true],
 		["false", false],
@@ -245,7 +245,7 @@ function readScalar(text: string, start: number): Read | undefined {
 
 type Step = { readonly read: string; readonly snapshot: JsonValue | undefined; readonly copy: JsonValue | undefined };
 
-/** Feed `text` in pieces; returns the snapshot after each piece, a copy taken right then, and the text read by then. */
+/** 分片传入 `text`，返回每片后的快照、当时复制的副本以及当时已读的文本。 */
 function stream(text: string, chunkSize: number | Random): Step[] {
 	const parser = new StreamingJsonParser();
 	const steps: Step[] = [];
@@ -265,7 +265,7 @@ function finalSnapshot(text: string, chunkSize = text.length || 1): JsonValue | 
 
 const CHUNK_SIZES: readonly (number | "random")[] = [1, 2, 3, 7, "random"];
 
-/** A stable seed from the text, so random chunk sizes differ per document. */
+/** 从文本生成稳定种子，使不同文档使用不同的随机分片大小。 */
 function read32(text: string): number {
 	let hash = 7;
 	for (let index = 0; index < text.length; index++) hash = (hash * 31 + text.charCodeAt(index)) | 0;
@@ -286,8 +286,7 @@ describe("StreamingJsonParser differential fuzzing", () => {
 	it("matches today's parseStreamingJson at every prefix of compact documents", () => {
 		for (const text of randomDocuments(2, 400, false)) {
 			for (const { read, snapshot } of stream(text, 1)) {
-				// Documented differences: parseStreamingJson trims trailing whitespace, and shows an unfinished root
-				// `null` as {}.
+				// 文档已说明的差异：parseStreamingJson 会裁去末尾空白，将根值尚未完整的 null 显示为 {}。
 				if (/\s$/.test(read)) continue;
 				const expected = parseStreamingJson(read);
 				if (snapshot === null && "null".startsWith(read)) continue;
@@ -318,7 +317,7 @@ describe("StreamingJsonParser differential fuzzing", () => {
 			let content = "";
 			for (let index = 0; index < 6; index++) content += pick(rand, [...malformed, "a", " ", "é"]);
 			const text = `{"path":"p","content":"${content}","n":${round}}`;
-			// Complete text: the same repaired value as today's parser.
+			// 完整文本应与现有解析器修复后的结果一致。
 			expect(finalSnapshot(text, 1), JSON.stringify(text)).toEqual(parseStreamingJson(text));
 			for (const { read, snapshot } of stream(text, 1)) {
 				expect(snapshot, JSON.stringify(read)).toEqual(referenceSnapshot(read));
@@ -358,7 +357,7 @@ describe("StreamingJsonParser strings", () => {
 				expect(parser.snapshot()).toEqual({ a: "😀!" });
 			}
 		}
-		// A high surrogate whose low half has not arrived shows alone, like JSON.parse() of the escape.
+		// 低位代理尚未到达时，高位代理单独出现，与 JSON.parse() 解析该转义序列的结果一致。
 		const parser = new StreamingJsonParser();
 		parser.append(String.raw`{"a":"\ud83d`);
 		expect(parser.snapshot()).toEqual({ a: "\ud83d" });
@@ -411,11 +410,11 @@ describe("StreamingJsonParser strings", () => {
 	});
 });
 
-/** Expected values of the inputs, from other partial-JSON parsers' public test suites (see each table's source). */
+/** 预期值来自其他增量 JSON 解析器的公开测试集，来源见各表。 */
 type Vector = readonly [input: string, expected: JsonValue | undefined];
 
-// partial-json (MIT, https://github.com/promplate/partial-json-parser-js/blob/main/tests/examples.test.js), with every
-// partial type allowed, as parseStreamingJson uses it.
+// partial-json 的 MIT 许可测试集，与 parseStreamingJson 一样允许全部不完整类型。
+// https://github.com/promplate/partial-json-parser-js/blob/main/tests/examples.test.js
 const PARTIAL_JSON_VECTORS: readonly Vector[] = [
 	['"', ""],
 	['["', [""]],
@@ -427,16 +426,16 @@ const PARTIAL_JSON_VECTORS: readonly Vector[] = [
 	["-1.25e+4", -1.25e4],
 	["-1.25e+", -1.25],
 	["-1.25e", -1.25],
-	// Differences, documented in streaming-json.ts: an invalid escape stays visible (partial-json cuts the string at
-	// the backslash), and `Infinity`/`NaN` words are not JSON and are dropped.
+	// streaming-json.ts 中已说明的差异：保留非法转义（partial-json 在反斜杠处截断字符串），
+	// 丢弃不属于 JSON 的 Infinity 和 NaN。
 	['" \\x12', " \\x12"],
 	["I", undefined],
 	["-I", undefined],
 	["N", undefined],
 ];
 
-// Vercel AI SDK fixJson (Apache-2.0, https://github.com/vercel/ai/blob/main/packages/ai/src/util/fix-json.test.ts):
-// the expected values are JSON.parse() of its repaired texts.
+// Vercel AI SDK 的 fixJson 测试集（Apache-2.0）。将修复后的文本传给 JSON.parse() 得到预期值。
+// https://github.com/vercel/ai/blob/main/packages/ai/src/util/fix-json.test.ts
 const FIX_JSON_VECTORS: readonly Vector[] = [
 	["", undefined],
 	["nul", null],
@@ -499,7 +498,7 @@ const FIX_JSON_VECTORS: readonly Vector[] = [
 		{ a: [{ a1: "v1", a2: "v2", a3: "v3" }], b: [{ b1: "n" }] },
 	],
 	['{"type":"div","children":[{"type":"Card","props":{}', { type: "div", children: [{ type: "Card", props: {} }] }],
-	// Difference: fixJson completes `12.` to 12; like parseStreamingJson, a number cut after its dot is omitted.
+	// fixJson 会将 12. 补全为 12。本实现沿用 parseStreamingJson 的行为，省略在小数点后截断的数字。
 	["12.", undefined],
 	["12.e", undefined],
 ];
@@ -532,7 +531,7 @@ describe("StreamingJsonParser ported test vectors", () => {
 	});
 });
 
-/** Asserts `value` is plain, finite JSON data: what consumers such as Durable's strict JSON copy accept. */
+/** 断言 `value` 是只含有限数值的普通 JSON 数据，符合 Durable 的严格 JSON 复制等调用方要求。 */
 function expectJson(value: JsonValue | undefined, label: string): void {
 	if (value === undefined || value === null || typeof value === "string" || typeof value === "boolean") return;
 	if (typeof value === "number") {
@@ -572,7 +571,7 @@ describe("StreamingJsonParser malformed text", () => {
 					expectJson(snapshot, text);
 					expect(snapshot).toEqual(copy);
 				}
-				// Every chunk size reads malformed text the same way.
+				// 不同分片大小下，对格式错误文本的解析结果必须相同。
 				expect(steps.at(-1)?.snapshot, text).toEqual(finalSnapshot(text));
 			}
 		}
@@ -598,19 +597,19 @@ describe("StreamingJsonParser malformed text", () => {
 			}
 			const corrupted = characters.join("");
 			for (const { snapshot } of stream(corrupted, random(read32(corrupted)))) expectJson(snapshot, corrupted);
-			// The changes keep a copy equal to the parser's own value, malformed or not.
+			// 无论文本是否合规，应用各次变更后的副本都应与解析器当前值相同。
 			const parser = new StreamingJsonParser();
 			const mirror = new Mirror();
 			for (let index = 0; index < corrupted.length; index += 4)
 				mirror.apply(parser.append(corrupted.slice(index, index + 4)));
-			// A space ends a number or literal at the end, which snapshots show and changes do not report yet.
+			// 追加空格以结束末尾的数字或字面量，此前它们已出现在快照中，但尚未作为变更报告。
 			mirror.apply(parser.append(" "));
 			expect(mirror.value, corrupted).toEqual(parser.snapshot());
 		}
 	});
 });
 
-/** A copy of a value kept current by applying the parser's changes, as a writer such as Durable keeps one. */
+/** 模拟 Durable 等写入方，通过应用解析器的变更保持副本同步。 */
 class Mirror {
 	value: JsonValue | undefined = undefined;
 
@@ -632,7 +631,7 @@ class Mirror {
 	}
 }
 
-/** Feed `text` in pieces into a parser and a mirror of its changes; checks the mirror after each piece. */
+/** 分片传入 `text`，同步应用变更并在每个分片后检查副本。 */
 function mirrorStream(text: string, size: number | Random): Mirror {
 	const parser = new StreamingJsonParser();
 	const mirror = new Mirror();
@@ -640,7 +639,7 @@ function mirrorStream(text: string, size: number | Random): Mirror {
 		const length = typeof size === "number" ? size : 1 + Math.floor(size() * 12);
 		mirror.apply(parser.append(text.slice(index, index + length)));
 		index += length;
-		// Changes leave out unterminated numbers and literals, which snapshots show.
+		// 变更暂不包含尚未结束的数字和字面量，快照则会显示。
 		expect(mirror.value, JSON.stringify(text.slice(0, index))).toEqual(
 			referenceSnapshot(text.slice(0, index), { pendingScalars: false }),
 		);
@@ -714,7 +713,7 @@ describe("StreamingJsonParser changes", () => {
 		for (let index = 0; index < text.length; index += 3) mirror.apply(parser.append(text.slice(index, index + 3)));
 		expect(mirror.value).toEqual(JSON.parse(text));
 		const changes = new StreamingJsonParser().append(text);
-		// The containers down to path length 32, then the one at length 32 again, whole, as it closes.
+		// 逐层报告至路径长度为 32 的容器，待其闭合时再一次性报告其完整值。
 		expect(changes).toHaveLength(34);
 		const last = changes.at(-1)!;
 		expect(last.kind === "set" && last.path.length).toBe(32);
@@ -738,7 +737,7 @@ describe("StreamingJsonParser cost", () => {
 		(_, line) => `const line${line} = "value ${line}"; // \\ done\n`,
 	).join("");
 
-	/** `write`-style arguments with `size` characters of file content, streamed in 32-character deltas. */
+	/** 模拟 `write` 参数，文件内容长 `size` 个字符，每次流式传输 32 个字符。 */
 	const writeArguments = (size: number) => JSON.stringify({ path: "/src/file.ts", content: content.slice(0, size) });
 
 	async function streamAllocation(text: string, delta: number): Promise<number> {
@@ -754,9 +753,9 @@ describe("StreamingJsonParser cost", () => {
 		const large = writeArguments(500_000);
 		const smallBytes = await streamAllocation(small, 32);
 		const largeBytes = await streamAllocation(large, 32);
-		// Measured about 15 bytes per character; re-parsing the accumulated text cost about 1 MB per character.
+		// 实测每字符约分配 15 字节，重复解析累计文本时每字符约分配 1 MB。
 		expect(largeBytes / large.length).toBeLessThan(200);
-		// Ten times the text: linear growth is about 10x, quadratic about 100x.
+		// 文本长度扩大 10 倍时，线性增长约为 10 倍，平方增长约为 100 倍。
 		expect(largeBytes / smallBytes).toBeLessThan(20);
 	});
 
@@ -774,7 +773,7 @@ describe("StreamingJsonParser cost", () => {
 		for (let index = 0; index < large.length; index += 16) {
 			parser.append(large.slice(index, index + 16));
 			const items = (parser.snapshot() as { items?: number[] } | undefined)?.items ?? [];
-			// The preview only moves forward.
+			// 预览只能向前推进。
 			expect(items.length).toBeGreaterThanOrEqual(shown);
 			shown = items.length;
 		}

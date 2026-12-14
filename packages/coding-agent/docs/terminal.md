@@ -1,40 +1,40 @@
-# Interactive terminal
+# 交互终端
 
-Run `./pi-test.sh` or `.\pi-test.ps1` from the repository root after [configuring a model](configuration.md). With no prompt and all three streams connected to a terminal, Pi opens a full-screen editor. Use `--plain` to keep the line prompt. A positional prompt, `-p`, redirected streams or `TERM=dumb` also bypass the full-screen interface.
+[配置模型](configuration.md)后，在仓库根目录运行 `./pi-test.sh` 或 `.\pi-test.ps1`。如果没有传入提示词，且标准输入、标准输出和标准错误都连接到终端，Pi 会打开全屏编辑器。使用 `--plain` 可保留逐行输入方式。直接传入提示词、使用 `-p`、重定向任意标准流或设置 `TERM=dumb` 时，Pi 也会跳过全屏界面。
 
-## Work on code
+## 处理代码任务
 
-1. Type `/help` to see commands and keys. Use Tab to complete a command or file. Use the arrow keys and Enter to choose from a list.
-2. Try `Review @README.md and compare it with @packages/coding-agent/README.md`. Enter submits the task. Ctrl+J adds a line. Shift+Enter also works when your terminal distinguishes it from Enter.
-3. Watch the reply stream as Markdown. Code fences have basic highlighting. Pi displays thinking text only when the provider returns it unredacted. Tool calls show their key arguments, progress when available, elapsed time and a result preview. Successful edits include a colored diff.
-4. While the model is working, submit plain text to steer the next turn. Wait for the task to finish before sending file references or running commands. Ctrl+C interrupts a running task. When idle, it clears the draft or exits if the editor is empty.
-5. Run `/diff` or `/diff packages/coding-agent` to inspect local changes. Page Up and Page Down scroll. Esc closes the panel or cancels a selection. Use ↑ and ↓ in the editor for input history.
+1. 输入 `/help` 查看命令和快捷键。按 Tab 补全命令或文件名，用方向键选择列表项，按 Enter 确认。
+2. 尝试输入 `请对比 @README.md 和 @packages/coding-agent/README.md 的说明`。按 Enter 提交，按 Ctrl+J 换行。如果终端可以区分 Shift+Enter 和 Enter，也可以按 Shift+Enter 换行。
+3. 回复会以 Markdown 格式流式显示，代码块支持基本语法高亮。只有提供商返回未隐藏的思考文本时，界面才会显示它。工具调用会展示主要参数、可用的进度信息、耗时和结果预览。成功执行编辑后会显示彩色差异。
+4. 模型工作时，可提交纯文本补充指令，引导下一轮操作。引用文件或执行命令前需等待当前任务结束。按 Ctrl+C 中断任务。空闲时，Ctrl+C 会清空草稿，编辑器为空时则退出。
+5. 使用 `/diff` 或 `/diff packages/coding-agent` 查看本地改动。按 Page Up 和 Page Down 滚动，按 Esc 关闭面板或取消选择。编辑器中按 ↑ 和 ↓ 可浏览输入历史。
 
-## File references
+## 引用文件
 
-Begin a reference at the start of the input or after whitespace. Use `@"src/file name.ts"` for spaces. With `fd` available, Pi searches recursively for suggestions. Otherwise complete one directory at a time.
+在输入开头或空白字符后使用 `@路径`。路径含空格时写成 `@"src/file name.ts"`。系统中有 `fd` 时，Pi 会递归查找补全候选项，否则逐级补全目录。
 
-Each prompt can attach up to 16 distinct regular UTF-8 text files totaling 128 KiB. Paths must resolve inside the working directory, including after following symlinks. For larger files, ask the agent to read a range. If a reference fails, correct the draft and submit again.
+每次最多引用 16 个不同的普通 UTF-8 文本文件，总大小不得超过 128 KiB。文件的真实路径必须位于工作目录内，符号链接的目标也受此限制。对于较大的文件，可要求智能体读取指定范围。如果引用失败，请修正草稿后重新提交。
 
-The file contents go to the model and are recorded in persisted sessions. Review paths before sending. Plain mode, pipes and single prompts pass `@file` literally.
+提交时，文件全文会发送给模型，并写入持久化会话。发送前请检查路径。纯文本模式、管道和单次请求会原样传递 `@文件名`。
 
-## Commands
+## 命令
 
-| Command | Behavior |
+| 命令 | 功能 |
 | --- | --- |
-| `/help` | Show commands and shortcuts. |
-| `/model [provider/id]` | Choose an available model or switch directly. |
-| `/thinking [level]` | Choose a level supported by the current model. |
-| `/new` | Start a fresh session with the current model and thinking level. |
-| `/resume [file.jsonl]` | Select a saved session for this directory or open an existing file by path. |
-| `/clear` | Clear the display. The conversation and session file remain intact. |
-| `/compact` | Ask the current model to [summarize older messages](compaction.md). This can incur charges. |
-| `/context` | Show the estimated context size and model limit. |
-| `/usage` | Show session token counts and costs grouped by model, tools and summaries. |
-| `/status` | Show the active model, working directory, session file, tools and usage. |
-| `/diff [path]` | View tracked changes and untracked names under the current directory or a literal path. |
-| `/exit` | Interrupt any active request and leave the terminal. |
+| `/help` | 显示命令和快捷键。 |
+| `/model [provider/id]` | 从列表选择可用模型，或按完整标识直接切换。 |
+| `/thinking [level]` | 选择当前模型支持的思考级别。 |
+| `/new` | 保留当前模型和思考级别，开启新会话。 |
+| `/resume [file.jsonl]` | 选择当前目录的已保存会话，或按路径打开已有文件。 |
+| `/clear` | 清空显示内容，保留对话上下文和会话文件。 |
+| `/compact` | 请求当前模型[总结早期消息](compaction.md)，可能产生费用。 |
+| `/context` | 显示估算的上下文大小和模型上限。 |
+| `/usage` | 显示会话的令牌用量和费用，按模型以及工具与摘要分组。 |
+| `/status` | 显示当前模型、工作目录、会话文件、工具和用量。 |
+| `/diff [path]` | 查看当前目录或指定路径下已跟踪文件的改动和未跟踪文件名。路径按字面量处理。 |
+| `/exit` | 中断正在执行的请求并退出终端。 |
 
-The diff panel reads Git locally. It combines staged and unstaged changes against HEAD and lists up to 40 untracked paths without reading their contents. Each Git call has a 2 MiB output limit. Narrow the path if necessary. The panel never sends the diff to the model.
+差异面板在本地读取 Git 输出，合并显示相对于 HEAD 的已暂存和未暂存改动。未跟踪文件只列出路径，最多 40 条，不读取文件内容。每次调用 Git 的输出上限为 2 MiB，必要时请缩小路径范围。面板不会将差异发送给模型。
 
-The footer shows the estimated context percentage and cumulative usage. Cost depends on provider reporting and configured prices. Missing price information can produce a zero estimate.
+底栏显示估算的上下文占用百分比和累计用量。费用取决于提供商返回的数据和配置的单价。缺少价格信息时，估算费用可能显示为零。

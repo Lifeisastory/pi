@@ -1,21 +1,24 @@
 import { questionTerminal } from "../utils/terminal-question.ts";
 
-/** Output shared by the terminal authentication commands. */
+/** 终端认证命令共用的输出接口。 */
 export interface AuthOutput {
 	write(line: string): void;
 	error(line: string): void;
 }
 
-/** Line-based terminal I/O for `pi auth login`. Prompts reject when `signal` aborts. */
+/** `pi auth login` 使用的逐行终端输入输出接口。`signal` 触发中止时，等待输入的操作以拒绝结束。 */
 export interface LoginTerminal extends AuthOutput {
-	/** Whether stdin and stdout are a terminal; login prompts need one. */
+	/** 标准输入和标准输出是否都连接到终端。交互式登录需要此条件。 */
 	interactive: boolean;
 	question(message: string, signal: AbortSignal): Promise<string>;
-	/** Read a line without echoing it. */
+	/** 读取一行，输入时不回显。 */
 	secret(message: string, signal: AbortSignal): Promise<string>;
 }
 
-/** Terminal I/O on stdin and stdout. `onInterrupt` runs on Ctrl+C or EOF in a question, or Ctrl+C in a secret. */
+/**
+ * 使用标准输入和标准输出。普通提问时按 Ctrl+C 或遇到 EOF，或者输入密钥时按 Ctrl+C，
+ * 都会触发 `onInterrupt`。
+ */
 export function createProcessLoginTerminal(onInterrupt: () => void): LoginTerminal {
 	return {
 		interactive: process.stdin.isTTY === true && process.stdout.isTTY === true,
@@ -47,7 +50,7 @@ function readSecret(message: string, signal: AbortSignal, onInterrupt: () => voi
 		};
 		const onData = (data: Buffer) => {
 			const chunk = data.toString("utf8");
-			// Ignore escape sequences such as arrow keys.
+			// 忽略方向键等按键产生的转义序列。
 			if (chunk.startsWith("\u001b")) return;
 			for (const char of chunk) {
 				if (char === "\r" || char === "\n") {

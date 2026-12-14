@@ -40,7 +40,7 @@ interface ReplySpec {
 	thinking?: string;
 	toolCalls?: Array<{ id: string; name: string; input: Record<string, unknown> }>;
 	stopReason?: string;
-	/** Event to emit instead of finishing normally. */
+	/** 替代正常结束操作发出的事件。 */
 	end?: "error_event" | "no_message_stop";
 }
 
@@ -122,15 +122,15 @@ type Responder = (request: CapturedRequest) => Response;
 
 let sessionCounter = 0;
 
-/** The fields Anthropic requires to stay the same within a thread (observed live). */
+/** 实测 Anthropic 要求在线程内保持不变的字段。 */
 function fingerprint({ body, betas }: CapturedRequest): string {
 	const { model, thinking, output_config, tool_choice, fallbacks } = body;
 	return JSON.stringify([model, thinking, output_config, tool_choice, fallbacks !== undefined, betas]);
 }
 
 /**
- * Fake Anthropic endpoint: records request bodies and beta lists, and answers from a queue or with a
- * plain reply. Like the real server, it rejects a `continue` whose fixed fields differ from the thread's.
+ * 模拟 Anthropic 端点，记录请求体和测试功能列表，按队列或普通文本回复。
+ * 与真实服务端一样，当 `continue` 中的固定字段与线程不同时拒绝请求。
  */
 function harness() {
 	const requests: CapturedRequest[] = [];
@@ -209,7 +209,7 @@ async function turn(
 	return stream(input.model ?? baseModel, context, { ...h.options, ...input.options }).result();
 }
 
-/** Runs one turn and appends the reply to the conversation. */
+/** 执行一轮并将回复追加到对话中。 */
 async function say(
 	h: ReturnType<typeof harness>,
 	messages: Message[],
@@ -244,8 +244,7 @@ describe("Anthropic message threads", () => {
 		expect(next.body.thread).toEqual({ type: "continue", previous_message_id: "msg_1" });
 		expect(next.body).not.toHaveProperty("system");
 		expect(next.body).not.toHaveProperty("tools");
-		// The first user message had string content turned into a cached block on request 1,
-		// and plain string content on request 2; the cache marker moved to the new message.
+		// 第一条用户消息在请求 1 中由字符串转换为带缓存标记的内容块。请求 2 中标记移至新消息，原消息又以纯字符串发送。
 		expect(create.body.messages[0].content).toEqual([
 			{ type: "text", text: "first", cache_control: { type: "ephemeral" } },
 		]);
@@ -401,7 +400,7 @@ describe("Anthropic message threads", () => {
 		await say(h, messages);
 		const later = h.requests[3];
 		expect(later.body).not.toHaveProperty("thread");
-		// The resend was accepted with the threads beta, so the beta list stays the same.
+		// 重发时线程测试功能已获接受，因此保留原测试功能列表。
 		expect(later.betas).toEqual(h.requests[0].betas);
 	});
 
@@ -438,7 +437,7 @@ describe("Anthropic message threads", () => {
 		expect(h.requests).toHaveLength(2);
 		expect(failed.diagnostics).toBeUndefined();
 
-		// Threads stay on: after a fix such as compaction, the next request starts a new thread.
+		// 继续启用线程。压缩等修复操作完成后，下次请求新建线程。
 		await turn(h, messages);
 		expect(threadOf(h.requests[2])).toEqual({ type: "create" });
 	});

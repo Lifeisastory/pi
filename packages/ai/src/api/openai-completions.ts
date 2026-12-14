@@ -1,3 +1,5 @@
+// 适配 OpenAI Chat Completions 及兼容端点，统一处理不同提供商的推理字段、工具调用和用量统计。
+
 import OpenAI from "openai";
 import type {
 	ChatCompletionAssistantMessageParam,
@@ -92,9 +94,8 @@ import {
 import { transformMessages } from "./transform-messages.ts";
 
 /**
- * Check if conversation messages contain tool calls or tool results.
- * This is needed because Anthropic (via proxy) requires the tools param
- * to be present when messages include tool_calls or tool role messages.
+ * 检查消息中是否存在工具调用或工具结果。通过代理调用 Anthropic 时，若消息含 tool_calls 或工具角色，
+ * 必须提供 tools 参数。
  */
 function hasHeader(headers: ProviderHeaders | undefined, name: string): boolean {
 	if (!headers) return false;
@@ -144,7 +145,9 @@ function isImageContentBlock(block: { type: string }): block is ImageContent {
 export interface OpenAICompletionsOptions extends StreamOptions {
 	toolChoice?: OpenAI.Chat.Completions.ChatCompletionToolChoiceOption;
 	reasoningEffort?: "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
-	/** Token budgets per thinking level. Used when `compat.thinkingTokenBudgetField` or `compat.supportsThinkingTokenBudget` is set, or by `{ "$var": "thinking.budget" }`. */
+	/**
+	 * 各思考级别的 token 预算，供 `compat.thinkingTokenBudgetField`、`compat.supportsThinkingTokenBudget` 或 `{ "$var": "thinking.budget" }` 使用。
+	 */
 	thinkingBudgets?: ThinkingBudgets;
 }
 
@@ -209,6 +212,7 @@ function resolveCacheRetention(cacheRetention?: CacheRetention, env?: ProviderEn
 	return "short";
 }
 
+/** 将提供商返回的分片逐项合并，统一发送正文、思考和工具调用事件，最终保留停止原因与用量。 */
 export const stream: StreamFunction<"openai-completions", OpenAICompletionsOptions> = (
 	model: Model<"openai-completions">,
 	context: TranscriptContext,
@@ -236,14 +240,13 @@ export const stream: StreamFunction<"openai-completions", OpenAICompletionsOptio
 			timestamp: Date.now(),
 		};
 
-		// `reasoning_details` and `reasoning_opaque` are replay metadata, not user-visible stream deltas.
-		// Keep them in memory during streaming and serialize once when the block is finalized.
+		// reasoning_details 和 reasoning_opaque 仅供回放，流式接收时保留在内存中，内容块结束时统一序列化，
+		// 避免作为增量展示。
 		let streamedReasoningDetails: OpenAIReasoningDetail[] | undefined;
 		let streamedReasoningField: OpenAICompletionsReasoningField | undefined;
-		// Copilot sends one opaque value per reasoning segment; like its VS Code client, the latest one is
-		// replayed with the concatenated reasoning text.
+		// Copilot 每段推理发送一个不透明状态。与 VS Code 客户端一致，将最新状态与拼接的推理文本一起回放。
 		let streamedReasoningOpaque: string | undefined;
-		// Without either, the block keeps the reasoning field name it was created with.
+		// 两者均缺失时，保留创建思考块时使用的推理字段名。
 		const applyStreamedReplayData = (block: ThinkingContent): void => {
 			if (streamedReasoningDetails !== undefined) {
 				block.thinkingSignature = encodeThinkingSignature({ kind: "details", details: streamedReasoningDetails });
@@ -303,8 +306,7 @@ export const stream: StreamFunction<"openai-completions", OpenAICompletionsOptio
 			await options?.onResponse?.({ status: response.status, headers: headersToRecord(response.headers) }, model);
 			stream.push({ type: "start", partial: output });
 
-			// Stream state of a tool call, kept off the content block so it never reaches partials: JSON arguments, or
-			// the input of a grammar (custom) tool.
+			// 工具调用的流状态包含 JSON 参数或自定义语法工具的输入。单独保存，避免临时状态出现在增量内容块中。
 			type ToolCallInput =
 				| { readonly kind: "json"; readonly arguments: ToolCallArgumentsStream }
 				| { readonly kind: "custom"; readonly property: string; readonly buffer: GrammarToolInputJsonBuffer };
@@ -322,9 +324,8 @@ export const stream: StreamFunction<"openai-completions", OpenAICompletionsOptio
 			let thinkingBlock: ThinkingContent | null = null;
 			let hasFinishReason = false;
 			const isOpenRouter = isOpenRouterModel(model);
-			// OpenRouter's native_finish_reason, only ever set for OpenRouter models, so the checks on it below
-			// are OpenRouter-only. Kept across chunks so a trailing chunk that repeats finish_reason without it
-			// does not drop it.
+			// 仅 OpenRouter 模型设置 native_finish_reason，以下相关检查也仅针对它。跨分片保留该值，
+			// 防止末尾分片仅重复 finish_reason 时丢失。
 			let nativeFinishReason: string | undefined;
 			const toolCallBlocksByIndex = new Map<number, ToolCall>();
 			const toolCallBlocksById = new Map<string, ToolCall>();
@@ -408,8 +409,7 @@ export const stream: StreamFunction<"openai-completions", OpenAICompletionsOptio
 					block = toolCallBlocksById.get(toolCall.id);
 				}
 				if (!block) {
-					// Note: the "input" fallback here should/must not be taken.  in case the LLM makes up
-					// a tool we don't knwo about, we at least have a place to stash our stuff.
+					// 通常不会回退到 input。模型虚构未知工具时，用该字段保存其输入。
 					const customInputProperty =
 						toolCall.custom && !toolCall.function ? (grammarToolInputProperties.get(name) ?? "input") : undefined;
 					block = {
@@ -461,8 +461,7 @@ export const stream: StreamFunction<"openai-completions", OpenAICompletionsOptio
 				await options?.onProviderStreamEvent?.(chunk, model);
 				if (!chunk || typeof chunk !== "object") continue;
 
-				// OpenAI documents ChatCompletionChunk.id as the unique chat completion identifier,
-				// and each chunk in a streamed completion carries the same id.
+				// 根据 OpenAI 文档，ChatCompletionChunk.id 唯一标识一次对话补全，同一流的所有分片共享该 ID。
 				output.responseId ||= chunk.id;
 				if (typeof chunk.model === "string" && chunk.model.length > 0 && chunk.model !== model.id) {
 					output.responseModel ||= chunk.model;
@@ -474,8 +473,7 @@ export const stream: StreamFunction<"openai-completions", OpenAICompletionsOptio
 				const choice = Array.isArray(chunk.choices) ? chunk.choices[0] : undefined;
 				if (!choice) continue;
 
-				// Fallback: some providers (e.g., Moonshot) return usage
-				// in choice.usage instead of the standard chunk.usage
+				// 部分提供商（如 Moonshot）将用量放在 choice.usage 中，标准字段 chunk.usage 缺失时从这里读取。
 				if (!chunk.usage && (choice as any).usage) {
 					output.usage = parseChunkUsage((choice as any).usage, model);
 				}
@@ -498,12 +496,9 @@ export const stream: StreamFunction<"openai-completions", OpenAICompletionsOptio
 				}
 
 				if (choice.delta) {
-					// Handle reasoning before content: some proxies (e.g. LiteLLM) aggregate reasoning and
-					// answer into one delta, and the thinking block must precede the text block.
-					// Some endpoints return reasoning in reasoning_content (llama.cpp),
-					// or reasoning (other openai compatible endpoints)
-					// Use the first non-empty reasoning field to avoid duplication
-					// (e.g., chutes.ai returns both reasoning_content and reasoning with same content)
+					// 先处理推理再处理正文。部分代理（如 LiteLLM）在同一增量中返回两者，思考块必须在文本块之前。
+					// llama.cpp 使用 reasoning_content，其他兼容端点可能使用 reasoning。只取首个非空字段，
+					// 避免 chutes.ai 等同时返回两者时重复。
 					const deltaFields = choice.delta as Record<string, unknown>;
 					let foundReasoningField: OpenAICompletionsReasoningField | null = null;
 					for (const field of OPENAI_COMPLETIONS_REASONING_FIELDS) {
@@ -631,10 +626,9 @@ export const stream: StreamFunction<"openai-completions", OpenAICompletionsOptio
 			}
 			output.stopReason = options?.signal?.aborted ? "aborted" : "error";
 			output.errorMessage = formatProviderError(normalizeProviderError(error));
-			// Some providers via OpenRouter give additional information in this field.
-			// normalizeProviderError already stringifies the parsed body (error.error)
-			// into errorMessage, so only append the raw metadata when it is not already
-			// present to avoid double-printing it.
+			// 部分通过 OpenRouter 接入的提供商在此附加信息。
+			// normalizeProviderError 已将 error.error 序列化至 errorMessage，
+			// 仅在其中没有原始元数据时追加，避免重复显示。
 			const rawMetadata = (error as any)?.error?.metadata?.raw;
 			if (rawMetadata && !output.errorMessage.includes(String(rawMetadata))) {
 				output.errorMessage += `\n${rawMetadata}`;
@@ -691,7 +685,7 @@ function createClient(
 		}
 	}
 
-	// Merge options headers last so they can override defaults
+	// 最后合并调用方指定的请求头，以便覆盖默认值。
 	if (optionsHeaders) {
 		Object.assign(headers, optionsHeaders);
 	}
@@ -754,7 +748,7 @@ function buildParams(
 
 	if (options?.maxTokens) {
 		if (compat.maxTokensField === "max_tokens") {
-			// Deprecated by OpenAI, but some OpenAI-compatible providers only accept max_tokens.
+			// OpenAI 已弃用 max_tokens，但部分兼容提供商只接受此字段。
 			(params as { max_tokens?: number }).max_tokens = options.maxTokens;
 		} else {
 			params.max_completion_tokens = options.maxTokens;
@@ -848,7 +842,7 @@ function buildParams(
 				model.thinkingLevelMap?.[options.reasoningEffort] ?? options.reasoningEffort;
 		}
 	} else if (compat.thinkingFormat === "openrouter" && model.reasoning) {
-		// OpenRouter normalizes reasoning across providers via a nested reasoning object.
+		// OpenRouter 通过嵌套的 reasoning 对象统一各提供商的推理配置。
 		const openRouterParams = params as typeof params & { reasoning?: { effort?: string } };
 		if (options?.reasoningEffort) {
 			openRouterParams.reasoning = {
@@ -874,7 +868,7 @@ function buildParams(
 			stringThinkingParams.thinking = model.thinkingLevelMap?.off ?? "none";
 		}
 	} else if (options?.reasoningEffort && model.reasoning && compat.supportsReasoningEffort) {
-		// OpenAI-style reasoning_effort
+		// OpenAI 风格的 reasoning_effort。
 		(params as any).reasoning_effort = model.thinkingLevelMap?.[options.reasoningEffort] ?? options.reasoningEffort;
 	} else if (!options?.reasoningEffort && model.reasoning && compat.supportsReasoningEffort) {
 		const offValue = model.thinkingLevelMap?.off;
@@ -883,20 +877,18 @@ function buildParams(
 		}
 	}
 
-	// Cap reasoning with a top-level budget field. Independent of thinkingFormat: the
-	// same server can serve zai, qwen or chat-template models. Reasoning and the answer
-	// share max_tokens here, so an uncapped reasoning phase can consume the whole
-	// response and leave no answer and no tool call.
+	// 使用顶层预算字段限制推理量。它独立于 thinkingFormat，同一服务端可同时提供 zai、qwen 和 chat-template 模型。
+	// 推理和回答共享 max_tokens，不限量的推理可能耗尽整个额度，导致既无回答也无工具调用。
 	if (thinkingTokenBudgetField && thinkingBudget !== undefined) {
 		Object.assign(params, { [thinkingTokenBudgetField]: thinkingBudget });
 	}
 
-	// OpenRouter provider routing preferences
+	// OpenRouter 的提供商路由偏好。
 	if (model.compat?.openRouterRouting) {
 		(params as any).provider = model.compat.openRouterRouting;
 	}
 
-	// Vercel AI Gateway provider routing preferences
+	// Vercel AI Gateway 的提供商路由偏好。
 	if (model.compat?.vercelGatewayRouting) {
 		const routing = model.compat.vercelGatewayRouting;
 		if (routing.only || routing.order) {
@@ -907,7 +899,7 @@ function buildParams(
 		}
 	}
 
-	// Last so model and request sampling parameters override named request fields.
+	// 最后应用模型和请求的采样参数，使其能覆盖同名请求字段。
 	const samplingParams = resolveSamplingParams(model, options?.reasoningEffort ?? "off", options?.samplingParams);
 	if (samplingParams) {
 		Object.assign(params, samplingParams);
@@ -1107,15 +1099,12 @@ export function convertMessages(
 	const params: ChatCompletionMessageParam[] = [];
 
 	const normalizeToolCallId = (id: string): string => {
-		// Handle pipe-separated IDs from OpenAI Responses API
-		// Format: {call_id}|{id} where {id} can be 400+ chars with special chars (+, /, =)
-		// These come from providers like github-copilot, openai-codex, opencode
-		// Extract just the call_id part and normalize it
-		// Multiple tool calls in the same turn can share call_id but differ by item_id.
-		// Preserve item-level uniqueness when replaying into Chat Completions, which
-		// requires distinct tool call ids.
+		// 处理 OpenAI Responses API 中以竖线分隔的 `{call_id}|{id}`。后者可能超过 400 个字符，
+		// 并包含 +、/、= 等特殊字符，常见于 github-copilot、openai-codex、opencode。
+		// 提取并规范化 call_id。同一轮的多次工具调用可能共用 call_id 而 item_id 不同。
+		// 回放至 Chat Completions 时必须保证每个调用的 ID 唯一。
 		if (id.includes("|")) {
-			// Sanitize to allowed chars and truncate to 40 chars (OpenAI limit)
+			// 只保留允许的字符，并按 OpenAI 限制截断至 40 个字符。
 			const separatorIndex = id.indexOf("|");
 			const callId = id.slice(0, separatorIndex).replace(/[^a-zA-Z0-9_-]/g, "_");
 			const itemId = id.slice(separatorIndex + 1).replace(/[^a-zA-Z0-9_-]/g, "_");
@@ -1146,8 +1135,7 @@ export function convertMessages(
 
 	for (let i = 0; i < transformedMessages.length; i++) {
 		const msg = transformedMessages[i];
-		// Some providers don't allow user messages directly after tool results
-		// Insert a synthetic assistant message to bridge the gap
+		// 部分提供商不允许工具结果后紧接用户消息，在中间插入一条合成的助手消息。
 		if (compat.requiresAssistantAfterToolResult && lastRole === "toolResult" && msg.role === "user") {
 			params.push({
 				role: "assistant",
@@ -1156,7 +1144,7 @@ export function convertMessages(
 		}
 
 		if (msg.role === "system") {
-			// transformMessages keeps system messages in order, so their position matches the transcript.
+			// transformMessages 保留系统消息的顺序，使其位置与会话记录一致。
 			const addedTools = systemIndex++ >= transcriptTools.foldedSystemMessages ? (msg.toolsAdded ?? []) : [];
 			if (addedTools.length > 0) {
 				const kimiToolMessage: KimiToolSystemMessageParam = {
@@ -1200,7 +1188,7 @@ export function convertMessages(
 				});
 			}
 		} else if (msg.role === "assistant") {
-			// Some providers don't accept null content, use empty string instead
+			// 部分提供商不接受 null 内容，改用空字符串。
 			const assistantMsg: ChatCompletionAssistantMessageParamWithReasoning = {
 				role: "assistant",
 				content: compat.requiresAssistantAfterToolResult || compat.requiresNonNullAssistantContent ? "" : null,
@@ -1225,22 +1213,19 @@ export function convertMessages(
 			const nonEmptyThinkingBlocks = thinkingBlocks.filter((block) => block.thinking.trim().length > 0);
 			if (nonEmptyThinkingBlocks.length > 0) {
 				if (compat.requiresThinkingAsText) {
-					// Convert thinking blocks to plain text (no tags to avoid model mimicking them)
+					// 将思考块转换成纯文本，省略标签以免模型模仿。
 					const thinkingText = nonEmptyThinkingBlocks
 						.map((block) => sanitizeSurrogates(block.thinking))
 						.join("\n\n");
 					assistantMsg.content = [{ type: "text", text: thinkingText }, ...assistantTextParts];
 				} else {
-					// Always send assistant content as a plain string (OpenAI Chat Completions
-					// API standard format). Sending as an array of {type:"text", text:"..."}
-					// objects is non-standard and causes some models (e.g. DeepSeek V3.2 via
-					// NVIDIA NIM) to mirror the content-block structure literally in their
-					// output, producing recursive nesting like [{'type':'text','text':'[{...}]'}].
+					// 按 OpenAI Chat Completions 标准格式，始终以纯字符串发送助手正文。
+					// 发送文本对象数组会让部分模型（如经 NVIDIA NIM 调用的 DeepSeek V3.2）直接模仿内容块结构，引起递归嵌套。
 					if (assistantText.length > 0) {
 						assistantMsg.content = assistantText;
 					}
 
-					// reasoning_details is the structured alternative to a raw reasoning field.
+					// reasoning_details 是原始推理字段的结构化替代形式。
 					if (reasoningReplay?.kind !== "details") {
 						let field = reasoningReplay?.field;
 						if (model.provider === "opencode-go" && field === "reasoning") {
@@ -1252,11 +1237,8 @@ export function convertMessages(
 					}
 				}
 			} else if (assistantText.length > 0) {
-				// Always send assistant content as a plain string (OpenAI Chat Completions
-				// API standard format). Sending as an array of {type:"text", text:"..."}
-				// objects is non-standard and causes some models (e.g. DeepSeek V3.2 via
-				// NVIDIA NIM) to mirror the content-block structure literally in their
-				// output, producing recursive nesting like [{'type':'text','text':'[{...}]'}].
+				// 按 OpenAI Chat Completions 标准格式，始终以纯字符串发送助手正文。
+				// 发送文本对象数组会让部分模型（如经 NVIDIA NIM 调用的 DeepSeek V3.2）直接模仿内容块结构，引起递归嵌套。
 				assistantMsg.content = assistantText;
 			}
 
@@ -1295,10 +1277,8 @@ export function convertMessages(
 			) {
 				assistantMsg.reasoning_content = "";
 			}
-			// Skip assistant messages that have no content and no tool calls.
-			// Some providers require "either content or tool_calls, but not none".
-			// Other providers also don't accept empty assistant messages.
-			// This handles aborted assistant responses that got no content.
+			// 跳过既无内容又无工具调用的助手消息。部分提供商要求至少有 content 或 tool_calls，其他提供商也可能拒绝空消息。
+			// 流提前中断时会出现这种空回复。
 			const content = assistantMsg.content;
 			const hasContent =
 				content !== null &&
@@ -1315,17 +1295,17 @@ export function convertMessages(
 			for (; j < transformedMessages.length && transformedMessages[j].role === "toolResult"; j++) {
 				const toolMsg = transformedMessages[j] as ToolResultMessage;
 
-				// Extract text and image content
+				// 提取文本和图片。
 				const textResult = toolMsg.content
 					.filter(isTextContentBlock)
 					.map((block) => block.text)
 					.join("\n");
 				const hasImages = toolMsg.content.some((c) => c.type === "image");
 
-				// Always send tool result with text (or placeholder if only images)
+				// 工具结果始终包含文本，仅有图片时添加占位文本。
 				const hasText = textResult.trim().length > 0;
 				const toolResultText = hasText ? textResult : hasImages ? "(see attached image)" : "(no tool output)";
-				// Some providers require the 'name' field in tool results
+				// 部分提供商要求工具结果带有 name 字段。
 				const toolResultMsg: ChatCompletionToolMessageParam = {
 					role: "tool",
 					content: sanitizeSurrogates(toolResultText),
@@ -1385,9 +1365,7 @@ export function convertMessages(
 }
 
 /**
- * The reasoning replay data of one assistant message: the first `reasoning_details` (or, for older sessions, the
- * encrypted details on its tool calls), else the latest Copilot `reasoning_opaque`, else the reasoning field of
- * the first thinking block with text.
+ * 助手消息的推理回放数据依次取首个 `reasoning_details`（旧会话取工具调用中的加密详情）、最新的 Copilot `reasoning_opaque`、首个含文本的思考块的推理字段。
  */
 function resolveReasoningReplay(
 	thinkingBlocks: ThinkingContent[],
@@ -1436,7 +1414,7 @@ function convertTools(
 				name: tool.name,
 				description: tool.description,
 				parameters: getJsonSchemaToolParameters(tool, strict) as Record<string, unknown>,
-				// Only include strict if provider supports it. Some reject unknown fields.
+				// 仅在提供商支持时发送 strict，部分提供商会拒绝未知字段。
 				...(compat.supportsStrictMode !== false && { strict: strict ?? false }),
 			},
 		};
@@ -1444,8 +1422,7 @@ function convertTools(
 }
 
 function parseChunkUsage(
-	// OpenRouter adds billing fields to streamed usage at runtime,
-	// although the OpenAI SDK does not type those fields.
+	// OpenRouter 会在流式用量中加入计费字段，OpenAI SDK 未声明这些字段。
 	rawUsage: {
 		prompt_tokens?: number;
 		completion_tokens?: number;
@@ -1462,19 +1439,17 @@ function parseChunkUsage(
 		rawUsage.prompt_tokens_details?.cached_tokens ?? rawUsage.prompt_cache_hit_tokens ?? rawUsage.cached_tokens ?? 0;
 	const cacheWriteTokens = rawUsage.prompt_tokens_details?.cache_write_tokens || 0;
 
-	// Follow documented OpenAI/OpenRouter semantics: cached_tokens is cache-read
-	// tokens (hits). Providers disagree on placement: OpenAI/OpenRouter use
-	// prompt_tokens_details.cached_tokens, DeepSeek uses prompt_cache_hit_tokens,
-	// and Kimi documents top-level usage.cached_tokens on the final usage chunk.
-	// OpenAI does not document or emit cache_write_tokens, but
-	// OpenRouter-compatible providers can include it as a separate write count.
-	// OpenRouter's own provider/tests affirm the separate mapping:
+	// 按照 OpenAI 和 OpenRouter 的约定，cached_tokens 表示缓存读取量（命中数）。
+	// OpenAI 和 OpenRouter 使用 prompt_tokens_details.cached_tokens，
+	// DeepSeek 使用 prompt_cache_hit_tokens，
+	// Kimi 在最后一片中使用 usage.cached_tokens。
+	// OpenAI 未声明或发送 cache_write_tokens，兼容 OpenRouter 的提供商可以单独提供写入量。
+	// OpenRouter 的实现和测试确认了这一映射，DS4 也遵循该约定。若从 cached_tokens 中扣除写入量，
+	// 会低估符合规范的提供商的读取量。
 	// https://github.com/OpenRouterTeam/ai-sdk-provider/pull/409
-	// Do not subtract writes from cached_tokens, otherwise spec-compliant
-	// providers are under-reported. DS4 mirrors this contract too:
 	// https://github.com/antirez/ds4/pull/29
 	const input = Math.max(0, promptTokens - cacheReadTokens - cacheWriteTokens);
-	// OpenAI completion_tokens already includes reasoning_tokens.
+	// OpenAI 的 completion_tokens 已包含 reasoning_tokens。
 	const outputTokens = rawUsage.completion_tokens || 0;
 	const usage: AssistantMessage["usage"] = {
 		input,
@@ -1518,11 +1493,7 @@ function mapStopReason(reason: ChatCompletionChunk.Choice["finish_reason"] | str
 	}
 }
 
-/**
- * Auto-detect compatibility settings from provider name and baseUrl.
- * Used as the base when model.compat is not set; explicit model.compat
- * entries override these detected values.
- */
+/** 根据提供商名称与 baseUrl 推断默认兼容配置，再用 model.compat 中明确指定的值覆盖。 */
 function detectCompat(model: Model<"openai-completions">): ResolvedOpenAICompletionsCompat {
 	const provider = model.provider;
 	const baseUrl = model.baseUrl;
@@ -1570,8 +1541,8 @@ function detectCompat(model: Model<"openai-completions">): ResolvedOpenAIComplet
 		isZai;
 
 	const isGrok = provider === "xai" || baseUrl.includes("api.x.ai");
-	// The developer role is OpenAI's. Other hosts' chat templates often reject it (#10741),
-	// and every host accepts system, so only OpenAI's own API gets developer by default.
+	// developer 是 OpenAI 特有角色，其他服务端的对话模板常拒绝它（#10741）。所有服务端都接受 system，
+	// 因此只对 OpenAI 自有 API 默认使用 developer。
 	const isOpenAI = provider === "openai" || baseUrl.includes("api.openai.com");
 	const cacheControlFormat = provider === "openrouter" && model.id.startsWith("anthropic/") ? "anthropic" : undefined;
 
@@ -1606,7 +1577,7 @@ function detectCompat(model: Model<"openai-completions">): ResolvedOpenAIComplet
 		zaiToolStream: false,
 		supportsThinkingTokenBudget: false,
 		thinkingTokenBudgetField: undefined,
-		// OpenAI compatibility alone does not imply strict JSON-schema tool support.
+		// 兼容 OpenAI 的提供商未必支持严格 JSON Schema 工具。
 		supportsStrictMode: false,
 		supportsOpenAIGrammarTools: false,
 		supportsMidConvoSystemMessages: false,
@@ -1624,10 +1595,7 @@ function detectCompat(model: Model<"openai-completions">): ResolvedOpenAIComplet
 	};
 }
 
-/**
- * Get resolved compatibility settings for a model.
- * Auto-detects from provider/URL then overrides with explicit model.compat.
- */
+/** 先根据提供商和 URL 推断兼容设置，再用显式的 model.compat 覆盖，得到最终配置。 */
 function getCompat(model: Model<"openai-completions">): ResolvedOpenAICompletionsCompat {
 	const detected = detectCompat(model);
 	if (!model.compat) return detected;

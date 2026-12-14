@@ -1,4 +1,4 @@
-// Run Vitest and the Node script tests concurrently, then print the script results.
+// 并发运行 Vitest 和 Node 脚本测试，随后输出脚本测试结果。
 import { spawn } from "node:child_process";
 import { join } from "node:path";
 
@@ -31,7 +31,7 @@ for (const { name, output, code } of buffered) {
 }
 process.exitCode = failed ? 1 : 0;
 
-/** The exit code of `child` once it ended (1 when a signal ended it). */
+/** 返回子进程 `child` 结束时的退出码。因信号结束时返回 1。 */
 function exitCode(child) {
 	return new Promise((resolve) => child.on("close", (code) => resolve(code ?? 1)));
 }

@@ -49,17 +49,16 @@ export interface GrepToolDetails {
 }
 
 /**
- * Pluggable operations for the grep tool.
- * The search itself always runs the local ripgrep; to search a remote system, override the tool's execute().
+ * grep 工具的可替换操作。搜索本身始终使用本地 ripgrep。要远程搜索，请覆盖工具的 execute()。
  */
 export interface GrepOperations {
 	/**
-	 * Check if path is a directory. Throws if path does not exist, with an error whose `code` is `ENOENT`: only then
-	 * does the tool try the path's other spellings (Unicode spaces, macOS screenshot names).
+	 * 检查路径是否指向目录。路径不存在时抛出 `code` 为 `ENOENT` 的错误。
+	 * 只有此时工具才会尝试 Unicode 空格和 macOS 截图文件名等其他拼写。
 	 */
 	isDirectory: (absolutePath: string) => Promise<boolean> | boolean;
 	/**
-	 * @deprecated Ignored. Context lines come directly from ripgrep. Override the tool's execute() for remote search.
+	 * @deprecated 已忽略。上下文行直接来自 ripgrep。要远程搜索，请覆盖工具的 execute()。
 	 */
 	readFile?: (absolutePath: string) => Promise<string> | string;
 }
@@ -70,7 +69,7 @@ const defaultGrepOperations: GrepOperations = {
 
 type RgText = { text?: string; bytes?: string };
 
-/** Decode a ripgrep JSON text field (path or line). Non-UTF-8 data arrives base64-encoded in `bytes`. */
+/** 解码 ripgrep 的 JSON 文本字段（路径或文本行）。非 UTF-8 数据以 Base64 编码存放在 `bytes` 中。 */
 function decodeRgText(data: RgText | undefined): string {
 	if (typeof data?.text === "string") return data.text;
 	if (typeof data?.bytes === "string") return Buffer.from(data.bytes, "base64").toString("utf-8");
@@ -78,7 +77,7 @@ function decodeRgText(data: RgText | undefined): string {
 }
 
 export interface GrepToolOptions {
-	/** Custom operations for grep. Default: local filesystem plus ripgrep */
+	/** grep 的自定义操作，默认使用本地文件系统和 ripgrep。 */
 	operations?: GrepOperations;
 }
 
@@ -128,7 +127,7 @@ export function createGrepTool(
 						fn();
 					}
 				};
-				// Before each step that asks the file system: an abort since the last one rejects and ends the search.
+				// 每次访问文件系统前都检查是否已中止。若已中止则拒绝请求并结束搜索。
 				const stoppedByAbort = (): boolean => {
 					if (!signal?.aborted) return false;
 					settle(() => reject(new Error("Operation aborted")));
@@ -146,8 +145,8 @@ export function createGrepTool(
 						if (stoppedByAbort()) return;
 
 						const ops = customOps ?? defaultGrepOperations;
-						// Custom `isDirectory` rejects with ENOENT for a path that names nothing; the lookup keeps its
-						// answer. Locally the entry is found by lstat and then asked.
+						// 自定义 `isDirectory` 在路径不存在时抛出 ENOENT，查找过程会保留它的检查结果。本地先用 lstat 定位条目，
+						// 再判断是否为目录。
 						const lookup = await findExisting<boolean | "entry" | "link">(
 							readCandidates(searchDir || ".", ctx?.cwd || cwd),
 							customOps ? (candidate) => ops.isDirectory(candidate) : localEntry,
@@ -182,7 +181,7 @@ export function createGrepTool(
 							if (stoppedByAbort()) return;
 						}
 
-						// Clamp so String() never yields exponent notation, which rg rejects.
+						// 限制数值范围，避免 String() 生成 rg 不接受的科学计数法。
 						const contextValue =
 							context && context > 0 ? Math.min(Math.floor(context), Number.MAX_SAFE_INTEGER) : 0;
 						const effectiveLimit = Math.max(1, Math.floor(limit ?? DEFAULT_LIMIT));
@@ -196,18 +195,18 @@ export function createGrepTool(
 							return path.basename(filePath);
 						};
 
-						// --no-config: the tool contract (literal, glob, limit, ...) must not depend on
-						// ambient user config like RIPGREP_CONFIG_PATH. Users can customize via bash or extensions.
+						// --no-config 使字面量匹配、通配模式和条数上限等行为不受 RIPGREP_CONFIG_PATH 等用户配置影响。
+						// 用户仍可直接在 Bash 中自定义搜索。
 						const args: string[] = ["--no-config", "--json", "--line-number", "--color=never", "--hidden"];
 						if (ignoreCase) args.push("--ignore-case");
 						if (literal) args.push("--fixed-strings");
-						// rg never matches a leading "./" ("./src/*.ts" finds nothing), so drop it; "!" negates.
+						// rg 不会匹配起始的 "./"（如 "./src/*.ts"），故将其去掉。保留 "!" 的取反含义。
 						if (glob) args.push("--glob", glob.replace(/^(!?)(?:\.\/)+/, "$1"));
-						// rg emits the surrounding lines as `context` events, so no matched file is ever read here (#9276).
+						// rg 通过 `context` 事件提供周围行，这里无需再次读取匹配的文件（#9276）。
 						if (contextValue > 0) args.push("--context", String(contextValue));
-						// rg roots --glob at its own cwd, so a directory search runs inside searchPath (#11807).
-						// It searches "." because rg canonicalizes its cwd: with an absolute path, a symlinked
-						// searchPath (macOS /tmp) would no longer lie under the glob root.
+						// rg 以自身 cwd 为 --glob 的匹配根目录，因此在 searchPath 内执行目录搜索（#11807）。
+						// 搜索目标使用 "."。rg 会将 cwd 转为真实路径，若传入绝对路径，
+						// 指向符号链接的 searchPath（如 macOS 的 /tmp）可能落在匹配根目录之外。
 						args.push("--", pattern, isDirectory ? "." : searchPath);
 
 						const child = spawn(rgPath, args, {
@@ -242,12 +241,12 @@ export function createGrepTool(
 							stderr += chunk.toString();
 						});
 
-						// Size of the full output, including lines past the byte cap that are counted but not stored.
+						// 完整输出的大小，含超出字节上限后只计数、不存储的行。
 						let outputBytes = 0;
 						let outputLineCount = 0;
 						let lastFile: string | undefined;
-						// Set at the last allowed match. rg still sends that match's trailing context, kept up to
-						// trailingContextEnd, and the limit notice waits for proof of one more match.
+						// 在最后一个允许的匹配处设置。仍接收 rg 随后发来的上下文，最多保留到 trailingContextEnd。只有再见到一个匹配，
+						// 才提示已达到上限。
 						let limitHit = false;
 						let trailingContextEnd = 0;
 						let done = false;
@@ -258,16 +257,15 @@ export function createGrepTool(
 						const pushLine = (filePath: string, lineNumber: number, lineText: string, isMatch: boolean) => {
 							lastFile = filePath;
 							const relativePath = formatPath(filePath);
-							// Strip only the line terminator: a lone CR inside a line is content, as in the read tool.
+							// 只移除行尾换行符。与 read 一样，行内单独的 CR 是正文的一部分。
 							const sanitized = lineText.replace(/\r?\n?$/, "");
-							// Truncate long lines so grep output stays compact.
+							// 截断过长的行，控制 grep 输出长度。
 							const { text: truncatedText, wasTruncated } = truncateLine(sanitized);
 							if (wasTruncated) linesTruncated = true;
 							const line = isMatch
 								? `${relativePath}:${lineNumber}: ${truncatedText}`
 								: `${relativePath}-${lineNumber}- ${truncatedText}`;
-							// Byte truncation below drops everything past the cap, so keep counting but stop storing (#9276).
-							// outputBytes counts a newline after every line; the joined output has one fewer.
+							// 超出字节上限的部分最终会被丢弃，因此只计数、不存储（#9276）。outputBytes 为每行计入换行符，实际拼接后会少一个。
 							if (outputBytes - 1 <= DEFAULT_MAX_BYTES) outputLines.push(line);
 							outputBytes += Buffer.byteLength(line, "utf-8") + 1;
 							outputLineCount++;
@@ -298,9 +296,9 @@ export function createGrepTool(
 								return;
 							}
 							const inWindow = filePath === lastFile && lineNumber <= trailingContextEnd;
-							// A match inside the last match's trailing context is shown as context.
+							// 最后一个匹配后面的上下文里若还有匹配，按上下文行显示。
 							if (inWindow) pushLine(filePath, lineNumber, lineText, false);
-							// Only another match proves that the limit cut results off.
+							// 只有出现额外的匹配，才能确认上限导致结果被截断。
 							if (isMatch) matchLimitReached = true;
 							if (matchLimitReached && !(inWindow && lineNumber < trailingContextEnd)) finish();
 						});
@@ -328,13 +326,13 @@ export function createGrepTool(
 							}
 
 							const rawOutput = outputLines.join("\n");
-							// Apply byte truncation. There is no line limit here because the match limit already capped rows.
+							// 按字节数截断。匹配数量已有上限，无需再单独限制行数。
 							const truncation = truncateHead(rawOutput, { maxLines: Number.MAX_SAFE_INTEGER });
 							truncation.totalLines = outputLineCount;
 							truncation.totalBytes = outputBytes - 1;
 							let output = truncation.content;
 							const details: GrepToolDetails = {};
-							// Build actionable notices for truncation and match limits.
+							// 对输出截断或匹配数超限的情况给出处理建议。
 							const notices: string[] = [];
 							if (matchLimitReached) {
 								notices.push(

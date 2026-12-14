@@ -1,16 +1,16 @@
-# Context compaction
+# 上下文压缩
 
-The coding session checks the context before the first model request and again after tool execution. Compaction is enabled by default. It uses the current model and stream function for additional summary requests, which can incur charges.
+编程会话在首次请求模型前检查上下文，工具执行完毕后再次检查。自动压缩默认开启，会使用当前模型和流式请求函数额外生成摘要，可能产生费用。
 
-In the [terminal](terminal.md), `/context` reports the current estimate. Use `/compact` to request a summary before the threshold, even when automatic compaction is disabled. For short histories Pi can reduce the recent-message budget to find a valid cut. If there is no safe cut, the command leaves the history unchanged. Ctrl+C cancels a pending summary.
+在[交互终端](terminal.md)中输入 `/context` 查看估算值。即使尚未达到阈值或已禁用自动压缩，也可以使用 `/compact` 手动请求摘要。对于较短的会话，Pi 可以降低近期消息的保留预算，寻找合适的切分位置。找不到安全的切分位置时，会话历史保持不变。按 Ctrl+C 可取消正在生成的摘要。
 
-## Configuration
+## 配置
 
-Set global options in `~/.pi/agent/settings.json` or the directory selected by `PI_CODING_AGENT_DIR`. The [SDK](../README.md#sdk) accepts the same options on `createCodingAgent`.
+编辑 `~/.pi/agent/settings.json` 或 `PI_CODING_AGENT_DIR` 指定目录中的全局设置文件。使用 [SDK](../README.md#sdk) 时，`createCodingAgent` 也接受这些选项。
 
 ```json
 {
-  "customPrompt": "Inspect the project before editing. Verify each change.",
+  "customPrompt": "编辑前先检查项目。逐项验证改动。",
   "compaction": {
     "enabled": true,
     "reserveTokens": 4000,
@@ -19,17 +19,17 @@ Set global options in `~/.pi/agent/settings.json` or the directory selected by `
 }
 ```
 
-- `enabled` can be set to `false` to disable automatic summaries.
-- `reserveTokens` defaults to the smaller of 16,384 and one quarter of the model context window.
-- `keepRecentTokens` defaults to the smaller of 20,000 and one third of the window.
+- 将 `enabled` 设为 `false` 可关闭自动摘要。
+- `reserveTokens` 默认取 16,384 和模型上下文窗口四分之一中的较小值。
+- `keepRecentTokens` 默认取 20,000 和窗口三分之一中的较小值。
 
-Both budgets must be non-negative integers with a sum below the context window. Defaults round down. The example assumes a window larger than 6,000 tokens.
+两项预算都必须是非负整数，且总和必须小于窗口大小。默认值向下取整。上述示例要求窗口大于 6,000 个令牌。
 
-## What happens during a long task
+## 长任务的处理过程
 
-1. Pi estimates context size from the latest valid assistant usage since the last summary and the messages after that reply. With no current usage, Pi estimates the entire active context from its contents.
-2. When the estimate exceeds the window minus the reserve, Pi looks for an older prefix to summarize. The recent budget is a target. Pi keeps tool calls together with their results. A single oversized message or tool exchange may still exceed the window.
-3. Pi combines prior progress with the older messages and tracks read and modified files. A cut inside a turn can require a separate summary of the beginning of that turn. Cancelled, incomplete or empty summaries are discarded.
-4. Pi appends a [checkpoint](session-format.md) and sends the summary and retained messages with the current system instructions and tools. A custom `loop.prepareRequest` sees the resulting context.
+1. Pi 使用上次摘要之后最近一次有效的助手用量数据，再加上该回复之后的消息，估算当前上下文大小。缺少有效用量数据时，直接根据当前上下文的全部内容估算。
+2. 估算值超过窗口大小减去预留预算后，Pi 会寻找一段可以压缩的早期消息。近期消息的保留预算是目标值。工具调用和对应结果会一起保留，单条超长消息或一次工具交互仍可能超出窗口。
+3. Pi 将已有进度和早期消息合并为摘要，并记录读过和修改过的文件。如果在轮次中途切分，可能还要单独总结该轮前半段。已取消、不完整或空的摘要会被丢弃。
+4. Pi 追加一条[检查点记录](session-format.md)，将摘要、保留的消息、当前系统指令和工具一同发送给模型。自定义的 `loop.prepareRequest` 钩子可以访问处理后的上下文。
 
-[Resuming](sessions.md) uses the latest checkpoint. Compaction leaves the full history in the session file, so it does not remove sensitive data or reduce the file size.
+[恢复会话](sessions.md)时使用最新的检查点。压缩会保留会话文件中的完整历史，因此不会清除敏感数据或缩小文件。

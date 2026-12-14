@@ -1,3 +1,5 @@
+// 转换 Responses 输入项和输出事件。回放时保留工具配对和推理顺序，接收时按输出槽组装内容块。
+
 import type OpenAI from "openai";
 import type {
 	Tool as OpenAITool,
@@ -50,9 +52,7 @@ import {
 } from "./constrained-sampling.ts";
 import { transformMessages } from "./transform-messages.ts";
 
-// =============================================================================
-// Utilities
-// =============================================================================
+// 辅助函数
 
 function encodeTextSignatureV1(id: string, phase?: TextSignatureV1["phase"]): string {
 	const payload: TextSignatureV1 = { v: 1, id };
@@ -74,7 +74,7 @@ function parseTextSignature(
 				return { id: parsed.id };
 			}
 		} catch {
-			// Fall through to legacy plain-string handling.
+			// 继续按旧版纯字符串格式处理。
 		}
 	}
 	return { id: signature };
@@ -127,19 +127,16 @@ export interface OpenAIResponsesStreamOptions {
 
 export interface ConvertResponsesMessagesOptions {
 	grammarToolInputProperties?: ReadonlyMap<string, string>;
-	/** Whether later system messages are sent in place; otherwise they are folded into the leading prompt. */
+	/** 后续系统消息是否按原位置发送。否则折叠至开头的提示词。 */
 	supportsMidConvoSystemMessages?: boolean;
 	supportsAdditionalTools?: boolean;
 	supportsToolSearch?: boolean;
 	toolOptions?: ConvertResponsesToolsOptions;
 	/**
-	 * Effort for the reply being generated. When set, the thinking level is sent as
-	 * configuration_update items instead of a changing reasoning.effort, which would invalidate the
-	 * prompt cache. Each item sets the effort from that point on: one goes before every earlier
-	 * reply with the level recorded on it (`providerThinkingLevel`), and one with this effort goes
-	 * at the end. Earlier input therefore never changes. OpenAI documents the item before user
-	 * messages only. After tool results it was verified on gpt-6-luna (October 2026) to be accepted
-	 * and to apply to the next reply.
+	 * 当前回复的推理强度。设置后使用 configuration_update 输入项，
+	 * 避免不断修改 reasoning.effort 使提示词缓存失效。
+	 * 每项设置从该位置开始生效。历史回复前插入其 `providerThinkingLevel`，输入末尾插入当前强度，从而保持历史输入不变。
+	 * OpenAI 文档只说明可在用户消息前插入。2026 年 10 月实测 gpt-6-luna 在工具结果后也接受，且对下一条回复生效。
 	 */
 	configurationUpdateEffort?: string;
 }
@@ -151,19 +148,13 @@ export interface ConvertResponsesToolsOptions {
 	toolSearchResult?: boolean;
 }
 
-// =============================================================================
-// Message conversion
-// =============================================================================
+// 消息转换
 
 /**
- * How a Responses transport expresses tool changes.
- *
- * `additional_tools` items accumulate: a later item adds tools and replaces same-name
- * definitions from earlier items, but it cannot replace a top-level tool and cannot remove any
- * tool (verified with strict schemas on the OpenAI, Codex, and Copilot backends, October 2026).
- * Like Codex, every tool is therefore declared in `additional_tools` items, starting with one
- * at the head of the input, and removals are announced as text. Synthetic tool search can
- * only add tools. Without mid-conversation system messages there is nothing to anchor.
+ * Responses 传输层表达工具变更的方式。`additional_tools` 逐项累积，可添加工具或覆盖先前同名定义，
+ * 但无法替换顶层工具或移除任何工具（2026 年 10 月用严格模式在 OpenAI、Codex 和 Copilot 后端验证）。
+ * 因此沿用 Codex 的做法，从输入开头起统一通过 `additional_tools` 声明工具，以文本告知移除操作。
+ * 模拟工具搜索只能添加工具。若不支持对话中途的系统消息，则没有可定位变更的位置。
  */
 export function getResponsesToolSupport(options: {
 	supportsMidConvoSystemMessages?: boolean;
@@ -175,10 +166,9 @@ export function getResponsesToolSupport(options: {
 }
 
 /**
- * Precedes every additional_tools item after the first. Without it, models read the latest item as
- * the complete tool set once a removal was announced; Codex precedes its incremental tool batches
- * with the same guidance. Restating the tools that are still unavailable keeps smaller models
- * (gpt-5.6-luna, gpt-6-luna) from calling them again after later loads (verified October 2026).
+ * 除首项外，在每个 additional_tools 前附上此提示。否则一旦声明移除，模型可能把最新批次误认为完整工具集。
+ * Codex 对增量工具也作相同提示。
+ * 重申仍不可用的工具，可防止较小模型（gpt-5.6-luna、gpt-6-luna）在加载后续工具后再次调用它们（2026 年 10 月验证）。
  */
 function renderIncrementalToolsNotice(unavailable: ReadonlySet<string>): string {
 	const notice =
@@ -190,7 +180,7 @@ function renderToolRemovalNotice(names: readonly string[]): string {
 	return `The following tools are no longer available. Do not call them:\n${names.map((name) => `- ${name}`).join("\n")}`;
 }
 
-/** Render input items for replay, as used by Codex WebSocket continuation. Use `prepareResponsesPrompt` to build a request. */
+/** 生成回放用的输入项，供 Codex WebSocket 续接等场景使用。构建请求请用 `prepareResponsesPrompt`。 */
 export function convertResponsesMessages<TApi extends Api>(
 	model: Model<TApi>,
 	context: TranscriptContext,
@@ -200,7 +190,7 @@ export function convertResponsesMessages<TApi extends Api>(
 	return renderResponsesTranscript(model, context, allowedToolCallProviders, options).input;
 }
 
-/** Place transcript-derived declarations and effort changes consistently in input and top-level request fields. */
+/** 将会话记录中的声明和推理强度变更一致地放入输入项及请求顶层字段。 */
 export function prepareResponsesPrompt<TApi extends Api>(
 	model: Model<TApi>,
 	context: TranscriptContext,
@@ -243,7 +233,7 @@ function renderResponsesTranscript<TApi extends Api>(
 		const normalizedCallId = normalizeIdPart(callId);
 		const isForeignToolCall = source.provider !== model.provider || source.api !== model.api;
 		let normalizedItemId = isForeignToolCall ? buildForeignResponsesItemId(itemId) : normalizeIdPart(itemId);
-		// OpenAI Responses API requires item id to start with "fc"
+		// OpenAI Responses API 要求此项的 ID 以 fc 开头。
 		if (!normalizedItemId.startsWith("fc_")) {
 			normalizedItemId = normalizeIdPart(`fc_${normalizedItemId}`);
 		}
@@ -254,7 +244,7 @@ function renderResponsesTranscript<TApi extends Api>(
 	const toolSupport = getResponsesToolSupport(options ?? {});
 	const transcriptTools = resolveTranscriptTools(normalizedContext.messages, toolSupport);
 	let declaredAdditionalTools = false;
-	/** Tools announced as removed and not declared again since. */
+	/** 已声明移除且此后尚未重新声明的工具。 */
 	const unavailableTools = new Set<string>();
 	const appendSystemToolAdditions = (message: SystemMessage, seed: string): void => {
 		const tools = message.toolsAdded ?? [];
@@ -315,16 +305,16 @@ function renderResponsesTranscript<TApi extends Api>(
 	for (const msg of transformedMessages) {
 		const isLeadingSystemMessage = sourceIndex++ === 0 && msg.role === "system";
 		if (msg.role === "system") {
-			// transformMessages keeps system messages in order, so their position matches the transcript.
+			// transformMessages 保留系统消息的顺序，使其位置与会话记录一致。
 			const anchorsToolChanges = systemIndex++ >= transcriptTools.foldedSystemMessages;
 			if (anchorsToolChanges) appendSystemToolAdditions(msg, `system:${msgIndex}`);
 			const parts = [isLeadingSystemMessage ? getSystemMessageText(msg) : renderSystemMessageUpdate(msg)];
 			if (anchorsToolChanges) {
-				// A redefinition is a removal plus an addition of the same name; only true removals are announced.
+				// 重新定义等价于移除后添加同名工具，只需明确告知真正移除的工具。
 				const added = new Set((msg.toolsAdded ?? []).map((tool) => tool.name));
 				const removed = (msg.toolsRemoved ?? []).map((tool) => tool.name).filter((name) => !added.has(name));
 				if (removed.length > 0) parts.push(renderToolRemovalNotice(removed));
-				// Recorded after this message's additions, whose notice precedes this removal notice.
+				// 在本消息添加工具后记录，新增提示先于本次移除提示。
 				for (const name of removed) unavailableTools.add(name);
 			}
 			const text = parts.filter((part) => part.length > 0).join("\n\n");
@@ -377,7 +367,7 @@ function renderResponsesTranscript<TApi extends Api>(
 					const fallbackMessageId =
 						textBlockIndex === 0 ? `msg_pi_${msgIndex}` : `msg_pi_${msgIndex}_${textBlockIndex}`;
 					textBlockIndex++;
-					// OpenAI requires id to be max 64 characters
+					// OpenAI 限制 ID 最长 64 个字符。
 					let msgId = parsedSignature?.id;
 					if (!msgId) {
 						msgId = fallbackMessageId;
@@ -398,24 +388,20 @@ function renderResponsesTranscript<TApi extends Api>(
 					const customInputProperty = options?.grammarToolInputProperties?.get(toolCall.name);
 					let itemId: string | undefined = itemIdRaw;
 
-					// For different-model messages, set id to undefined to avoid pairing validation.
-					// OpenAI tracks which item IDs were paired with rs_xxx reasoning items.
-					// By omitting the id, we avoid triggering that validation (like cross-provider does).
-					// Also drop ids that do not match the replayed item type: function_call ids must be fc_*
-					// and custom_tool_call ids must be ctc_*. Foreign tool call ids are normalized to fc_*, and
-					// a call can switch between the two types when grammar tool support differs.
+					// 其他模型的消息省略 ID，避免触发 OpenAI 对 rs_xxx 推理项与其他条目的配对校验，做法与跨提供商回放一致。
+					// 回放条目类型与 ID 不匹配时也要丢弃 ID。function_call 要求 fc_*，
+					// custom_tool_call 要求 ctc_*。外部调用 ID 会规范化为 fc_*，语法工具支持差异也可能使调用类型改变。
 					const itemIdPrefix = customInputProperty === undefined ? "fc_" : "ctc_";
 					if (isDifferentModel || !itemId?.startsWith(itemIdPrefix)) {
 						itemId = undefined;
 					}
 
-					// OpenAI returns tool calls with status "completed", so replay them the same way. Over the Codex WebSocket,
-					// OpenAI keeps the previous response's items itself, and later reasoning is generated after calls that have
-					// the status. After 5 idle minutes the connection closes and pi sends the whole history again. If a call
-					// lacks the status there, the history no longer matches, and from GPT-6.2 on OpenAI drops the reasoning
-					// that follows it (`prefix_mismatch`, #12367).
-					// Always "completed": a stream that ends with an unfinished tool call fails, and failed messages are not replayed.
-					// `status` is spread in because the SDK declares it only on returned custom tool calls; the API accepts it on input too.
+					// OpenAI 返回工具调用时标记为 completed，回放时也要保留。
+					// Codex WebSocket 连接期间服务端会保留上次响应，后续推理基于带该状态的调用。
+					// 空闲 5 分钟断开后，Pi 会重发完整历史。缺少状态会导致前缀不匹配，
+					// GPT-6.2 起会丢弃该调用后的推理（prefix_mismatch，#12367）。
+					// 未完成工具调用的流会失败，失败消息不会回放，所以始终使用 completed。SDK 只在返回的自定义工具调用上声明 status，
+					// 输入端也接受它，因此通过展开语法传入。
 					const replayedCall = {
 						id: itemId,
 						call_id: callId,
@@ -474,9 +460,7 @@ function renderResponsesTranscript<TApi extends Api>(
 	return { input: messages, requestTools: transcriptTools.requestTools, requestEffortBaseline };
 }
 
-// =============================================================================
-// Tool conversion
-// =============================================================================
+// 工具转换
 
 export function convertResponsesTools(tools: readonly Tool[], options?: ConvertResponsesToolsOptions): OpenAITool[] {
 	const defaultStrict = options?.strict === undefined ? false : options.strict;
@@ -517,21 +501,16 @@ export function convertResponsesTools(tools: readonly Tool[], options?: ConvertR
 	});
 }
 
-// =============================================================================
-// Stream processing
-// =============================================================================
+// 流式响应处理
 
-/**
- * Stream state of a tool call, kept in its output slot and never on the content block, so it never reaches partials:
- * the JSON arguments of a function call, or the input of a custom (grammar) tool call.
- */
+/** 函数调用的 JSON 参数或自定义语法工具的输入保存在对应输出槽内，避免流状态进入增量内容块。 */
 type ToolCallInput =
 	| { readonly kind: "json"; readonly arguments: ToolCallArgumentsStream }
 	| {
 			readonly kind: "custom";
 			readonly property: string;
 			readonly buffer: GrammarToolInputJsonBuffer;
-			/** JSON text of the item's initial input, sent with the first delta. */
+			/** 输入项初始值的 JSON 文本，随首个增量发送。 */
 			unsent: string;
 	  };
 
@@ -551,7 +530,7 @@ export async function processResponsesStream<TApi extends Api>(
 ): Promise<void> {
 	let sawTerminalResponseEvent = false;
 	const outputSlots = new Map<number, ResponsesOutputSlot>();
-	// Tool calls whose output_item.done has not arrived yet.
+	// 尚未收到 output_item.done 的工具调用。
 	const unfinishedToolCalls = new Set<ToolCall>();
 	const reasoningBlocksById = new Map<string, ThinkingContent>();
 	const applyMessagePhaseStopReason = (item: ResponseOutputItem): void => {
@@ -645,10 +624,10 @@ export async function processResponsesStream<TApi extends Api>(
 	const getOrCreateSlot = (outputIndex: number, item: ResponseOutputItem): ResponsesOutputSlot | undefined => {
 		return outputSlots.get(outputIndex) ?? createSlot(outputIndex, item);
 	};
-	// Azure OpenAI can omit reasoning.encrypted_content from response.output_item.done
-	// and provide it only in response.completed.response.output. Backfill the
-	// persisted reasoning signature from the terminal response to keep store:false
-	// multi-turn replay stateless. See https://github.com/earendil-works/pi/issues/6409.
+	// Azure OpenAI 可能仅在 response.completed.response.output 中提供 reasoning.encrypted_content，
+	// 而在 response.output_item.done 中省略。
+	// 用最终响应补全持久化推理签名，确保 store:false 时多轮回放无需服务端状态。
+	// https://github.com/earendil-works/pi/issues/6409
 	const backfillReasoningSignatures = (responseOutput: ResponseOutputItem[]): void => {
 		for (const item of responseOutput) {
 			if (item.type !== "reasoning" || !item.encrypted_content) continue;
@@ -679,7 +658,7 @@ export async function processResponsesStream<TApi extends Api>(
 			const cachedTokens = inputDetails?.cached_tokens || 0;
 			const cacheWriteTokens = inputDetails?.cache_write_tokens || 0;
 			output.usage = {
-				// OpenAI includes cached and cache-write tokens in input_tokens, so subtract both.
+				// OpenAI 的 input_tokens 包含缓存读取与写入量，两项都要扣除。
 				input: Math.max(0, (response.usage.input_tokens || 0) - cachedTokens - cacheWriteTokens),
 				output: response.usage.output_tokens || 0,
 				cacheRead: cachedTokens,
@@ -696,8 +675,7 @@ export async function processResponsesStream<TApi extends Api>(
 				: (response?.service_tier ?? options.serviceTier);
 			options.applyServiceTierPricing(output.usage, serviceTier);
 		}
-		// Map status to stop reason. For incomplete responses, retain the provider's
-		// specific reason so max-output truncation and content filtering stay distinct.
+		// 将状态映射为停止原因。未完成的响应保留提供商返回的具体原因，以区分超过输出上限和内容过滤。
 		const status = response?.status;
 		const incompleteDetails = response?.incomplete_details as { reason?: unknown } | null | undefined;
 		const incompleteReason = typeof incompleteDetails?.reason === "string" ? incompleteDetails.reason : undefined;
@@ -858,9 +836,8 @@ export async function processResponsesStream<TApi extends Api>(
 	if (!sawTerminalResponseEvent) {
 		throw new Error("OpenAI Responses stream ended before a terminal response event");
 	}
-	// The agent runs every tool call in the final message. Refuse to hand over calls whose
-	// output_item.done never arrived: their arguments may be cut off or mixed up, e.g. when a
-	// non-compliant server omits output_index.
+	// 智能体会执行最终消息中的每个工具调用，因此拒绝提交未收到 output_item.done 的调用。其参数可能被截断或错配，
+	// 例如服务端未按规范提供 output_index。
 	if (output.stopReason === "toolUse") {
 		for (const toolCall of unfinishedToolCalls) {
 			throw new Error(
@@ -871,17 +848,14 @@ export async function processResponsesStream<TApi extends Api>(
 }
 
 /**
- * Record the replayed reasoning items the API withheld from the model, with the reason for each.
- * From GPT-6.2 on, OpenAI removes reasoning that follows an edit of earlier input (`prefix_mismatch`)
- * and reasoning created under another organization, end user, or model. A removal is reported again
- * on every later request that replays the item.
- *
- * `turn_boundary` removals are left out: models that use only current-turn reasoning (all models
- * before GPT-5.6) report every earlier turn's reasoning item on every request. That is their normal
- * behavior, and storing it would grow the session quadratically with the conversation.
+ * 记录回放时 API 未交给模型的推理项及各自原因。GPT-6.2 起，
+ * OpenAI 会移除历史输入被修改后产生的推理（`prefix_mismatch`），以及其他组织、终端用户或模型生成的推理。
+ * 每次回放都会重复报告。
+ * 不记录 `turn_boundary`。仅使用当前轮次推理的模型（GPT-5.6 之前的全部模型）每次请求都会报告此前所有轮次的推理项，
+ * 这是正常行为，保存这些记录会使会话大小按轮次数的平方增长。
  */
 function appendReasoningRemovals(output: AssistantMessage, transformations: Response["input_transformations"]): void {
-	// Wire input: older servers and proxies omit the field, and Codex tolerates malformed entries too.
+	// 处理网络输入时兼容旧服务端和代理省略此字段的情况，Codex 也容许格式异常的条目。
 	if (!Array.isArray(transformations)) return;
 	const removals = transformations.filter(
 		(transformation) =>
@@ -901,7 +875,7 @@ function appendReasoningRemovals(output: AssistantMessage, transformations: Resp
 
 type CustomInput = Extract<ToolCallInput, { kind: "custom" }>;
 
-/** Stream state of a custom tool call that starts with `initialInput`. */
+/** 以 `initialInput` 开始的自定义工具调用的流状态。 */
 function customInput(property: string, initialInput: string): CustomInput {
 	const buffer = { input: "", started: false, closed: false };
 	return {
@@ -912,12 +886,12 @@ function customInput(property: string, initialInput: string): CustomInput {
 	};
 }
 
-/** Append to a streaming custom tool input; returns the matching piece of its JSON arguments text. */
+/** 追加自定义工具的输入增量，返回对应的 JSON 参数文本片段。 */
 function appendCustomInput(block: ToolCall, input: CustomInput, delta: string): string | undefined {
 	return sendCustomInput(block, input, appendGrammarToolInputJsonDelta(input.buffer, input.property, delta));
 }
 
-/** Close a custom tool input with the provider's complete input, if it sent one. */
+/** 结束自定义工具输入流，若提供商发来完整输入则用它收尾。 */
 function closeCustomInput(block: ToolCall, input: CustomInput, finalInput: string | undefined): string | undefined {
 	return sendCustomInput(block, input, closeGrammarToolInputJson(input.buffer, input.property, finalInput));
 }
@@ -951,7 +925,7 @@ function mapStopReason(
 		case "failed":
 		case "cancelled":
 			return { stopReason: "error" };
-		// These two are wonky ...
+		// 这两种情况需要特殊处理。
 		case "in_progress":
 		case "queued":
 			return { stopReason: "stop" };

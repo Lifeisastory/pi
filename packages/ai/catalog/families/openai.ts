@@ -1,4 +1,4 @@
-// OpenAI GPT models: facts that hold on every host that serves them.
+// 各服务端通用的 OpenAI GPT 模型规则。
 
 import type { Model, ModelCost } from "../../src/types.ts";
 import { type ChatModel, mergeCompat, mergeThinking } from "../define.ts";
@@ -6,7 +6,7 @@ import { roundCost } from "../sources/models-dev.ts";
 
 export const OPENAI_LONG_CONTEXT_INPUT_THRESHOLD = 272000;
 
-/** OpenAI bills prompts above 272K input tokens at 2x input and 1.5x output rates. */
+/** 输入超过 272K 个 token 时，OpenAI 按标准输入费率的 2 倍、输出费率的 1.5 倍计费。 */
 export function withOpenAiLongContextPricing(cost: ModelCost): ModelCost {
 	return {
 		...cost,
@@ -22,8 +22,7 @@ export function withOpenAiLongContextPricing(cost: ModelCost): ModelCost {
 	};
 }
 
-// Keep current OpenAI prices authoritative until models.dev and passthrough
-// catalogs catch up.
+// 在 models.dev 和透传目录更新前，以 OpenAI 当前价格为准。
 // https://developers.openai.com/api/docs/pricing
 export const OPENAI_STANDARD_COSTS: Record<string, ModelCost> = {
 	"gpt-5.6-luna": { input: 0.2, output: 1.2, cacheRead: 0.02, cacheWrite: 0.25 },
@@ -40,9 +39,8 @@ export const OPENAI_STANDARD_COSTS: Record<string, ModelCost> = {
 };
 
 /**
- * GPT-6 Luna on the Decisions API bills input tokens only, with the same long-context multiplier as
- * chat requests. Usage reports cache reads and writes within input_tokens; they are priced at the input
- * rate, so splitting them out of input does not change the cost.
+ * Decisions API 上的 GPT-6 Luna 仅对输入 token 计费，长上下文倍率与对话请求相同。
+ * 用量中的 input_tokens 包含缓存读写，费率均与输入相同，单列缓存用量不影响总费用。
  * https://developers.openai.com/api/docs/guides/decisions
  */
 export const OPENAI_DECISIONS_COST: ModelCost = withOpenAiLongContextPricing({
@@ -52,15 +50,15 @@ export const OPENAI_DECISIONS_COST: ModelCost = withOpenAiLongContextPricing({
 	cacheWrite: 0.1,
 });
 
-/** The standard price of an OpenAI model with long-context pricing. */
+/** 支持长上下文阶梯计费的 OpenAI 模型的标准价格。 */
 export function openAiStandardCost(id: string): ModelCost {
 	return withOpenAiLongContextPricing(OPENAI_STANDARD_COSTS[id]);
 }
 
-// GPT-5.5 and older put tools loaded through tool search or additional_tools in a namespace named
-// after the tool and reject replayed calls without it, so history from other models fails there
-// (#11415). Like Codex, dynamic tool loading therefore starts with GPT-5.6, which does not do this.
-/** Models that accept tool search and `additional_tools`. */
+// GPT-5.5 及更早模型把通过工具搜索或 additional_tools 加载的工具放入同名命名空间。回放其他模型的历史时，
+// 缺少命名空间的调用会被拒绝（#11415）。
+// 因此沿用 Codex 的做法，从不再有此限制的 GPT-5.6 起启用动态工具加载。
+/** 支持工具搜索和 `additional_tools` 的模型。 */
 export const OPENAI_TOOL_SEARCH_MODEL_IDS = new Set([
 	"gpt-5.6-sol",
 	"gpt-5.6-terra",
@@ -74,10 +72,10 @@ export const OPENAI_TOOL_SEARCH_MODEL_IDS = new Set([
 	"gpt-6.2-sol",
 	"gpt-6.3-astra",
 ]);
-// OpenAI documents configuration_update for the GPT-6 family; the Codex backend applies it to the
-// same models (verified November 2026).
+// OpenAI 文档为 GPT-6 系列定义了 configuration_update。
+// Codex 后端也在相同模型上支持它（2026 年 11 月验证）。
 // https://developers.openai.com/api/docs/guides/reasoning
-/** Models that take reasoning effort changes as configuration_update input items. */
+/** 接受 configuration_update 输入项来调整推理强度的模型。 */
 export const OPENAI_MID_CONVO_EFFORT_MODEL_IDS = new Set([
 	"gpt-6-astra",
 	"gpt-6-sol",
@@ -88,7 +86,7 @@ export const OPENAI_MID_CONVO_EFFORT_MODEL_IDS = new Set([
 	"gpt-6.2-sol",
 	"gpt-6.3-astra",
 ]);
-/** Models that accept mid-conversation developer messages. */
+/** 对话中途仍接受开发者消息的模型。 */
 export const OPENAI_MID_CONVO_MODEL_IDS = new Set([
 	"gpt-5.4",
 	"gpt-5.4-mini",
@@ -118,7 +116,7 @@ const GPT_6_MODEL_IDS = new Set([
 	"gpt-6.2-sol",
 	"gpt-6.3-astra",
 ]);
-// GPT-6 models that reject reasoning.effort "none", so `off` is unavailable. For GPT-6.2 and GPT-6.3 see
+// 这些 GPT-6 模型拒绝将 reasoning.effort 设为 none，因此无法选择 off。GPT-6.2 和 GPT-6.3 见文档。
 // https://developers.openai.com/api/docs/guides/reasoning#reasoning-effort
 const GPT_6_NO_NONE_EFFORT_MODEL_IDS = new Set([
 	"gpt-6-astra",
@@ -128,14 +126,14 @@ const GPT_6_NO_NONE_EFFORT_MODEL_IDS = new Set([
 	"gpt-6.3-astra",
 ]);
 
-/** Thinking levels of GPT models on any host. */
+/** 各服务端 GPT 模型的思考级别。 */
 export function applyOpenAiFamilyRules(model: ChatModel): void {
 	if (model.api === "openai-responses" && model.id.startsWith("gpt-5")) {
 		mergeThinking(model, { off: null });
 	}
 	if (GPT_6_MODEL_IDS.has(model.id) && model.api === "openai-responses") {
 		mergeThinking(model, {
-			// All reject "minimal" (verified on Codex, October 2026).
+			// 均拒绝 minimal（2026 年 10 月在 Codex 上验证）。
 			off: GPT_6_NO_NONE_EFFORT_MODEL_IDS.has(model.id) ? null : "none",
 			minimal: null,
 			low: "low",
@@ -160,8 +158,7 @@ export function applyOpenAiFamilyRules(model: ChatModel): void {
 }
 
 /**
- * OpenAI custom grammar tools on Responses endpoints. OpenAI rejects
- * `type: "custom"` tools for pre-GPT-5 models (gpt-4.x, gpt-4o, o-series).
+ * Responses 端点的自定义语法工具。OpenAI 对早于 GPT-5 的模型（gpt-4.x、gpt-4o、o 系列）拒绝 `type: "custom"` 的工具。
  */
 export function enableOpenAiGrammarTools(model: ChatModel): void {
 	if (model.api !== "openai-responses") return;
@@ -171,9 +168,8 @@ export function enableOpenAiGrammarTools(model: ChatModel): void {
 }
 
 /**
- * Newer OpenAI Responses models accept developer messages after the
- * conversation has started. Proxies that pass them through also pass
- * `additional_tools` items through unchanged, for the models that accept them.
+ * 较新的 OpenAI Responses 模型允许对话中途插入开发者消息。
+ * 透传这类消息的代理也会为支持 `additional_tools` 的模型原样转发该输入项。
  */
 export function enableOpenAiMidConvoSystemMessages(model: ChatModel, options: { proxy: boolean }): void {
 	if (model.api !== "openai-responses") return;

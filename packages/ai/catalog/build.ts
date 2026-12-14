@@ -11,9 +11,7 @@ export interface ProviderCatalog {
 	chat: (Model<Api> & { type: "chat" })[];
 }
 
-// Keep the generated default no less restrictive than coding-agent's historical
-// image preprocessing. Provider limits can narrow this profile, but unknown
-// providers retain the cache-safe 2000px / 4.5 MiB behavior.
+// 默认图片预处理限制至少与代码智能体的旧规则一样严格。提供商可进一步收紧，未知提供商仍使用有利于缓存复用的 2000 像素和 4.5 MiB 上限。
 const DEFAULT_IMAGE_RESIZE = {
 	maxWidth: 2000,
 	maxHeight: 2000,
@@ -35,7 +33,7 @@ function applyCompatDefaults(model: ChatModel, defaults: ApiCompatDefaults | und
 	model.compat = { ...compat, ...model.compat } as Model<Api>["compat"];
 }
 
-/** Whether the model's API sends models.dev effort values to the host as-is. */
+/** 模型 API 是否将 models.dev 的推理强度原样传给服务端。 */
 function sendsNativeEffort(model: ChatModel): boolean {
 	if (model.api === "anthropic-messages") {
 		return (model as Model<"anthropic-messages">).compat?.forceAdaptiveThinking === true;
@@ -61,7 +59,7 @@ function applyImageResizeDefaults(model: AnyModel): void {
 	};
 }
 
-/** Build every provider's catalog from the fetched sources. */
+/** 根据获取的数据源为各提供商构建模型目录。 */
 export function buildCatalog(
 	definitions: readonly ProviderDefinition[],
 	sources: CatalogSources,
@@ -111,7 +109,7 @@ export function buildCatalog(
 		const chat: ChatModel[] = [];
 		const seen = new Set<string>();
 		for (const model of stageOne.get(definition.id) ?? []) {
-			// The first source listing a model wins.
+			// 多个数据源列出同一模型时，以最先出现的为准。
 			if (seen.has(model.id)) continue;
 			seen.add(model.id);
 			chat.push(model);

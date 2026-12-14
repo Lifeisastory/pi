@@ -11,7 +11,7 @@ function modelWith(maxTokens: number, contextWindow = WINDOW): Model<"openai-com
 	return { ...base, api: "openai-completions", contextWindow, maxTokens };
 }
 
-// The last assistant usage anchors the estimate, so the estimated input is exactly `inputTokens`.
+// 使用最后一条助手用量作为估算基准，使输入估算值恰好等于 inputTokens。
 function contextWithInput(inputTokens: number) {
 	const assistant: AssistantMessage = {
 		role: "assistant",
@@ -35,7 +35,7 @@ function contextWithInput(inputTokens: number) {
 
 describe("clampMaxTokensToContext", () => {
 	it("leaves 15% of the input unused so an OpenRouter overcount still fits (#10497)", () => {
-		// The failing request from #10497: OpenRouter counted 229,747 input tokens where pi estimated 220,815.
+		// 复现 #10497 中的失败请求。OpenRouter 统计了 229,747 个输入 token，Pi 估计为 220,815。
 		const maxTokens = clampMaxTokensToContext(modelWith(943_718), contextWithInput(220_815), 943_718);
 		expect(maxTokens).toBe(WINDOW - 220_815 - 33_123);
 		expect(229_747 + maxTokens).toBeLessThanOrEqual(WINDOW);
