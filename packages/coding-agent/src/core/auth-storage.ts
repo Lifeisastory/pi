@@ -215,7 +215,7 @@ export class ReadOnlyAuthStorage implements CredentialStore {
 
 		let parsed: unknown;
 		try {
-			parsed = JSON.parse(stripBom(readFileSync(this.authPath, "utf-8")));
+			parsed = JSON.parse(stripBom(readFileSync(this.authPath, "utf-8")).trim() || "{}");
 		} catch (error) {
 			if ((error as NodeJS.ErrnoException).code === "ENOENT") {
 				this.data = {};
@@ -232,6 +232,10 @@ export class ReadOnlyAuthStorage implements CredentialStore {
 				throw new Error(`Invalid auth.json credential for provider "${providerId}"`);
 			}
 			const value = credential as Record<string, unknown>;
+			if (value.type === "oauth") {
+				delete (parsed as Record<string, unknown>)[providerId];
+				continue;
+			}
 			if (value.type === "api_key") {
 				const validKey = value.key === undefined || typeof value.key === "string";
 				const validEnv =
@@ -241,14 +245,6 @@ export class ReadOnlyAuthStorage implements CredentialStore {
 						!Array.isArray(value.env) &&
 						Object.values(value.env).every((entry) => typeof entry === "string"));
 				if (validKey && validEnv) continue;
-			} else if (
-				value.type === "oauth" &&
-				typeof value.access === "string" &&
-				typeof value.refresh === "string" &&
-				typeof value.expires === "number" &&
-				Number.isFinite(value.expires)
-			) {
-				continue;
 			}
 			throw new Error(`Invalid auth.json credential for provider "${providerId}"`);
 		}
@@ -443,7 +439,7 @@ export class AuthStorage implements CredentialStore {
 	async read(provider: string, options?: AuthOperationOptions): Promise<Credential | undefined> {
 		const credential = (await this.readLatestData(options))[provider];
 		options?.signal?.throwIfAborted();
-		if (credential?.type !== "api_key") return credential;
+		if (credential?.type !== "api_key") return undefined;
 		if (credential.key === undefined) return credential;
 		return { ...credential, key: resolveConfigValue(credential.key, credential.env) };
 	}
@@ -458,7 +454,8 @@ export class AuthStorage implements CredentialStore {
 		let written: Credential | undefined;
 		const result = await this.storage.withLockAsync(async (content) => {
 			const currentData = this.parseStorageData(content);
-			const next = await fn(currentData[provider]);
+			const existing = currentData[provider];
+			const next = await fn(existing?.type === "api_key" ? existing : undefined);
 			if (next === undefined) {
 				latestData = currentData;
 				revision = this.authPath ? getFileRevision(this.authPath) : undefined;
@@ -492,7 +489,9 @@ export class AuthStorage implements CredentialStore {
 	async list(options?: AuthOperationOptions): Promise<readonly CredentialInfo[]> {
 		const entries = Object.entries(await this.readLatestData(options));
 		options?.signal?.throwIfAborted();
-		return entries.map(([providerId, credential]) => ({ providerId, type: credential.type }));
+		return entries
+			.filter(([, credential]) => credential?.type === "api_key")
+			.map(([providerId, credential]) => ({ providerId, type: credential.type }));
 	}
 }
 
@@ -506,7 +505,7 @@ export function readStoredCredential(
 ): Credential | undefined {
 	try {
 		const data = JSON.parse(stripBom(readFileSync(normalizePath(authPath), "utf-8"))) as AuthStorageData;
-		return data[providerId];
+		return data[providerId]?.type === "api_key" ? data[providerId] : undefined;
 	} catch {
 		return undefined;
 	}

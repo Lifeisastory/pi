@@ -1,10 +1,8 @@
 import type { ResponseStreamEvent } from "openai/resources/responses/responses.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { streamSimple as streamOpenAICodexResponses } from "../src/api/openai-codex-responses.ts";
 import { processResponsesStream } from "../src/api/openai-responses-shared.ts";
 import type { AssistantMessage, Model } from "../src/types.ts";
 import { AssistantMessageEventStream } from "../src/utils/event-stream.ts";
-import { normalizeContext } from "../src/utils/transcript.ts";
 
 afterEach(() => {
 	vi.unstubAllGlobals();
@@ -115,58 +113,5 @@ describe("OpenAI Responses reasoning removals", () => {
 			expect(output.stopReason, JSON.stringify(report)).toBe("stop");
 			expect(output.diagnostics, JSON.stringify(report)).toBeUndefined();
 		}
-	});
-
-	it("records removals that Codex reports in response.done", async () => {
-		const encoder = new TextEncoder();
-		const terminal = {
-			type: "response.done",
-			response: {
-				id: "resp_codex",
-				status: "completed",
-				output: [],
-				input_transformations: [prefixMismatch, turnBoundary],
-			},
-		};
-		vi.stubGlobal(
-			"fetch",
-			vi.fn(
-				async () =>
-					new Response(
-						new ReadableStream<Uint8Array>({
-							start(controller) {
-								controller.enqueue(encoder.encode(`data: ${JSON.stringify(terminal)}\n\n`));
-								controller.close();
-							},
-						}),
-						{ status: 200, headers: { "content-type": "text/event-stream" } },
-					),
-			),
-		);
-		const payload = Buffer.from(
-			JSON.stringify({ "https://api.openai.com/auth": { chatgpt_account_id: "acc_test" } }),
-			"utf8",
-		).toString("base64");
-		const codexModel: Model<"openai-codex-responses"> = {
-			...model,
-			api: "openai-codex-responses",
-			provider: "openai-codex",
-			baseUrl: "https://chatgpt.com/backend-api",
-		};
-
-		const result = await streamOpenAICodexResponses(
-			codexModel,
-			normalizeContext({ messages: [{ role: "user", content: "Hello", timestamp: 1 }] }),
-			{ apiKey: `aaa.${payload}.bbb`, transport: "sse" },
-		).result();
-
-		expect(result.stopReason, result.errorMessage).toBe("stop");
-		expect(result.diagnostics).toEqual([
-			{
-				type: "openai_input_transformations",
-				timestamp: expect.any(Number),
-				details: { transformations: [prefixMismatch] },
-			},
-		]);
 	});
 });

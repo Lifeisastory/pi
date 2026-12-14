@@ -1,6 +1,6 @@
 // OpenAI GPT models: facts that hold on every host that serves them.
 
-import type { Api, Model, ModelCost } from "../../src/types.ts";
+import type { Model, ModelCost } from "../../src/types.ts";
 import { type ChatModel, mergeCompat, mergeThinking } from "../define.ts";
 import { roundCost } from "../sources/models-dev.ts";
 
@@ -97,12 +97,6 @@ export const OPENAI_MID_CONVO_MODEL_IDS = new Set([
 	...OPENAI_TOOL_SEARCH_MODEL_IDS,
 ]);
 
-const RESPONSES_APIS = new Set<Api>(["openai-responses", "azure-openai-responses", "openai-codex-responses"]);
-
-function isResponsesApi(model: ChatModel): boolean {
-	return RESPONSES_APIS.has(model.api);
-}
-
 export function supportsOpenAiXhigh(modelId: string): boolean {
 	return (
 		modelId.includes("gpt-5.2") ||
@@ -136,10 +130,10 @@ const GPT_6_NO_NONE_EFFORT_MODEL_IDS = new Set([
 
 /** Thinking levels of GPT models on any host. */
 export function applyOpenAiFamilyRules(model: ChatModel): void {
-	if ((model.api === "openai-responses" || model.api === "azure-openai-responses") && model.id.startsWith("gpt-5")) {
+	if (model.api === "openai-responses" && model.id.startsWith("gpt-5")) {
 		mergeThinking(model, { off: null });
 	}
-	if (GPT_6_MODEL_IDS.has(model.id) && isResponsesApi(model)) {
+	if (GPT_6_MODEL_IDS.has(model.id) && model.api === "openai-responses") {
 		mergeThinking(model, {
 			// All reject "minimal" (verified on Codex, October 2026).
 			off: GPT_6_NO_NONE_EFFORT_MODEL_IDS.has(model.id) ? null : "none",
@@ -156,7 +150,7 @@ export function applyOpenAiFamilyRules(model: ChatModel): void {
 	}
 	if (
 		(model.id.includes("gpt-5.6") || model.id.includes("gpt-6")) &&
-		(isResponsesApi(model) || model.api === "openai-completions")
+		(model.api === "openai-responses" || model.api === "openai-completions")
 	) {
 		mergeThinking(model, { max: "max" });
 	}
@@ -170,7 +164,7 @@ export function applyOpenAiFamilyRules(model: ChatModel): void {
  * `type: "custom"` tools for pre-GPT-5 models (gpt-4.x, gpt-4o, o-series).
  */
 export function enableOpenAiGrammarTools(model: ChatModel): void {
-	if (!isResponsesApi(model)) return;
+	if (model.api !== "openai-responses") return;
 	const match = /^gpt-(\d+)/.exec(model.id);
 	if (!match || Number(match[1]) < 5) return;
 	mergeCompat(model as Model<"openai-responses">, { supportsOpenAIGrammarTools: true });
@@ -182,7 +176,7 @@ export function enableOpenAiGrammarTools(model: ChatModel): void {
  * `additional_tools` items through unchanged, for the models that accept them.
  */
 export function enableOpenAiMidConvoSystemMessages(model: ChatModel, options: { proxy: boolean }): void {
-	if (model.api !== "openai-responses" && model.api !== "openai-codex-responses") return;
+	if (model.api !== "openai-responses") return;
 	if (!OPENAI_MID_CONVO_MODEL_IDS.has(model.id)) return;
 	mergeCompat(model as Model<"openai-responses">, {
 		supportsMidConvoSystemMessages: true,

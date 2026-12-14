@@ -426,7 +426,7 @@ const OpenAIResponsesCompatProperties = {
 	supportsMidConvoEffort: opt(
 		bool({
 			description:
-				"Whether thinking level changes are sent as configuration_update input items instead of changing reasoning.effort, so a change keeps the prompt cache. Used by the openai-responses and openai-codex-responses APIs, and ignored with Sign in with ChatGPT on the openai provider.",
+				"Whether thinking level changes are sent as configuration_update input items instead of changing reasoning.effort, so a change keeps the prompt cache. Used by OpenAI Responses.",
 			default: false,
 		}),
 	),
@@ -535,70 +535,6 @@ export const AnthropicMessagesCompatSchema = openObject(AnthropicMessagesCompatP
 	additionalProperties: true,
 });
 
-const BedrockCompatProperties = {
-	supportsStrictMode: optionalCompatBoolean({
-		description: "Whether the model supports Bedrock strict tool schemas.",
-		default: false,
-	}),
-	supportsReasoningReplay: optionalCompatBoolean({
-		description:
-			"Whether the model accepts reasoning blocks from earlier assistant messages. When false, earlier reasoning is not sent back. The generated catalog disables this for Kimi K3 models, which fail on Converse when it is sent.",
-		default: true,
-	}),
-};
-
-export const BedrockCompatSchema = openObject(BedrockCompatProperties, {
-	description: "Compatibility settings for Amazon Bedrock models.",
-	additionalProperties: true,
-});
-
-const MistralConversationsCompatProperties = {
-	supportsMidConvoSystemMessages: optionalCompatBoolean({
-		description:
-			"Whether the exact model accepts system messages after the conversation has started. When false, later system messages are folded into the leading system message.",
-		default: false,
-	}),
-	supportsStrictMode: optionalCompatBoolean({
-		description: "Whether the model supports strict (schema-constrained) function tools.",
-		default: false,
-	}),
-};
-
-export const MistralConversationsCompatSchema = openObject(MistralConversationsCompatProperties, {
-	description: "Compatibility settings for the Mistral chat API.",
-	additionalProperties: true,
-});
-
-const GoogleCompatProperties = {
-	supportsStrictMode: optionalCompatBoolean({
-		description:
-			"Whether the model enforces strict tools through Gemini's VALIDATED function-calling mode. Default: true for model IDs containing gemini-3 or a later version, such as gemini-3-pro or vendor-gemini-4-argon, false otherwise. Set true for Gemini 3+ models served under IDs without the version.",
-	}),
-};
-
-export const GoogleCompatSchema = openObject(GoogleCompatProperties, {
-	description: "Compatibility settings for the Google Generative AI and Vertex APIs.",
-	additionalProperties: true,
-});
-
-const SystemOneCompatProperties = {
-	imageInput: opt(
-		union([stringLiteral("assets"), stringLiteral("images"), stringLiteral("state-image-urls")], {
-			description:
-				'How the service takes classifier images. "assets" sends TypeSafe\'s assets map (PNG and JPEG) and references the images from the state, as TypeSafe and Jev on Workers AI expect. "images" sends Clef\'s images list of data URLs (PNG, JPEG, and WebP, at most four), as Clef on Workers AI expects. "state-image-urls" places image_url parts before the state, as OpenRouter expects; OpenRouter drops assets without an error. Auto-detected from the provider, baseUrl, and model ID. Classifier models read it from the provider-level compat; models and modelOverrides entries apply to chat models only.',
-		}),
-	),
-	sendImageOptInHeader: optionalCompatBoolean({
-		description:
-			"Whether requests with images send the TypeSafe-Danger-Zone-Images: true header, which TypeSafe's own API requires for its experimental image input. Defaults to true for the typesafe-system-one API unless the model is detected as OpenRouter.",
-	}),
-};
-
-export const SystemOneCompatSchema = openObject(SystemOneCompatProperties, {
-	description: "Compatibility settings for System One classifier APIs.",
-	additionalProperties: true,
-});
-
 const ProviderCompatPropertyOverrides = {
 	supportsDeveloperRole: optionalCompatBoolean({
 		description: "Whether the provider supports the developer role instead of system. Defaults are API-specific.",
@@ -617,7 +553,7 @@ const ProviderCompatPropertyOverrides = {
 	}),
 	supportsMidConvoEffort: optionalCompatBoolean({
 		description:
-			"Whether thinking level changes are sent inside the conversation instead of changing the request's effort, so a change keeps the prompt cache. Used by the anthropic-messages, openai-responses, and openai-codex-responses APIs.",
+			"Whether thinking level changes are sent inside the conversation instead of changing the request's effort, so a change keeps the prompt cache. Used by Anthropic Messages and OpenAI Responses.",
 		default: false,
 	}),
 	supportsLongCacheRetention: optionalCompatBoolean({
@@ -686,27 +622,11 @@ function mergeCompatProperties<const PropertyGroups extends readonly Properties[
 export const CompatSchemasByApi = {
 	"openai-completions": OpenAICompletionsCompatSchema,
 	"openai-responses": OpenAIResponsesCompatSchema,
-	"azure-openai-responses": OpenAIResponsesCompatSchema,
-	"openai-codex-responses": OpenAIResponsesCompatSchema,
 	"anthropic-messages": AnthropicMessagesCompatSchema,
-	"bedrock-converse-stream": BedrockCompatSchema,
-	"mistral-conversations": MistralConversationsCompatSchema,
-	"google-generative-ai": GoogleCompatSchema,
-	"google-vertex": GoogleCompatSchema,
-	"typesafe-system-one": SystemOneCompatSchema,
-	"cloudflare-workers-ai-system-one": SystemOneCompatSchema,
 } as const;
 
 const ProviderCompatProperties = mergeCompatProperties(
-	[
-		OpenAICompletionsCompatProperties,
-		OpenAIResponsesCompatProperties,
-		AnthropicMessagesCompatProperties,
-		BedrockCompatProperties,
-		MistralConversationsCompatProperties,
-		GoogleCompatProperties,
-		SystemOneCompatProperties,
-	],
+	[OpenAICompletionsCompatProperties, OpenAIResponsesCompatProperties, AnthropicMessagesCompatProperties],
 	ProviderCompatPropertyOverrides,
 );
 
@@ -734,11 +654,3 @@ export interface OpenAICompletionsCompat extends Static<typeof OpenAICompletions
 export interface OpenAIResponsesCompat extends Static<typeof OpenAIResponsesCompatSchema> {}
 /** Compatibility settings for Anthropic Messages-compatible APIs. */
 export interface AnthropicMessagesCompat extends Static<typeof AnthropicMessagesCompatSchema> {}
-/** Compatibility settings for Amazon Bedrock models. */
-export interface BedrockCompat extends Static<typeof BedrockCompatSchema> {}
-/** Compatibility settings for the Mistral chat API. */
-export interface MistralConversationsCompat extends Static<typeof MistralConversationsCompatSchema> {}
-/** Compatibility settings for the Google Generative AI and Vertex APIs. */
-export interface GoogleCompat extends Static<typeof GoogleCompatSchema> {}
-/** Compatibility settings for System One classifier APIs. */
-export interface SystemOneCompat extends Static<typeof SystemOneCompatSchema> {}

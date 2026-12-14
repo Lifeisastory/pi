@@ -231,25 +231,4 @@ describe("client identity in requests", () => {
 		expect(fromRequest.has("x-openrouter-title")).toBe(false);
 		expect(fromRequest.get("user-agent")).toBe("pi");
 	});
-
-	it("sends the OpenCode session header to custom providers pointing at OpenCode", async () => {
-		const model = completionsModel("custom-opencode", "https://opencode.ai/zen/v1");
-		const models = createModels();
-		models.setProvider(
-			createProvider({
-				id: "custom-opencode",
-				auth: { apiKey: { name: "Test", resolve: async () => ({ auth: { apiKey: "key" } }) } },
-				models: [model],
-				api: { stream: streamCompletions, streamSimple: streamSimpleCompletions },
-			}),
-		);
-		const send = async (headers?: ProviderHeaders) => {
-			const capture = capturingFetch();
-			await models.streamSimple(model, context, { fetch: capture.fetch, sessionId: "session-1", headers }).result();
-			return capture.headers();
-		};
-
-		expect((await send()).get("x-opencode-session")).toBe("session-1");
-		expect((await send({ "X-OpenCode-Session": "configured" })).get("x-opencode-session")).toBe("configured");
-	});
 });

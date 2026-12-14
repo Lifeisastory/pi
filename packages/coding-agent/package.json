@@ -52,9 +52,6 @@
 		"undici": "8.12.4",
 		"yaml": "2.9.0"
 	},
-	"overrides": {
-		"protobufjs": "7.6.6"
-	},
 	"devDependencies": {
 		"@types/cross-spawn": "6.0.6",
 		"@types/node": "22.19.19",

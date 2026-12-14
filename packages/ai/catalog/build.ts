@@ -1,18 +1,7 @@
-import type {
-	AnyModel,
-	Api,
-	ClassifierApi,
-	ClassifierModel,
-	ImageApi,
-	ImageModel,
-	KnownApi,
-	Model,
-	OpenAICompletionsCompat,
-} from "../src/types.ts";
+import type { AnyModel, Api, KnownApi, Model, OpenAICompletionsCompat } from "../src/types.ts";
 import type { ApiCompatDefaults, ChatModel, ProviderContext, ProviderDefinition } from "./define.ts";
 import { mergeThinking } from "./define.ts";
 import { applyClaudeFamilyRules } from "./families/anthropic.ts";
-import { applyDeepSeekCompatRules, applyDeepSeekFamilyRules } from "./families/deepseek.ts";
 import { applyOpenAiFamilyRules } from "./families/openai.ts";
 import { getEffortThinkingLevelMap } from "./reasoning.ts";
 import type { CatalogSources } from "./sources/index.ts";
@@ -20,8 +9,6 @@ import type { ModelsDevModel } from "./sources/models-dev.ts";
 
 export interface ProviderCatalog {
 	chat: (Model<Api> & { type: "chat" })[];
-	image: ImageModel<ImageApi>[];
-	classifier: ClassifierModel<ClassifierApi>[];
 }
 
 // Keep the generated default no less restrictive than coding-agent's historical
@@ -53,13 +40,7 @@ function sendsNativeEffort(model: ChatModel): boolean {
 	if (model.api === "anthropic-messages") {
 		return (model as Model<"anthropic-messages">).compat?.forceAdaptiveThinking === true;
 	}
-	if (
-		model.api === "openai-responses" ||
-		model.api === "azure-openai-responses" ||
-		model.api === "openai-codex-responses"
-	) {
-		return true;
-	}
+	if (model.api === "openai-responses") return true;
 	if (model.api !== "openai-completions") return false;
 	const compat: OpenAICompletionsCompat = (model as Model<"openai-completions">).compat ?? {};
 	return (compat.thinkingFormat ?? "openai") === "openai" && (compat.supportsReasoningEffort ?? true);
@@ -138,11 +119,9 @@ export function buildCatalog(
 
 		for (const model of chat) {
 			applyCompatDefaults(model, definition.compat);
-			applyDeepSeekCompatRules(model);
 			applyModelsDevEffort(model, ctx.modelsDevSource(model));
 			applyOpenAiFamilyRules(model);
 			applyClaudeFamilyRules(model, ctx);
-			applyDeepSeekFamilyRules(model);
 		}
 		for (const model of chat) definition.finalize?.(model, ctx);
 		for (const model of chat) {
@@ -151,13 +130,8 @@ export function buildCatalog(
 		}
 		definition.finalizeAll?.(chat, ctx);
 
-		const image = definition.images?.(ctx) ?? [];
-		for (const model of image) applyImageResizeDefaults(model);
-		const classifier = definition.classifiers?.(ctx) ?? [];
 		catalogs[definition.id] = {
 			chat: chat.map((model) => ({ ...model, type: "chat" as const })),
-			image,
-			classifier,
 		};
 	}
 	return catalogs;

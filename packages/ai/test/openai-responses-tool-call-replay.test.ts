@@ -28,7 +28,7 @@ describe("OpenAI Responses tool call replay", () => {
 	// before later reasoning items, which GPT-6.2 then drops as prefix_mismatch once a Codex WebSocket
 	// continuation ends and the full input is sent again.
 	it("replays function and custom tool calls with the status the API returned", () => {
-		const model = getModel("openai-codex", "gpt-6.2-sol");
+		const model = getModel("openai", "gpt-6.2-sol");
 		const assistant: AssistantMessage = {
 			role: "assistant",
 			content: [
@@ -51,7 +51,7 @@ describe("OpenAI Responses tool call replay", () => {
 			],
 		});
 
-		const input = convertResponsesMessages(model, context, new Set(["openai-codex"]), {
+		const input = convertResponsesMessages(model, context, new Set(["openai"]), {
 			grammarToolInputProperties: new Map([["codemode", "code"]]),
 		});
 

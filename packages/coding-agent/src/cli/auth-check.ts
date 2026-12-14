@@ -16,7 +16,7 @@ export interface AuthCheckResult {
 	status: AuthCheckStatus;
 	provider: string;
 	reason?: AuthCheckReason;
-	authType?: "api_key" | "oauth";
+	authType?: "api_key";
 }
 
 export async function checkProviderAuth(
@@ -55,11 +55,7 @@ export async function checkProviderAuth(
 export async function getProviderCredential(
 	providerId: string,
 	modelRuntime: ModelRuntime,
-	credentials: CredentialStore,
-	options: { refresh: boolean },
 ): Promise<string | undefined> {
-	const credential = await credentials.read(providerId);
-	if (!options.refresh && credential?.type === "oauth") return credential.access;
 	return getAuthCredential(await modelRuntime.getAuth(providerId));
 }
 

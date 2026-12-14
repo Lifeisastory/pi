@@ -4,7 +4,7 @@ import type { AuthOperationOptions, Credential, CredentialInfo, CredentialStore 
 export class RuntimeCredentials implements CredentialStore {
 	private readonly store: CredentialStore;
 	private readonly overrides = new Map<string, string>();
-	/** Modifications not yet written or failed, for example an OAuth refresh. */
+	/** Modifications not yet written or failed. */
 	private readonly pendingModifications = new Set<Promise<void>>();
 
 	constructor(store: CredentialStore) {
@@ -54,9 +54,7 @@ export class RuntimeCredentials implements CredentialStore {
 	}
 
 	/**
-	 * Resolves when every modification started so far is written or failed. An OAuth refresh may
-	 * already have spent the single-use refresh token, so exiting before its result is written would
-	 * leave only the spent token in auth.json.
+	 * Resolves when every modification started so far is written or failed.
 	 */
 	async settled(): Promise<void> {
 		await Promise.all(this.pendingModifications);

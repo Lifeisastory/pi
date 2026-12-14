@@ -1,10 +1,14 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type CredentialStore, createModels, type Provider } from "@earendil-works/pi-ai";
 import lockfile from "proper-lockfile";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { AuthStorage, FileAuthStorageBackend } from "../src/core/auth-storage.ts";
+import {
+	AuthStorage,
+	FileAuthStorageBackend,
+	ReadOnlyAuthStorage,
+	readStoredCredential,
+} from "../src/core/auth-storage.ts";
 
 describe("AuthStorage", () => {
 	const tempDir = join(tmpdir(), `pi-test-auth-storage-${Date.now()}-${Math.random().toString(36).slice(2)}`);
@@ -24,6 +28,23 @@ describe("AuthStorage", () => {
 		writeFileSync(authJsonPath, JSON.stringify(data));
 	}
 
+	test("ignores legacy sign-ins without deleting them when another key changes", async () => {
+		const legacy = { type: "oauth", access: "unused" };
+		writeAuthJson({ legacy, openai: { type: "api_key", key: "test-key" } });
+		const storage = AuthStorage.create(authJsonPath);
+		for (const store of [storage, new ReadOnlyAuthStorage(authJsonPath)]) {
+			expect(await store.list()).toEqual([{ providerId: "openai", type: "api_key" }]);
+			expect(await store.read("legacy")).toBeUndefined();
+			expect(await store.read("openai")).toMatchObject({ key: "test-key" });
+		}
+		expect(readStoredCredential("legacy", authJsonPath)).toBeUndefined();
+		await storage.modify("openai", async () => ({ type: "api_key", key: "updated" }));
+		expect(JSON.parse(readFileSync(authJsonPath, "utf-8")).legacy).toEqual(legacy);
+	});
+	test("an empty credential file permits API keys from other sources", async () => {
+		writeFileSync(authJsonPath, "");
+		expect(await new ReadOnlyAuthStorage(authJsonPath).list()).toEqual([]);
+	});
 	test("reads and resolves stored API-key credentials", async () => {
 		const original = process.env.TEST_AUTH_STORAGE_KEY;
 		process.env.TEST_AUTH_STORAGE_KEY = "environment-key";
@@ -59,17 +80,6 @@ describe("AuthStorage", () => {
 		} finally {
 			delete process.env[name];
 		}
-	});
-
-	test("returns OAuth credentials unchanged", async () => {
-		const credential = {
-			type: "oauth" as const,
-			access: "access-token",
-			refresh: "refresh-token",
-			expires: Date.now() + 60_000,
-		};
-		const storage = AuthStorage.inMemory({ anthropic: credential });
-		expect(await storage.read("anthropic")).toEqual(credential);
 	});
 
 	test("credential-scoped env takes precedence and remains inspectable", async () => {
@@ -567,14 +577,12 @@ describe("AuthStorage", () => {
 		expect(await storage.read("openai")).toBeUndefined();
 	});
 
-	test("preserves the stored credential after cancelling an active refresh mutation", async () => {
+	test("preserves the stored credential after cancelling an active key update", async () => {
 		const previous = {
-			type: "oauth" as const,
-			access: "expired",
-			refresh: "refresh-token",
-			expires: 0,
+			type: "api_key" as const,
+			key: "old",
 		};
-		const storage = AuthStorage.inMemory({ oauth: previous });
+		const storage = AuthStorage.inMemory({ testProvider: previous });
 		const controller = new AbortController();
 		let markStarted: (() => void) | undefined;
 		let finish: (() => void) | undefined;
@@ -585,11 +593,11 @@ describe("AuthStorage", () => {
 			finish = resolve;
 		});
 		const pending = storage.modify(
-			"oauth",
+			"testProvider",
 			async () => {
 				markStarted?.();
 				await blocked;
-				return { ...previous, access: "refreshed", expires: Date.now() + 60_000 };
+				return { ...previous, key: "new" };
 			},
 			{ signal: controller.signal },
 		);
@@ -605,62 +613,7 @@ describe("AuthStorage", () => {
 		finish?.();
 		await competing;
 		expect(competingMutation).toHaveBeenCalledTimes(1);
-		expect(await storage.read("oauth")).toEqual(previous);
-	});
-
-	test("translates a credential-store refresh failure and allows a later retry", async () => {
-		const providerId = "oauth-provider";
-		const base = AuthStorage.inMemory({
-			[providerId]: {
-				type: "oauth",
-				access: "expired-access",
-				refresh: "refresh-token",
-				expires: 0,
-			},
-		});
-		let failNextModify = true;
-		const credentials: CredentialStore = {
-			read: (id) => base.read(id),
-			list: () => base.list(),
-			modify: (id, fn) => {
-				if (failNextModify) {
-					failNextModify = false;
-					return Promise.reject(new Error("credential store unavailable"));
-				}
-				return base.modify(id, fn);
-			},
-			delete: (id) => base.delete(id),
-		};
-		const provider: Provider = {
-			id: providerId,
-			name: "OAuth Provider",
-			auth: {
-				oauth: {
-					name: "OAuth",
-					login: async () => {
-						throw new Error("not used");
-					},
-					refresh: async (credential) => ({
-						...credential,
-						access: "refreshed-access",
-						expires: Date.now() + 60_000,
-					}),
-					toAuth: async (credential) => ({ apiKey: credential.access }),
-				},
-			},
-			getModels: () => [],
-			stream: () => {
-				throw new Error("not used");
-			},
-			streamSimple: () => {
-				throw new Error("not used");
-			},
-		};
-		const models = createModels({ credentials });
-		models.setProvider(provider);
-
-		await expect(models.getAuth(providerId)).rejects.toMatchObject({ code: "auth" });
-		await expect(models.getAuth(providerId)).resolves.toMatchObject({ auth: { apiKey: "refreshed-access" } });
+		expect(await storage.read("testProvider")).toEqual(previous);
 	});
 
 	test("does not overwrite malformed auth files", async () => {

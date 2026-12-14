@@ -26,20 +26,26 @@
               "minLength": 1,
               "description": "API base URL. Also applies to the provider's built-in models."
             },
+            "api": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "const": "openai-completions"
+                },
+                {
+                  "type": "string",
+                  "const": "openai-responses"
+                },
+                {
+                  "type": "string",
+                  "const": "anthropic-messages"
+                }
+              ]
+            },
             "apiKey": {
               "type": "string",
               "minLength": 1,
               "description": "Literal key, \"$NAME\" environment interpolation, or \"!command\" output."
-            },
-            "api": {
-              "type": "string",
-              "minLength": 1,
-              "description": "API for the provider's models, such as \"openai-completions\", \"openai-responses\", \"anthropic-messages\", or \"google-generative-ai\"."
-            },
-            "oauth": {
-              "type": "string",
-              "const": "radius",
-              "description": "OAuth login flow. Requires baseUrl."
             },
             "headers": {
               "type": "object",
@@ -78,9 +84,20 @@
                     "description": "Display name, also matched by --model patterns."
                   },
                   "api": {
-                    "type": "string",
-                    "minLength": 1,
-                    "description": "Overrides the provider api."
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "const": "openai-completions"
+                      },
+                      {
+                        "type": "string",
+                        "const": "openai-responses"
+                      },
+                      {
+                        "type": "string",
+                        "const": "anthropic-messages"
+                      }
+                    ]
                   },
                   "baseUrl": {
                     "type": "string",
@@ -251,10 +268,6 @@
                           "type": "number",
                           "description": "Cache-write cost in USD per million tokens."
                         },
-                        "imageOutput": {
-                          "type": "number",
-                          "description": "Image output cost in USD per million tokens, for models that generate images. Image output tokens use this rate and the rest of output (text and reasoning) uses `output`. Unset means image tokens cost `output`."
-                        },
                         "tiers": {
                           "type": "array",
                           "items": {
@@ -403,10 +416,6 @@
         "cacheWrite": {
           "type": "number",
           "description": "Cache-write cost in USD per million tokens."
-        },
-        "imageOutput": {
-          "type": "number",
-          "description": "Image output cost in USD per million tokens, for models that generate images. Image output tokens use this rate and the rest of output (text and reasoning) uses `output`. Unset means image tokens cost `output`."
         },
         "tiers": {
           "type": "array",
@@ -1071,7 +1080,7 @@
         },
         "supportsMidConvoEffort": {
           "type": "boolean",
-          "description": "Whether thinking level changes are sent inside the conversation instead of changing the request's effort, so a change keeps the prompt cache. Used by the anthropic-messages, openai-responses, and openai-codex-responses APIs.",
+          "description": "Whether thinking level changes are sent inside the conversation instead of changing the request's effort, so a change keeps the prompt cache. Used by Anthropic Messages and OpenAI Responses.",
           "default": false
         },
         "supportsMaxOutputTokens": {
@@ -1144,32 +1153,6 @@
           },
           "maxItems": 3,
           "description": "Models Anthropic accepts for server-side refusal fallback, with local pricing metadata for returned fallback responses. When absent or empty, callers must omit fallbacks; Anthropic rejects the field for models with no permitted fallback targets."
-        },
-        "supportsReasoningReplay": {
-          "type": "boolean",
-          "description": "Whether the model accepts reasoning blocks from earlier assistant messages. When false, earlier reasoning is not sent back. The generated catalog disables this for Kimi K3 models, which fail on Converse when it is sent.",
-          "default": true
-        },
-        "imageInput": {
-          "anyOf": [
-            {
-              "type": "string",
-              "const": "assets"
-            },
-            {
-              "type": "string",
-              "const": "images"
-            },
-            {
-              "type": "string",
-              "const": "state-image-urls"
-            }
-          ],
-          "description": "How the service takes classifier images. \"assets\" sends TypeSafe's assets map (PNG and JPEG) and references the images from the state, as TypeSafe and Jev on Workers AI expect. \"images\" sends Clef's images list of data URLs (PNG, JPEG, and WebP, at most four), as Clef on Workers AI expects. \"state-image-urls\" places image_url parts before the state, as OpenRouter expects; OpenRouter drops assets without an error. Auto-detected from the provider, baseUrl, and model ID. Classifier models read it from the provider-level compat; models and modelOverrides entries apply to chat models only."
-        },
-        "sendImageOptInHeader": {
-          "type": "boolean",
-          "description": "Whether requests with images send the TypeSafe-Danger-Zone-Images: true header, which TypeSafe's own API requires for its experimental image input. Defaults to true for the typesafe-system-one API unless the model is detected as OpenRouter."
         }
       },
       "additionalProperties": true

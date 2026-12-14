@@ -11,16 +11,12 @@ import type {
 	AuthResult,
 	Credential,
 	CredentialStore,
-	OAuthAuth,
-	OAuthCredential,
 	ProviderAuth,
 } from "./types.ts";
 
 export interface AuthResolutionOverrides {
 	apiKey?: string;
 	env?: ProviderEnv;
-	/** Require this much remaining OAuth-token validity; defaults to five minutes. */
-	minOAuthValidityMs?: number;
 	signal?: AbortSignal;
 }
 
@@ -69,16 +65,6 @@ async function resolveProviderAuthWithSignal(
 
 	const stored = await readCredential(credentials, provider.id, signal);
 	if (stored) {
-		if (stored.type === "oauth" && provider.auth.oauth) {
-			return resolveStoredOAuth(
-				credentials,
-				provider.id,
-				provider.auth.oauth,
-				stored,
-				signal,
-				overrides?.minOAuthValidityMs,
-			);
-		}
 		if (stored.type === "api_key" && provider.auth.apiKey) {
 			const credential = overrides?.env ? { ...stored, env: { ...stored.env, ...overrides.env } } : stored;
 			return resolveApiKey(requestAuthContext, provider.auth.apiKey, provider.id, credential, signal);
@@ -86,7 +72,7 @@ async function resolveProviderAuthWithSignal(
 		return undefined;
 	}
 
-	// Ambient (env vars, AWS profiles, ADC files).
+	// Environment variables.
 	return provider.auth.apiKey
 		? resolveApiKey(requestAuthContext, provider.auth.apiKey, provider.id, undefined, signal)
 		: undefined;
@@ -98,98 +84,6 @@ function overlayEnvAuthContext(base: AuthContext, env: ProviderEnv): AuthContext
 		fileExists: (path) => base.fileExists(path),
 	};
 }
-
-const DEFAULT_OAUTH_MINIMUM_VALIDITY_MS = 5 * 60 * 1000;
-const DEFAULT_OAUTH_REFRESH_TIMEOUT_MS = 15_000;
-
-/**
- * Refresh a stored OAuth credential under the credential-store lock and persist
- * the result before the lock is released. `needsRefresh` is re-checked under
- * the lock, so concurrent callers and processes refresh only once.
- *
- * `signal` cancels only the wait for the lock. Once a refresh starts, the
- * provider may already have rotated the refresh token, so the refresh and its
- * persistence ignore `signal` and are bounded only by a timeout. Otherwise a
- * cancelled caller could discard the only valid refresh token. Callers that
- * must return promptly on cancellation race this promise with their signal.
- *
- * Resolves with the stored OAuth credential after the operation, or undefined
- * when the provider no longer has an OAuth credential.
- */
-export async function refreshStoredOAuthCredential(
-	credentials: CredentialStore,
-	providerId: string,
-	oauth: OAuthAuth,
-	needsRefresh: (credential: OAuthCredential) => boolean,
-	signal: AbortSignal,
-): Promise<OAuthCredential | undefined> {
-	let post: Credential | undefined;
-	const lockWait = new AbortController();
-	const cancelLockWait = () => lockWait.abort(signal.reason);
-	signal.addEventListener("abort", cancelLockWait, { once: true });
-	if (signal.aborted) cancelLockWait();
-	try {
-		post = await credentials.modify(
-			providerId,
-			async (current) => {
-				signal.removeEventListener("abort", cancelLockWait);
-				signal.throwIfAborted();
-				if (current?.type !== "oauth") return undefined; // logged out meanwhile
-				if (!needsRefresh(current)) return undefined; // another process/request refreshed
-				try {
-					return await oauth.refresh(current, AbortSignal.timeout(DEFAULT_OAUTH_REFRESH_TIMEOUT_MS));
-				} catch (error) {
-					throw new ModelsError("oauth", `OAuth refresh failed for ${providerId}`, { cause: error });
-				}
-			},
-			{ signal: lockWait.signal },
-		);
-	} catch (error) {
-		if (error instanceof ModelsError) throw error;
-		signal.throwIfAborted();
-		throw new ModelsError("auth", `Credential store modify failed for ${providerId}`, { cause: error });
-	} finally {
-		signal.removeEventListener("abort", cancelLockWait);
-	}
-	return post?.type === "oauth" ? post : undefined;
-}
-
-/**
- * OAuth resolution with double-checked locking: tokens with less than five
- * minutes remaining are refreshed through `refreshStoredOAuthCredential`.
- */
-async function resolveStoredOAuth(
-	credentials: CredentialStore,
-	providerId: string,
-	oauth: OAuthAuth,
-	stored: OAuthCredential,
-	signal: AbortSignal,
-	minOAuthValidityMs?: number,
-): Promise<AuthResult | undefined> {
-	const minimumValidityMs = Math.max(DEFAULT_OAUTH_MINIMUM_VALIDITY_MS, minOAuthValidityMs ?? 0);
-	const expiresSoon = (credential: OAuthCredential) => Date.now() + minimumValidityMs >= credential.expires;
-	let credential = stored;
-
-	if (expiresSoon(credential)) {
-		// Optimistic check said expired; the authoritative check runs under the lock.
-		const post = await refreshStoredOAuthCredential(credentials, providerId, oauth, expiresSoon, signal);
-		if (!post) return undefined; // logged out meanwhile
-		credential = post;
-		// The normal five-minute window triggers a refresh but does not impose a
-		// provider contract. Explicit callers (such as bearer-token export) do
-		// require the requested minimum after the refresh.
-		if (minOAuthValidityMs !== undefined && expiresSoon(credential)) {
-			throw new ModelsError("oauth", `OAuth refresh returned a token that expires too soon for ${providerId}`);
-		}
-	}
-
-	try {
-		return { auth: await oauth.toAuth(credential), source: "OAuth" };
-	} catch (error) {
-		throw new ModelsError("oauth", `OAuth auth derivation failed for ${providerId}`, { cause: error });
-	}
-}
-
 async function resolveApiKey(
 	authContext: AuthContext,
 	apiKey: ApiKeyAuth,

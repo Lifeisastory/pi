@@ -54,7 +54,7 @@
 
 ### P5　裁剪模型和认证
 
-先确认实际使用的协议及凭据。优先保留 OpenAI Completions、Responses 和 Anthropic Messages。使用订阅登录时保留 Codex Responses 与对应 OAuth。通过 `packages/ai/catalog/` 和生成流程调整模型目录。逐协议测试流式文本、工具参数、错误、取消及用量。
+按已确认范围保留 OpenAI Completions（含 DeepSeek）、OpenAI Responses、Anthropic Messages 和 API Key 认证。通过 `packages/ai/catalog/` 和生成流程调整模型目录。逐协议测试流式文本、工具参数、错误、取消及用量。
 
 ### P6　精简会话、上下文和提示词
 
@@ -87,8 +87,9 @@ node ../../node_modules/vitest/dist/cli.js --run test/tools.test.ts test/file-mu
 | P2 | 已完成 | 2026-12-14，八个工具可直接交给 Agent，独立入口不加载扩展或 TUI |
 | P3 | 已完成 | 2026-12-14，新增轻量会话与 readline CLI，用同一离线任务对照新旧会话 |
 | P4 | 已完成 | 2026-12-14，切换 CLI 与 SDK，删除旧会话、界面、扩展及对应工作区 |
-| P5 | 下一步 | 确认要保留的模型协议与登录方式，再裁剪模型和认证 |
-| P6–P8 | 待执行 | 按顺序推进 |
+| P5 | 已完成 | 2026-12-14，精简为三种聊天协议和 API Key 认证，保留自定义端点、图片输入和离线测试 |
+| P6 | 下一步 | 精简会话、上下文和提示词，接入自动压缩并验证长任务恢复 |
+| P7–P8 | 待执行 | 按顺序推进 |
 
 ### P0 与 P1 对照
 
@@ -173,3 +174,13 @@ P3 重跑 P0 基线，Agent 核心 81 项通过，Coding Agent 242 项通过、8
 在 Windows 上，Agent 核心 81 项通过。Coding Agent 32 个定向测试文件共 503 项通过、8 项失败、8 项跳过。失败仍为 P3 已记录的 8 项，其中 6 项与文件或目录权限有关，另两项涉及 grep 正则中的 Windows 路径和 Git Bash 工作目录格式。打包入口的两个模拟安装测试通过。源码 SDK 通过 Faux Provider 完成读取文件并回复的离线验证。
 
 已验证 `npm run check`、`npm ci --dry-run --ignore-scripts`、模型 Schema 再生成、`git diff --check` 及源码 CLI 帮助和版本。未运行完整构建、全量测试或真实模型请求。
+
+### P5 裁剪模型和认证
+
+- 以 P4 提交 `db761ca32` 为基线。内置目录生成了 57 个聊天模型，Anthropic 16 个、DeepSeek 2 个、OpenAI 39 个。保留自定义兼容端点、图片输入、Faux Provider、错误处理和用量统计。删除其他内置提供商、OAuth 和订阅登录、图片生成、分类器、独立 `pi-ai` 命令及相关依赖。未修改 Agent 循环。
+- `models.json` 可以只覆盖内置提供商的 `api` 和 `baseUrl`。切换协议时丢弃原协议的兼容参数。内置 DeepSeek 的 ID 为 `deepseek-flash` 和 `deepseek-v4-pro`，本机的 `deepseek-v4-flash` 通过自定义模型配置提供。见 [模型与认证配置](../packages/coding-agent/README.md#models-and-api-keys)。
+- 模型目录只接收支持的聊天协议。CLI 默认关闭远程目录请求。API Key 可从环境变量、全局 `models.json` 或 `auth.json` 读取。空凭据文件按未保存凭据处理，旧 OAuth 条目不参与认证，保存其他密钥时不删除这些条目。
+- 按 P4 的静态导入统计口径，CLI 可达的工作区文件从 277 个降到 165 个，SDK 从 265 个降到 155 个。会话和工具入口仍分别为 120 和 32 个。运行时安装锁由 109 个包减至 35 个。
+- [协议回归](../packages/coding-agent/test/chat-protocols.test.ts) 用模拟 HTTP 响应检查请求路径、认证头、流式文本、分片工具参数、用量、HTTP 错误和请求取消，覆盖自定义 DeepSeek、OpenAI 两种协议和 Anthropic Messages。另验证拒绝不支持的协议。
+
+Windows 上定向离线测试通过 1,448 项，跳过 7 项。其中 AI 通过 1,084 项，Agent 通过 81 项，Coding Agent 通过 283 项。未重跑 P4 记录的 8 项 Windows 环境相关失败。源码 CLI 对本机 DeepSeek 和 OpenAI 的只读认证检查均返回 `ready`。已验证模型目录与配置 Schema 再生成、安装锁、`npm ci --dry-run --ignore-scripts`、`npm run check`、`git diff --check`。未运行完整构建、全量测试或真实模型请求。

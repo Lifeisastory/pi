@@ -3,6 +3,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { isChatApi } from "../src/types.ts";
 import {
 	createModelDataManifest,
 	groupProviderModelData,
@@ -53,8 +54,9 @@ export function hydrateModelCatalog(
 		const entries: CatalogEntry[] = [];
 		for (const model of models) {
 			if (!isCatalogEntry(model)) throw new Error(`Model catalog has an invalid entry for provider ${provider}`);
-			entries.push(model);
+			if (model.type==="chat" && isChatApi(model.api)) entries.push(model);
 		}
+		if (!entries.length) throw new Error(`No supported chat models for ${provider}`);
 		const grouped = groupProviderModelData(provider, entries);
 		structure[provider] = grouped.structure;
 		files[`${provider}.json`] = `${JSON.stringify(grouped.groups)}\n`;

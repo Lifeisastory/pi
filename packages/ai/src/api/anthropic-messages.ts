@@ -1,4 +1,4 @@
-import Anthropic, { type ClientOptions } from "@anthropic-ai/sdk";
+import Anthropic from "@anthropic-ai/sdk";
 import type {
 	BetaInputTransformation,
 	BetaStopReason,
@@ -10,13 +10,6 @@ import type {
 	BetaRawMessageStreamEvent as RawMessageStreamEvent,
 	BetaRefusalStopDetails as RefusalStopDetails,
 } from "@anthropic-ai/sdk/resources/beta/messages/messages.js";
-import {
-	ANTHROPIC_FEDERATION_RULE_ID_ENV,
-	ANTHROPIC_IDENTITY_TOKEN_FILE_ENV,
-	ANTHROPIC_ORGANIZATION_ID_ENV,
-	ANTHROPIC_SERVICE_ACCOUNT_ID_ENV,
-	ANTHROPIC_WORKSPACE_ID_ENV,
-} from "../env-api-keys.ts";
 import { calculateCost } from "../models.ts";
 import { registerSessionResourceCleanup } from "../session-resources.ts";
 import type {
@@ -28,7 +21,6 @@ import type {
 	Model,
 	ProviderEnv,
 	ProviderHeaders,
-	ProviderStreams,
 	SimpleStreamOptions,
 	StopReason,
 	StreamFunction,
@@ -68,7 +60,6 @@ import {
 	resolveJsonSchemaStrictSampling,
 	type UnsupportedStrictSchemaKeywordCheck,
 } from "./constrained-sampling.ts";
-import { buildCopilotDynamicHeaders, hasCopilotVisionInput } from "./github-copilot-headers.ts";
 import { adjustMaxTokensForThinking, buildBaseOptions, clampMaxTokensToContext } from "./simple-options.ts";
 import {
 	hasExceededStrictToolLimits,
@@ -106,45 +97,6 @@ function getCacheControl(
 		cacheControl: { type: "ephemeral", ...(ttl && { ttl }) },
 	};
 }
-
-// Stealth mode: Mimic Claude Code's tool naming exactly
-const claudeCodeVersion = "2.1.322";
-
-// Claude Code 2.x tool names (canonical casing)
-// Source: https://cchistory.mariozechner.at/data/prompts-2.1.11.md
-// To update: https://github.com/badlogic/cchistory
-const claudeCodeTools = [
-	"Read",
-	"Write",
-	"Edit",
-	"Bash",
-	"Grep",
-	"Glob",
-	"AskUserQuestion",
-	"EnterPlanMode",
-	"ExitPlanMode",
-	"KillShell",
-	"NotebookEdit",
-	"Skill",
-	"Task",
-	"TaskOutput",
-	"TodoWrite",
-	"WebFetch",
-	"WebSearch",
-];
-
-const ccToolLookup = new Map(claudeCodeTools.map((t) => [t.toLowerCase(), t]));
-
-// Convert tool name to CC canonical casing if it matches (case-insensitive)
-const toClaudeCodeName = (name: string) => ccToolLookup.get(name.toLowerCase()) ?? name;
-const fromClaudeCodeName = (name: string, tools?: Tool[]) => {
-	if (tools && tools.length > 0) {
-		const lowerName = name.toLowerCase();
-		const matchedTool = tools.find((tool) => tool.name.toLowerCase() === lowerName);
-		if (matchedTool) return matchedTool.name;
-	}
-	return name;
-};
 
 function convertImageBlock(image: ImageContent) {
 	return {
@@ -449,7 +401,6 @@ function recordThreadReply(
 	thread: PreparedThreadRequest,
 	params: MessageCreateParamsStreaming,
 	output: AssistantMessage,
-	claudeCodeToolNames: boolean,
 	allowEmptySignature: boolean,
 ): void {
 	// `responseModel` is set only when a fallback model answered; the server does not store those
@@ -459,7 +410,6 @@ function recordThreadReply(
 	// (transformMessages adds placeholder results for trailing tool calls).
 	const reply = convertMessages(
 		transformMessages([output], model, normalizeToolCallId),
-		claudeCodeToolNames,
 		undefined,
 		allowEmptySignature,
 	).messages.filter((message) => message.role === "assistant");
@@ -531,16 +481,7 @@ export interface AnthropicOptions extends StreamOptions {
 	 * `AnthropicVertex` that shares the same messaging API.
 	 */
 	client?: Anthropic;
-	/**
-	 * With an OAuth token (Claude Pro/Max), send tools under Claude Code's names (`bash` as `Bash`, `read` as
-	 * `Read`, ...), so the model sees those names. Tool calls in the reply are mapped back to the request's tool names.
-	 * Default: true.
-	 */
-	claudeCodeToolNames?: boolean;
 }
-
-/** Settings applied to every request of `anthropicMessagesStreams()`; a request's own options win. */
-export type AnthropicMessagesSettings = Pick<AnthropicOptions, "claudeCodeToolNames">;
 
 function mergeHeaders(...headerSources: (ProviderHeaders | undefined)[]): ProviderHeaders {
 	const merged: ProviderHeaders = {};
@@ -585,44 +526,6 @@ class PiAnthropic extends Anthropic {
 		return false;
 	}
 }
-
-type AnthropicFederationConfig = NonNullable<ClientOptions["config"]>;
-
-/**
- * Workload identity federation config from the ANTHROPIC_* variables the
- * Anthropic SDK documents; the SDK performs the token exchange and refresh.
- * Only for the anthropic provider, since the exchange is an Anthropic API
- * endpoint, and only when no key or auth header was resolved.
- */
-function getAnthropicFederation(
-	model: Model<"anthropic-messages">,
-	apiKey: string | undefined,
-	headers: ProviderHeaders | undefined,
-	env: ProviderEnv | undefined,
-): AnthropicFederationConfig | undefined {
-	if (model.provider !== "anthropic" || hasRequestAuth(apiKey, headers)) return undefined;
-	const federationRuleId = getProviderEnvValue(ANTHROPIC_FEDERATION_RULE_ID_ENV, env);
-	const organizationId = getProviderEnvValue(ANTHROPIC_ORGANIZATION_ID_ENV, env);
-	const identityTokenFile = getProviderEnvValue(ANTHROPIC_IDENTITY_TOKEN_FILE_ENV, env);
-	if (!federationRuleId || !organizationId || !identityTokenFile) return undefined;
-	return {
-		organization_id: organizationId,
-		workspace_id: getProviderEnvValue(ANTHROPIC_WORKSPACE_ID_ENV, env),
-		authentication: {
-			type: "oidc_federation",
-			federation_rule_id: federationRuleId,
-			service_account_id: getProviderEnvValue(ANTHROPIC_SERVICE_ACCOUNT_ID_ENV, env),
-			identity_token: { source: "file", path: identityTokenFile },
-		},
-	};
-}
-
-/**
- * The SDK caches the federated access token per client, but pi creates a client
- * per request. Keep one client for the current federation config and fetch, and
- * clone it per request with `withOptions()`, which shares the token cache.
- */
-let federationClient: { key: string; fetch: typeof globalThis.fetch | undefined; client: Anthropic } | undefined;
 
 const ANTHROPIC_MESSAGE_EVENTS: ReadonlySet<string> = new Set([
 	"message_start",
@@ -709,7 +612,6 @@ export const stream: StreamFunction<"anthropic-messages", AnthropicOptions> = (
 	const stream = new AssistantMessageEventStream();
 	const compat = getAnthropicCompat(model);
 	const normalizedContext = resolveTranscript(context, compat.supportsMidConvoSystemMessages);
-	const currentTools = getCurrentTools(normalizedContext.messages);
 
 	(async () => {
 		const output: AssistantMessage = {
@@ -732,7 +634,6 @@ export const stream: StreamFunction<"anthropic-messages", AnthropicOptions> = (
 
 		try {
 			let client: Anthropic;
-			let isOAuth: boolean;
 			let usageModel = model;
 			let inputTransformations: BetaInputTransformation[] | undefined;
 			const cacheRetention = resolveCacheRetention(options?.cacheRetention, options?.env);
@@ -744,35 +645,11 @@ export const stream: StreamFunction<"anthropic-messages", AnthropicOptions> = (
 
 			if (options?.client) {
 				client = options.client;
-				isOAuth = false;
 			} else {
 				const apiKey = options?.apiKey;
-				const federation = getAnthropicFederation(model, apiKey, options?.headers, options?.env);
-				if (!federation) assertRequestAuth(model.provider, apiKey, options?.headers);
-
-				let copilotDynamicHeaders: Record<string, string> | undefined;
-				if (model.provider === "github-copilot") {
-					const hasImages = hasCopilotVisionInput(normalizedContext.messages);
-					copilotDynamicHeaders = buildCopilotDynamicHeaders({
-						messages: normalizedContext.messages,
-						hasImages,
-					});
-				}
-
-				const created = createClient(
-					model,
-					apiKey,
-					options?.headers,
-					options?.fetch,
-					copilotDynamicHeaders,
-					cacheSessionId,
-					federation,
-					options?.identity,
-				);
-				client = created.client;
-				isOAuth = created.isOAuthToken;
+				assertRequestAuth(model.provider, apiKey, options?.headers);
+				client = createClient(model, apiKey, options?.headers, options?.fetch, cacheSessionId, options?.identity);
 			}
-			const claudeCodeToolNames = isOAuth && options?.claudeCodeToolNames !== false;
 			const requestOptions = {
 				...(options?.signal ? { signal: options.signal } : {}),
 				...(options?.timeoutMs !== undefined ? { timeout: options.timeoutMs } : {}),
@@ -792,7 +669,7 @@ export const stream: StreamFunction<"anthropic-messages", AnthropicOptions> = (
 			let thread: PreparedThreadRequest | undefined;
 			for (;;) {
 				options?.signal?.throwIfAborted();
-				const built = buildParams(model, normalizedContext, isOAuth, options, {
+				const built = buildParams(model, normalizedContext, options, {
 					disablePreferredStrictTools,
 					messageThreads: threadSessionId !== undefined,
 				});
@@ -904,9 +781,7 @@ export const stream: StreamFunction<"anthropic-messages", AnthropicOptions> = (
 						output.content.push({
 							type: "toolCall",
 							id: event.content_block.id,
-							name: claudeCodeToolNames
-								? fromClaudeCodeName(event.content_block.name, currentTools)
-								: event.content_block.name,
+							name: event.content_block.name,
 							arguments: (event.content_block.input as Record<string, any>) ?? {},
 						});
 						openBlocks.set(event.index, {
@@ -1047,7 +922,7 @@ export const stream: StreamFunction<"anthropic-messages", AnthropicOptions> = (
 				throw new Error(output.errorMessage || "An unknown error occurred");
 			}
 			if (thread) {
-				recordThreadReply(model, thread, params, output, claudeCodeToolNames, compat.allowEmptySignature);
+				recordThreadReply(model, thread, params, output, compat.allowEmptySignature);
 			}
 			if (inputTransformations && inputTransformations.length > 0) {
 				appendAssistantMessageDiagnostic(output, {
@@ -1101,31 +976,10 @@ function mapThinkingLevelToEffort(
 	}
 }
 
-export const streamSimple: StreamFunction<"anthropic-messages", SimpleStreamOptions> = (model, context, options) =>
-	streamSimpleWith(model, context, {}, options);
-
-/** `stream` and `streamSimple` with `settings` applied to every request; a request's own options win. */
-export function anthropicMessagesStreams(settings: AnthropicMessagesSettings): ProviderStreams {
-	return {
-		stream: (model: Model<"anthropic-messages">, context: TranscriptContext, options?: AnthropicOptions) =>
-			stream(model, context, { ...settings, ...options }),
-		streamSimple: (model: Model<"anthropic-messages">, context: TranscriptContext, options?: SimpleStreamOptions) =>
-			streamSimpleWith(model, context, settings, options),
-	};
-}
-
-function streamSimpleWith(
-	model: Model<"anthropic-messages">,
-	context: TranscriptContext,
-	settings: AnthropicMessagesSettings,
-	options?: SimpleStreamOptions,
-): AssistantMessageEventStream {
-	if (!getAnthropicFederation(model, options?.apiKey, options?.headers, options?.env)) {
-		assertRequestAuth(model.provider, options?.apiKey, options?.headers);
-	}
+export const streamSimple: StreamFunction<"anthropic-messages", SimpleStreamOptions> = (model, context, options) => {
+	assertRequestAuth(model.provider, options?.apiKey, options?.headers);
 
 	const base = {
-		...settings,
 		...buildBaseOptions(model, context, options, options?.apiKey),
 		toolChoice: options?.toolChoice,
 	} satisfies AnthropicOptions;
@@ -1164,69 +1018,16 @@ function streamSimpleWith(
 		thinkingEnabled: true,
 		thinkingBudgetTokens: Math.min(adjusted.thinkingBudget, Math.max(0, maxTokens - 1024)),
 	} satisfies AnthropicOptions);
-}
-
-function isOAuthToken(apiKey: string): boolean {
-	return apiKey.includes("sk-ant-oat");
-}
+};
 
 function createClient(
 	model: Model<"anthropic-messages">,
 	apiKey: string | undefined,
 	optionsHeaders?: ProviderHeaders,
 	fetch?: typeof globalThis.fetch,
-	dynamicHeaders?: Record<string, string>,
 	sessionId?: string,
-	federation?: AnthropicFederationConfig,
 	identity?: ClientIdentity,
-): { client: Anthropic; isOAuthToken: boolean } {
-	// Copilot: Bearer auth.
-	if (model.provider === "github-copilot") {
-		const client = new PiAnthropic({
-			apiKey: null,
-			authToken: apiKey ?? null,
-			baseURL: model.baseUrl,
-			dangerouslyAllowBrowser: true,
-			fetch,
-			defaultHeaders: mergeHeaders(
-				getIdentityHeaders(model, identity),
-				{
-					accept: "application/json",
-					"anthropic-dangerous-direct-browser-access": "true",
-				},
-				model.headers,
-				dynamicHeaders,
-				optionsHeaders,
-			),
-		});
-
-		return { client, isOAuthToken: false };
-	}
-
-	// OAuth: Bearer auth, Claude Code identity headers instead of the client identity.
-	if (apiKey && isOAuthToken(apiKey)) {
-		const client = new PiAnthropic({
-			apiKey: null,
-			authToken: apiKey,
-			baseURL: model.baseUrl,
-			dangerouslyAllowBrowser: true,
-			fetch,
-			defaultHeaders: mergeHeaders(
-				{
-					accept: "application/json",
-					"anthropic-dangerous-direct-browser-access": "true",
-					"user-agent": `claude-cli/${claudeCodeVersion}`,
-					"x-app": "cli",
-				},
-				model.headers,
-				optionsHeaders,
-			),
-		});
-
-		return { client, isOAuthToken: true };
-	}
-
-	// API key, header-owned auth, or workload identity federation.
+): Anthropic {
 	const compat = getAnthropicCompat(model);
 	const sessionAffinityHeaders: ProviderHeaders = {};
 	if (sessionId && compat.sendSessionAffinityHeaders) {
@@ -1243,22 +1044,6 @@ function createClient(
 		model.headers,
 		optionsHeaders,
 	);
-	if (federation) {
-		const key = JSON.stringify([model.baseUrl, federation]);
-		if (federationClient?.key !== key || federationClient.fetch !== fetch) {
-			const client = new PiAnthropic({
-				apiKey: null,
-				authToken: null,
-				config: federation,
-				baseURL: model.baseUrl,
-				dangerouslyAllowBrowser: true,
-				fetch,
-			});
-			federationClient = { key, fetch, client };
-		}
-		return { client: federationClient.client.withOptions({ defaultHeaders }), isOAuthToken: false };
-	}
-
 	const client = new PiAnthropic({
 		apiKey: apiKey ?? null,
 		authToken: null,
@@ -1268,11 +1053,10 @@ function createClient(
 		defaultHeaders,
 	});
 
-	return { client, isOAuthToken: false };
+	return client;
 }
 
 interface BetaFeatureFlags {
-	isOAuthToken: boolean;
 	/** Tool changes are sent as native `tool_addition` / `tool_removal` blocks. */
 	nativeToolChanges: boolean;
 	/** The session uses message threads. */
@@ -1283,7 +1067,7 @@ function getBetaFeatures(
 	model: Model<"anthropic-messages">,
 	context: TranscriptContext,
 	options: AnthropicOptions | undefined,
-	{ isOAuthToken, nativeToolChanges, messageThreads }: BetaFeatureFlags,
+	{ nativeToolChanges, messageThreads }: BetaFeatureFlags,
 ): NonNullable<MessageCreateParamsStreaming["betas"]> {
 	let configuredFeatures: string | null | undefined;
 	for (const headers of [model.headers, options?.headers]) {
@@ -1304,7 +1088,6 @@ function getBetaFeatures(
 	}
 
 	const features: NonNullable<MessageCreateParamsStreaming["betas"]> = [];
-	if (isOAuthToken) features.push("claude-code-20250219", "oauth-2025-04-20");
 	if (shouldUseFineGrainedToolStreamingBeta(model, context)) features.push(FINE_GRAINED_TOOL_STREAMING_BETA);
 	if (
 		model.reasoning &&
@@ -1333,7 +1116,6 @@ interface BuildParamsFlags {
 function buildParams(
 	model: Model<"anthropic-messages">,
 	context: TranscriptContext,
-	isOAuthToken: boolean,
 	options: AnthropicOptions | undefined,
 	flags: BuildParamsFlags,
 ): {
@@ -1344,7 +1126,6 @@ function buildParams(
 } {
 	const { cacheControl } = getCacheControl(model, options?.cacheRetention, options?.env);
 	const compat = getAnthropicCompat(model);
-	const claudeCodeToolNames = isOAuthToken && options?.claudeCodeToolNames !== false;
 	const initialSystemMessage = getInitialSystemMessage(context.messages);
 	const initialSystemText = initialSystemMessage ? getSystemMessageText(initialSystemMessage) : "";
 	const transformedMessages = transformMessages(context.messages, model, normalizeToolCallId);
@@ -1357,7 +1138,6 @@ function buildParams(
 	const convertToolDefinitions = (tools: Tool[], toolCacheControl?: CacheControlEphemeral): BetaTool[] => {
 		const definitions = convertTools(
 			tools,
-			claudeCodeToolNames,
 			compat.supportsEagerToolInputStreaming,
 			compat.supportsStrictTools,
 			toolCacheControl,
@@ -1381,7 +1161,6 @@ function buildParams(
 	const effortMessages = model.compat?.supportsMidConvoEffort === true && !thinkingDisabled;
 	const converted = convertMessages(
 		conversationMessages,
-		claudeCodeToolNames,
 		cacheControl,
 		compat.allowEmptySignature,
 		effortMessages ? model.provider : undefined,
@@ -1389,7 +1168,6 @@ function buildParams(
 	);
 	const activeEffort = options?.effort ?? "high";
 	const betaFeatures = getBetaFeatures(model, context, options, {
-		isOAuthToken,
 		nativeToolChanges,
 		messageThreads: flags.messageThreads,
 	});
@@ -1401,24 +1179,7 @@ function buildParams(
 		...(betaFeatures.length > 0 ? { betas: betaFeatures } : {}),
 	};
 
-	// For OAuth tokens, we MUST include Claude Code identity
-	if (isOAuthToken) {
-		params.system = [
-			{
-				type: "text",
-				text: "You are Claude Code, Anthropic's official CLI for Claude.",
-				...(cacheControl ? { cache_control: cacheControl } : {}),
-			},
-		];
-		if (initialSystemText) {
-			params.system.push({
-				type: "text",
-				text: sanitizeSurrogates(initialSystemText),
-				...(cacheControl ? { cache_control: cacheControl } : {}),
-			});
-		}
-	} else if (initialSystemText) {
-		// Add cache control to system prompt for non-OAuth tokens
+	if (initialSystemText) {
 		params.system = [
 			{
 				type: "text",
@@ -1532,7 +1293,6 @@ interface ConvertedAnthropicMessages {
 
 function convertMessages(
 	transformedMessages: Message[],
-	claudeCodeToolNames: boolean,
 	cacheControl?: CacheControlEphemeral,
 	allowEmptySignature = false,
 	managedProvider?: string,
@@ -1573,7 +1333,7 @@ function convertMessages(
 						type: "tool_removal",
 						tool: {
 							type: "tool_reference",
-							name: claudeCodeToolNames ? toClaudeCodeName(tool.name) : tool.name,
+							name: tool.name,
 						},
 					});
 				}
@@ -1662,7 +1422,7 @@ function convertMessages(
 					blocks.push({
 						type: "tool_use",
 						id: block.id,
-						name: claudeCodeToolNames ? toClaudeCodeName(block.name) : block.name,
+						name: block.name,
 						input: block.arguments ?? {},
 					});
 				}
@@ -1806,7 +1566,6 @@ const isAnthropicStrictUnsupportedKeyword: UnsupportedStrictSchemaKeywordCheck =
 
 function convertTools(
 	tools: Tool[],
-	claudeCodeToolNames: boolean,
 	supportsEagerToolInputStreaming: boolean,
 	supportsStrictTools: boolean,
 	cacheControl?: CacheControlEphemeral,
@@ -1849,7 +1608,7 @@ function convertTools(
 				: legacyInputSchema;
 
 		return {
-			name: claudeCodeToolNames ? toClaudeCodeName(tool.name) : tool.name,
+			name: tool.name,
 			description: tool.description,
 			...(supportsEagerToolInputStreaming ? { eager_input_streaming: true } : {}),
 			...(strict === true ? { strict: true } : {}),

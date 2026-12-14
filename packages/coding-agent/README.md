@@ -14,9 +14,41 @@ pi --continue
 pi --no-session --shell bash
 ```
 
-Replace `provider/id` with an available model. Sign in using `pi auth login <provider>` or configure the provider's environment variable. User settings and credentials live under `~/.pi/agent` or `PI_CODING_AGENT_DIR`. The CLI reads global settings and project instructions. It ignores project-level settings.
+Replace `provider/id` with an available model. User settings and credentials live under `~/.pi/agent` or `PI_CODING_AGENT_DIR`. The CLI reads global settings and project instructions. It ignores project-level settings.
 
 With no prompt, enter one instruction per line. During a turn, type another line to steer or press Ctrl+C to interrupt. Use `/exit` to quit. Piped lines run in sequence. Replies go to stdout and tool progress goes to stderr. Use `--session file.jsonl` to open or create a specific session. Resume it from its original working directory.
+
+## Models and API keys
+
+Run `pi auth login deepseek`, `pi auth login openai` or `pi auth login anthropic` to enter an API key privately. The CLI stores it in `auth.json`. You can also set `DEEPSEEK_API_KEY`, `OPENAI_API_KEY` or `ANTHROPIC_API_KEY`. Use `pi auth check --provider deepseek --json` to check local configuration. This does not test access to the remote service. `pi auth logout deepseek` removes the stored key. Legacy OAuth credentials are ignored.
+
+Use `models.json` in the agent directory for compatible endpoints. The following example switches the built-in OpenAI models from Responses to Chat Completions and adds a custom DeepSeek model ID. Replace the example host with your trusted endpoint before use.
+
+```json
+{
+  "providers": {
+    "openai": {
+      "baseUrl": "https://example.test/v1",
+      "api": "openai-completions",
+      "apiKey": "$PROXY_API_KEY"
+    },
+    "deepseek": {
+      "baseUrl": "https://api.deepseek.com",
+      "api": "openai-completions",
+      "apiKey": "$DEEPSEEK_API_KEY",
+      "models": [{ "id": "deepseek-v4-flash" }]
+    }
+  }
+}
+```
+
+| API | Example base URL | Request path |
+| --- | --- | --- |
+| `openai-completions` | `https://example.test/v1` | `/v1/chat/completions` |
+| `openai-responses` | `https://example.test/v1` | `/v1/responses` |
+| `anthropic-messages` | `https://example.test` | `/v1/messages` |
+
+The Anthropic SDK adds `/v1/messages` to the base URL. Check the [configuration schema](schemas/models.schema.json) for per-model options.
 
 ## SDK
 
@@ -50,7 +82,3 @@ Use `session.agent.subscribe` to observe events and the `loop` option to supply 
 ## License
 
 MIT
-
-### Forks and the Google AI Ultra plan sign-in
-
-pi's Google AI Ultra plan sign-in uses a Google OAuth client that Google approved for pi only (`PI_GOOGLE_AI_ULTRA_CLIENT` in [`packages/coding-agent/src/core/client-identity.ts`](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/src/core/client-identity.ts)). Forks and other apps built on pi's packages must register their own Google OAuth client and replace pi's. `@earendil-works/pi-ai` ships no client; see [OAuth Providers](https://github.com/earendil-works/pi/blob/main/packages/ai/README.md#oauth-providers) in its README.

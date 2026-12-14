@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Breaking Changes
+
+- The coding fork supports OpenAI Chat Completions, OpenAI Responses and Anthropic Messages with API keys. The built-in providers are DeepSeek, OpenAI and Anthropic. Removed OAuth, the standalone CLI, image generation and classifier APIs. Chat models still accept images when supported.
+
 ### Added
 
 - Added the optional `catchRedirect` member to `AuthInteraction` (types `AuthRedirectRequest`, `AuthRedirectAccepts`, `AuthRedirect`): an app can catch a browser sign-in's redirect itself, for example on its own web server, instead of the flow's loopback callback server; `Models.login` forwards it. The Radius browser sign-in uses it, and also takes the pasted redirect URL and falls back to a free port when its callback port is taken. See [OAuth Providers](README.md#oauth-providers)

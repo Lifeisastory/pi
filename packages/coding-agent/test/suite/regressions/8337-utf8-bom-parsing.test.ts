@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { getOrCreateDeviceId, loadSettings } from "../../../src/core/settings-manager.ts";
+import { loadSettings } from "../../../src/core/settings-manager.ts";
 import { parseFrontmatter } from "../../../src/utils/frontmatter.ts";
 import { splitBom } from "../../../src/utils/text.ts";
 
@@ -14,6 +14,7 @@ describe("issue #8337 UTF-8 BOM parsing", () => {
 	});
 
 	afterEach(() => {
+		vi.unstubAllEnvs();
 		if (existsSync(testDir)) {
 			rmSync(testDir, { recursive: true, force: true });
 		}
@@ -42,8 +43,7 @@ describe("issue #8337 UTF-8 BOM parsing", () => {
 		const settings = loadSettings();
 		expect(settings.defaultModel).toBe("global-model");
 		expect(settings.defaultProvider).toBeUndefined();
-		expect(getOrCreateDeviceId()).toBe(loadSettings().deviceId);
 		expect(loadSettings().defaultModel).toBe("global-model");
-		expect(readFileSync(globalSettingsPath, "utf-8")).not.toMatch(/^\uFEFF/);
+		expect(readFileSync(globalSettingsPath, "utf-8")).toMatch(/^\uFEFF/);
 	});
 });

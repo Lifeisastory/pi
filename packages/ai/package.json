@@ -6,9 +6,7 @@
 	"main": "./dist/index.js",
 	"types": "./dist/index.d.ts",
 	"sideEffects": [
-		"./dist/compat.js",
-		"./dist/images.js",
-		"./dist/providers/images/register-builtins.js"
+		"./dist/compat.js"
 	],
 	"exports": {
 		".": {
@@ -38,30 +36,7 @@
 		"./utils/*": {
 			"types": "./dist/utils/*.d.ts",
 			"import": "./dist/utils/*.js"
-		},
-		"./oauth": {
-			"types": "./dist/oauth.d.ts",
-			"import": "./dist/oauth.js"
-		},
-		"./bedrock-provider": {
-			"types": "./dist/bedrock-provider.d.ts",
-			"import": "./dist/bedrock-provider.js"
-		},
-		"./bun-oauth": {
-			"types": "./dist/bun-oauth.d.ts",
-			"import": "./dist/bun-oauth.js"
-		},
-		"./lazy-bedrock-provider": {
-			"types": "./dist/lazy-bedrock-provider.d.ts",
-			"import": "./dist/lazy-bedrock-provider.js"
-		},
-		"./lazy-oauth": {
-			"types": "./dist/lazy-oauth.d.ts",
-			"import": "./dist/lazy-oauth.js"
 		}
-	},
-	"bin": {
-		"pi-ai": "dist/cli.js"
 	},
 	"files": [
 		"dist",
@@ -80,14 +55,8 @@
 	},
 	"dependencies": {
 		"@anthropic-ai/sdk": "0.129.0",
-		"@aws-sdk/client-bedrock-runtime": "3.1127.0",
-		"@aws-sdk/credential-provider-node": "3.972.82",
 		"@earendil-works/pi-schema": "1.10.0",
 		"@earendil-works/pi-telemetry": "1.10.0",
-		"@google/genai": "3.6.1",
-		"@smithy/node-http-handler": "4.12.1",
-		"http-proxy-agent": "9.1.0",
-		"https-proxy-agent": "9.1.0",
 		"openai": "7.59.0",
 		"partial-json": "0.1.7"
 	},
@@ -96,8 +65,6 @@
 		"llm",
 		"openai",
 		"anthropic",
-		"gemini",
-		"bedrock",
 		"unified",
 		"api"
 	],

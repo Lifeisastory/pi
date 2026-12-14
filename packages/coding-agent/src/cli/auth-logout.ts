@@ -64,9 +64,7 @@ export async function runAuthLogout(args: string[], options: AuthLogoutOptions):
 		return 1;
 	}
 	terminal.write(
-		credential.type === "oauth"
-			? `Logged out of ${providerName}.`
-			: `Removed stored API key for ${providerName}. Environment variables and models.json config are unchanged.`,
+		`Removed stored API key for ${providerName}. Environment variables and models.json config are unchanged.`,
 	);
 	return 0;
 }

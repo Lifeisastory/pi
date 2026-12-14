@@ -1,12 +1,7 @@
 import { lazyStream } from "./api/lazy.ts";
 import { defaultProviderAuthContext as defaultAuthContext } from "./auth/context.ts";
 import { InMemoryCredentialStore } from "./auth/credential-store.ts";
-import {
-	type AuthResolutionOverrides,
-	ModelsError,
-	refreshStoredOAuthCredential,
-	resolveProviderAuth,
-} from "./auth/resolve.ts";
+import { type AuthResolutionOverrides, ModelsError, resolveProviderAuth } from "./auth/resolve.ts";
 import type {
 	AuthCheck,
 	AuthContext,
@@ -16,7 +11,6 @@ import type {
 	AuthType,
 	Credential,
 	CredentialStore,
-	LoginOptions,
 	ProviderAuth,
 } from "./auth/types.ts";
 import { InMemoryModelsStore, type ModelsStore, type ModelsStoreEntry } from "./models-store.ts";
@@ -25,30 +19,18 @@ import type {
 	AnyModel,
 	Api,
 	ApiStreamOptions,
-	AssistantImages,
 	AssistantMessage,
 	AssistantMessageEventStream,
-	ClassifierApi,
-	ClassifierContext,
-	ClassifierModel,
-	ClassifierOptions,
-	ClassifierResult,
 	Context,
 	DeferredCancelOptions,
 	DeferredFetchOptions,
 	DeferredHandle,
-	ImageApi,
-	ImageModel,
-	ImagesContext,
-	ImagesOptions,
 	Model,
 	ModelCostRates,
 	ModelThinkingLevel,
 	ModelType,
 	ModelTypeMap,
-	ProviderClassifier,
 	ProviderHeaders,
-	ProviderImages,
 	ProviderRequestOptions,
 	ProviderStreams,
 	SimpleStreamOptions,
@@ -56,17 +38,8 @@ import type {
 	Usage,
 } from "./types.ts";
 import { operationSignal, raceWithAbortSignal } from "./utils/abort.ts";
-import { type ClientIdentity, getOpenCodeSessionHeaders, mergeClientIdentity } from "./utils/identity.ts";
-import {
-	assertChatModel,
-	assertClassifierInputSupported,
-	assertClassifierModel,
-	assertImageModel,
-	classifierErrorResult,
-	getModelType,
-	imageErrorResult,
-	isModelType,
-} from "./utils/model-operations.ts";
+import { type ClientIdentity, mergeClientIdentity } from "./utils/identity.ts";
+import { assertChatModel, getModelType, isModelType } from "./utils/model-operations.ts";
 import { normalizeContext } from "./utils/transcript.ts";
 
 export { ModelsError, type ModelsErrorCode } from "./auth/resolve.ts";
@@ -81,7 +54,6 @@ export interface ModelsPublication {
 }
 
 export interface RefreshModelsContext {
-	/** Effective configured credential. OAuth credentials are refreshed before network access. */
 	credential?: Credential;
 	/** Immutable provider-scoped catalog snapshot captured before this refresh phase. */
 	stored?: Readonly<ModelsStoreEntry>;
@@ -126,10 +98,8 @@ export type ModelsApiStreamOptions<TApi extends Api> = ApiStreamOptions<TApi> & 
 export type ModelsSimpleStreamOptions = SimpleStreamOptions & ModelsRequestTransforms;
 export type ModelsDeferredFetchOptions = DeferredFetchOptions & ModelsRequestTransforms;
 export type ModelsDeferredCancelOptions = DeferredCancelOptions & ModelsRequestTransforms;
-export type ModelsImagesOptions = ImagesOptions & ModelsRequestTransforms;
-export type ModelsClassifierOptions = ClassifierOptions & ModelsRequestTransforms;
 
-const KNOWN_MODEL_TYPES: Record<ModelType, true> = { chat: true, image: true, classifier: true };
+const KNOWN_MODEL_TYPES: Record<ModelType, true> = { chat: true };
 
 /** Models from stores and remote sources may have types that only newer versions know. */
 function hasKnownModelType(model: AnyModel): boolean {
@@ -142,12 +112,11 @@ function withKnownModelTypes(entry: ModelsStoreEntry): ModelsStoreEntry {
 }
 
 /** Any model a provider with chat APIs `TApi` can list. */
-type ProviderModel<TApi extends Api> = Model<TApi> | ImageModel<ImageApi> | ClassifierModel<ClassifierApi>;
+type ProviderModel<TApi extends Api> = Model<TApi>;
 
 /**
  * A provider is the concrete runtime unit. It owns id/name/base metadata,
  * auth methods, model listing, and the operations its models support
- * (streaming, image generation, classification).
  *
  * `TApi` lets concrete provider factories declare which chat APIs their models
  * use (e.g. `openaiProvider(): Provider<"openai-responses" | "openai-completions">`),
@@ -162,13 +131,7 @@ export interface Provider<TApi extends Api = Api> {
 	readonly baseUrl?: string;
 	readonly headers?: ProviderHeaders;
 
-	/**
-	 * Required: at least one of `apiKey`/`oauth`. Every provider has auth
-	 * semantics — even providers with only ambient credentials (env vars, AWS
-	 * profiles, ADC files) and keyless local servers provide `apiKey` auth
-	 * whose `resolve()` reports whether the provider is configured.
-	 * `Models.getAuth()` returns undefined when the provider is unconfigured.
-	 */
+	/** Credential resolution, including API keys from the environment. */
 	readonly auth: ProviderAuth;
 
 	/**
@@ -197,9 +160,7 @@ export interface Provider<TApi extends Api = Api> {
 
 	/**
 	 * What the network phase of `refreshModels` needs. "credential" (the default) receives the
-	 * effective credential, so an expired OAuth token is refreshed first. "configured" is for catalogs
 	 * served by a source other than the provider, such as pi.dev: the phase still runs only when the
-	 * provider is configured, but OAuth is never refreshed for it and `context.credential` is undefined.
 	 */
 	readonly refreshModelsAuth?: "credential" | "configured";
 
@@ -238,20 +199,6 @@ export interface Provider<TApi extends Api = Api> {
 		options?: DeferredFetchOptions,
 	): AssistantMessageEventStream;
 	cancelDeferred?(model: Model<TApi>, handle: DeferredHandle, options?: DeferredCancelOptions): Promise<void>;
-
-	/** Present when the provider supports dedicated image models. Never rejects. */
-	generateImages?(
-		model: ImageModel<ImageApi>,
-		context: ImagesContext,
-		options?: ImagesOptions,
-	): Promise<AssistantImages>;
-
-	/** Present when the provider supports structured classifier models. Never rejects. */
-	classify?(
-		model: ClassifierModel<ClassifierApi>,
-		context: ClassifierContext,
-		options?: ClassifierOptions,
-	): Promise<ClassifierResult>;
 }
 
 /**
@@ -295,7 +242,6 @@ export interface Models {
 	 */
 	refresh(options?: ModelsRefreshOptions): Promise<ModelsRefreshResult>;
 
-	/** Check whether a provider has complete auth configuration without refreshing OAuth. */
 	checkAuth(providerId: string, options?: AuthOperationOptions): Promise<AuthCheck | undefined>;
 
 	/** Return chat models whose providers have complete auth configuration. */
@@ -315,16 +261,12 @@ export interface Models {
 	 * Resolve provider-scoped auth by provider id, or provider auth plus static
 	 * model headers when passed a model. Includes a source label for status UI.
 	 * Resolves `undefined` when the provider is unknown or unconfigured.
-	 * Rejects with `ModelsError`: code "oauth" when a token refresh fails (the
-	 * stored credential is preserved for retry; re-login fixes it), code "auth"
-	 * when api-key resolution or the credential store fails. Request paths
-	 * surface rejections as stream errors.
 	 */
 	getAuth(providerId: string, overrides?: AuthResolutionOverrides): Promise<AuthResult | undefined>;
 	getAuth(model: AnyModel, overrides?: AuthResolutionOverrides): Promise<AuthResult | undefined>;
 
 	/** Run a provider-owned login flow and persist its returned credential. */
-	login(providerId: string, type: AuthType, interaction: AuthInteraction, options?: LoginOptions): Promise<Credential>;
+	login(providerId: string, type: AuthType, interaction: AuthInteraction): Promise<Credential>;
 
 	/** Remove the stored credential for a provider. */
 	logout(providerId: string, options?: AuthOperationOptions): Promise<void>;
@@ -354,24 +296,6 @@ export interface Models {
 		options?: ModelsDeferredFetchOptions,
 	): Promise<AssistantMessage>;
 	cancelDeferred(model: Model<Api>, handle: DeferredHandle, options?: ModelsDeferredCancelOptions): Promise<void>;
-
-	/**
-	 * Generate images through the owning provider with auth resolved like
-	 * `stream()`. Never rejects: unknown providers, unconfigured auth, and
-	 * providers without `generateImages` return an error `AssistantImages`.
-	 */
-	generateImages(
-		model: ImageModel<ImageApi>,
-		context: ImagesContext,
-		options?: ModelsImagesOptions,
-	): Promise<AssistantImages>;
-
-	/** Classify structured state through the owning provider. Never rejects. */
-	classify(
-		model: ClassifierModel<ClassifierApi>,
-		context: ClassifierContext,
-		options?: ModelsClassifierOptions,
-	): Promise<ClassifierResult>;
 }
 
 export interface MutableModels extends Models {
@@ -657,22 +581,6 @@ class ModelsImpl implements MutableModels {
 		stored: Credential | undefined,
 		signal: AbortSignal,
 	): Promise<Credential | undefined> {
-		if (stored?.type === "oauth") {
-			const oauth = provider.auth.oauth;
-			if (!oauth) return undefined;
-			if (Date.now() < stored.expires) return stored;
-			if (signal.aborted) return undefined;
-			// A refresh that has started survives cancellation or a superseding model refresh, so a
-			// rotated refresh token is always persisted. A newer refresh then sees the fresh credential.
-			return refreshStoredOAuthCredential(
-				this.credentials,
-				provider.id,
-				oauth,
-				(current) => Date.now() >= current.expires,
-				signal,
-			);
-		}
-
 		const apiKey = provider.auth.apiKey;
 		if (!apiKey) return undefined;
 		const credential = stored?.type === "api_key" ? stored : undefined;
@@ -694,9 +602,6 @@ class ModelsImpl implements MutableModels {
 		credential: Credential | undefined,
 		signal: AbortSignal,
 	): Promise<AuthCheck | undefined> {
-		if (credential?.type === "oauth") {
-			return provider.auth.oauth ? { source: "OAuth", type: "oauth" } : undefined;
-		}
 		const apiKey = provider.auth.apiKey;
 		if (!apiKey) return undefined;
 		if (apiKey.check) {
@@ -711,8 +616,6 @@ class ModelsImpl implements MutableModels {
 			}
 		}
 
-		// Resolve with the credential read above. Reading it again could find an expired OAuth
-		// credential written meanwhile and refresh it, which checking auth must never do (#11692).
 		try {
 			const resolution = await apiKey.resolve({ ctx: this.authContext, credential, signal });
 			return resolution ? { source: resolution.source, type: "api_key" } : undefined;
@@ -806,26 +709,17 @@ class ModelsImpl implements MutableModels {
 		};
 	}
 
-	async login(
-		providerId: string,
-		type: AuthType,
-		interaction: AuthInteraction,
-		options?: LoginOptions,
-	): Promise<Credential> {
+	async login(providerId: string, type: AuthType, interaction: AuthInteraction): Promise<Credential> {
 		const signal = operationSignal(interaction.signal);
 		signal.throwIfAborted();
 		const provider = this.providers.get(providerId);
 		if (!provider) throw new ModelsError("provider", `Unknown provider: ${providerId}`);
-		const method = type === "oauth" ? provider.auth.oauth : provider.auth.apiKey;
+		const method = provider.auth.apiKey;
 		if (!method?.login) {
 			throw new ModelsError("auth", `${provider.name} does not support ${type} login`);
 		}
 		// The optional member is bound, not only spread: it may live on a prototype (a class instance).
-		const loginOperation: Promise<Credential> = method.login(
-			{ ...interaction, signal, catchRedirect: interaction.catchRedirect?.bind(interaction) },
-			options,
-		);
-		const credential = await raceWithAbortSignal(loginOperation, signal);
+		const credential = await raceWithAbortSignal(method.login({ ...interaction, signal }), signal);
 		let mutationStarted = false;
 		let markMutationStarted: (() => void) | undefined;
 		const started = new Promise<void>((resolve) => {
@@ -914,13 +808,8 @@ class ModelsImpl implements MutableModels {
 
 		// Explicit request options win per-field; the Models-only transform runs last.
 		const apiKey = options?.apiKey ?? auth.apiKey;
+		let headers = mergeHeaders(auth.headers, options?.headers);
 		const requestModel: TModel = auth.baseUrl ? { ...model, baseUrl: auth.baseUrl } : model;
-		const sessionId =
-			options && "sessionId" in options && typeof options.sessionId === "string" ? options.sessionId : undefined;
-		let headers = mergeHeaders(
-			mergeHeaders(getOpenCodeSessionHeaders(requestModel, sessionId), auth.headers),
-			options?.headers,
-		);
 		if (options?.transformHeaders) headers = await options.transformHeaders(headers ?? {});
 		const env = resolution.env || options?.env ? { ...(resolution.env ?? {}), ...(options?.env ?? {}) } : undefined;
 		const identity = mergeClientIdentity(this.identity, options?.identity);
@@ -1027,43 +916,6 @@ class ModelsImpl implements MutableModels {
 		const { requestModel, requestOptions } = await this.applyAuth(model, options);
 		await provider.cancelDeferred(requestModel, handle, requestOptions);
 	}
-
-	async generateImages(
-		model: ImageModel<ImageApi>,
-		context: ImagesContext,
-		options?: ModelsImagesOptions,
-	): Promise<AssistantImages> {
-		try {
-			assertImageModel(model);
-			const provider = this.requireProvider(model);
-			if (!provider.generateImages) {
-				throw new ModelsError("provider", `Provider ${model.provider} does not support image generation`);
-			}
-			const { requestModel, requestOptions } = await this.applyAuth(model, options);
-			return await provider.generateImages(requestModel, context, requestOptions);
-		} catch (error) {
-			return imageErrorResult(model, error, options?.signal?.aborted);
-		}
-	}
-
-	async classify(
-		model: ClassifierModel<ClassifierApi>,
-		context: ClassifierContext,
-		options?: ModelsClassifierOptions,
-	): Promise<ClassifierResult> {
-		try {
-			assertClassifierModel(model);
-			assertClassifierInputSupported(model, context);
-			const provider = this.requireProvider(model);
-			if (!provider.classify) {
-				throw new ModelsError("provider", `Provider ${model.provider} does not support classification`);
-			}
-			const { requestModel, requestOptions } = await this.applyAuth(model, options);
-			return await provider.classify(requestModel, context, requestOptions);
-		} catch (error) {
-			return classifierErrorResult(model, error, options?.signal?.aborted);
-		}
-	}
 }
 
 export function createModels(options?: CreateModelsOptions): MutableModels {
@@ -1097,23 +949,16 @@ export interface CreateProviderOptions<TApi extends Api = Api> {
 	) => readonly ProviderModel<TApi>[];
 	/**
 	 * Chat implementation: a single one for all chat models, or a map keyed by
-	 * `model.api` for mixed-API providers. Optional when `images` or
-	 * `classifiers` is given.
+	 * `model.api` for mixed-API providers.
 	 */
-	api?: ProviderStreams | Partial<Record<TApi, ProviderStreams>>;
-	/** Image-generation implementations keyed by `model.api`. */
-	images?: Partial<Record<ImageApi, ProviderImages>>;
-	/** Classifier implementations keyed by `model.api`. */
-	classifiers?: Partial<Record<ClassifierApi, ProviderClassifier>>;
+	api: ProviderStreams | Partial<Record<TApi, ProviderStreams>>;
 }
 
 /**
  * Builds a provider from parts. Built-in provider factories and models.json
  * custom providers both go through this. A single `api` streams all chat
  * models; an `api` map dispatches on `model.api`, and a model whose api has
- * no entry produces a stream error. One-shot operation maps dispatch on
- * `model.api` the same way. At least one concrete implementation across
- * `api`/`images`/`classifiers` is required; empty maps are rejected.
+ * no entry produces a stream error.
  */
 export function createProvider<TApi extends Api = Api>(input: CreateProviderOptions<TApi>): Provider<TApi> {
 	const single =
@@ -1121,15 +966,9 @@ export function createProvider<TApi extends Api = Api>(input: CreateProviderOpti
 			? (input.api as ProviderStreams)
 			: undefined;
 	const byApi = single || !input.api ? undefined : (input.api as Partial<Record<string, ProviderStreams>>);
-	const images = input.images as Partial<Record<string, ProviderImages>> | undefined;
-	const classifiers = input.classifiers as Partial<Record<string, ProviderClassifier>> | undefined;
 	const streams = single ? [single] : Object.values(byApi ?? {}).filter((entry) => entry !== undefined);
-	const imageImplementations = Object.values(images ?? {}).filter((entry) => entry !== undefined);
-	const classifierImplementations = Object.values(classifiers ?? {}).filter((entry) => entry !== undefined);
-	if (streams.length === 0 && imageImplementations.length === 0 && classifierImplementations.length === 0) {
-		throw new Error(`Provider ${input.id}: at least one of "api", "images", or "classifiers" is required.`);
-	}
 
+	if (!streams.length) throw new Error(`Provider ${input.id}: a chat API is required.`);
 	const baselineModels = input.models;
 	const fetchModels = input.fetchModels;
 	const chatModelsOf = (models: readonly ProviderModel<TApi>[]): readonly Model<TApi>[] =>
@@ -1249,34 +1088,6 @@ export function createProvider<TApi extends Api = Api>(input: CreateProviderOpti
 			await implementation.cancelDeferred(model, handle, options);
 		};
 	}
-	if (images && imageImplementations.length > 0) {
-		provider.generateImages = async (model, context, options) => {
-			const implementation = images[model.api];
-			if (!implementation) {
-				return imageErrorResult(
-					model,
-					new ModelsError(
-						"provider",
-						`Provider ${input.id} has no image generation implementation for "${model.api}"`,
-					),
-				);
-			}
-			return implementation.generateImages(model, context, options);
-		};
-	}
-	if (classifiers && classifierImplementations.length > 0) {
-		provider.classify = async (model, context, options) => {
-			const implementation = classifiers[model.api];
-			if (!implementation) {
-				return classifierErrorResult(
-					model,
-					new ModelsError("provider", `Provider ${input.id} has no classifier implementation for "${model.api}"`),
-				);
-			}
-			return implementation.classify(model, context, options);
-		};
-	}
-
 	return provider;
 }
 
@@ -1310,12 +1121,8 @@ export function calculateCost(model: AnyModel, usage: Usage): Usage["cost"] {
 	// Anthropic charges 2x base input for 1h cache writes.
 	const longWrite = usage.cacheWrite1h ?? 0;
 	const shortWrite = usage.cacheWrite - longWrite;
-	// Image models price image tokens at `imageOutput` and the rest of output at `output`. Without the
-	// provider's split, all output counts as image tokens: the image price never undercharges.
-	const imageRate = model.cost.imageOutput;
-	const imageTokens = imageRate === undefined ? 0 : Math.min(usage.output, usage.imageOutput ?? usage.output);
 	usage.cost.input = (rates.input / 1000000) * usage.input;
-	usage.cost.output = (rates.output * (usage.output - imageTokens) + (imageRate ?? 0) * imageTokens) / 1000000;
+	usage.cost.output = (rates.output * usage.output) / 1000000;
 	usage.cost.cacheRead = (rates.cacheRead / 1000000) * usage.cacheRead;
 	usage.cost.cacheWrite = (rates.cacheWrite * shortWrite + rates.input * 2 * longWrite) / 1000000;
 	usage.cost.total = usage.cost.input + usage.cost.output + usage.cost.cacheRead + usage.cost.cacheWrite;

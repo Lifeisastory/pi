@@ -7,11 +7,6 @@ function authOptions(runtime: ModelRuntime, type?: AuthType) {
 	return runtime
 		.getProviders()
 		.flatMap((provider) => [
-			...(!type || type === "oauth"
-				? provider.auth.oauth
-					? [{ type: "oauth" as const, provider, method: provider.auth.oauth }]
-					: []
-				: []),
 			...(!type || type === "api_key"
 				? provider.auth.apiKey
 					? [{ type: "api_key" as const, provider, method: provider.auth.apiKey }]
@@ -74,86 +69,24 @@ describe("ModelRuntime auth options", () => {
 		const runtime = await ModelRuntime.create({ credentials: AuthStorage.inMemory(), modelsPath: null });
 		const options = authOptions(runtime);
 
-		expect(options).toEqual(
-			expect.arrayContaining([
-				expect.objectContaining({
-					type: "api_key",
-					provider: expect.objectContaining({ id: "amazon-bedrock", name: "Amazon Bedrock" }),
-					method: expect.objectContaining({ name: "AWS credentials or bearer token" }),
-				}),
-				expect.objectContaining({
-					type: "api_key",
-					provider: expect.objectContaining({ id: "google-vertex", name: "Google Vertex AI" }),
-					method: expect.objectContaining({ name: "Google Cloud credentials" }),
-				}),
-				expect.objectContaining({
-					type: "oauth",
-					provider: expect.objectContaining({ id: "anthropic", name: "Anthropic" }),
-				}),
-				expect.objectContaining({
-					type: "api_key",
-					provider: expect.objectContaining({ id: "cloudflare-ai-gateway", name: "Cloudflare AI Gateway" }),
-				}),
-				expect.objectContaining({
-					type: "api_key",
-					provider: expect.objectContaining({ id: "cloudflare-workers-ai", name: "Cloudflare Workers AI" }),
-				}),
-			]),
-		);
+		expect(options.map((option) => option.provider.id).sort()).toEqual(["anthropic", "deepseek", "openai"]);
 		expect(authOptions(runtime, "api_key").every((option) => option.type === "api_key")).toBe(true);
-		expect(authOptions(runtime, "oauth").every((option) => option.type === "oauth")).toBe(true);
-		expect(options.some((option) => option.provider.id === "openai-codex" && option.type === "api_key")).toBe(false);
 	});
 
 	it("attaches the provider's active auth status to every method option", async () => {
 		const runtime = await ModelRuntime.create({
 			credentials: AuthStorage.inMemory({
 				anthropic: {
-					type: "oauth",
-					access: "access",
-					refresh: "refresh",
-					expires: Date.now() + 60_000,
+					type: "api_key",
+					key: "test-key",
 				},
 			}),
 			modelsPath: null,
 		});
 
 		const options = authOptions(runtime).filter((option) => option.provider.id === "anthropic");
-		expect(options).toHaveLength(2);
-		expect(await runtime.checkAuth("anthropic")).toMatchObject({ type: "oauth" });
-	});
-
-	it("distinguishes subscription OAuth from generic OAuth sign-in", async () => {
-		const runtime = await ModelRuntime.create({
-			credentials: AuthStorage.inMemory({
-				anthropic: {
-					type: "oauth",
-					access: "anthropic-access",
-					refresh: "anthropic-refresh",
-					expires: Date.now() + 60 * 60_000,
-				},
-				openrouter: {
-					type: "oauth",
-					access: "openrouter-key",
-					refresh: "",
-					expires: Number.MAX_SAFE_INTEGER,
-				},
-				radius: {
-					type: "oauth",
-					access: "radius-access",
-					refresh: "radius-refresh",
-					expires: Date.now() + 60 * 60_000,
-				},
-			}),
-			modelsPath: null,
-		});
-
-		expect(runtime.isUsingOAuth("anthropic")).toBe(true);
-		expect(runtime.isUsingSubscription("anthropic")).toBe(true);
-		expect(runtime.isUsingOAuth("openrouter")).toBe(true);
-		expect(runtime.isUsingSubscription("openrouter")).toBe(false);
-		expect(runtime.isUsingOAuth("radius")).toBe(true);
-		expect(runtime.isUsingSubscription("radius")).toBe(false);
+		expect(options).toHaveLength(1);
+		expect(await runtime.checkAuth("anthropic")).toMatchObject({ type: "api_key" });
 	});
 
 	it("constructs an API key method for an extension API-key provider", async () => {
@@ -260,67 +193,6 @@ describe("ModelRuntime auth options", () => {
 			"x-model": "model",
 			"x-explicit": "explicit",
 			"x-transformed": "yes",
-		});
-	});
-
-	it("does not cancel an extension OAuth refresh with the request", async () => {
-		const credentials = AuthStorage.inMemory({
-			"extension-oauth": {
-				type: "oauth",
-				access: "expired",
-				refresh: "refresh",
-				expires: 0,
-			},
-		});
-		const runtime = await ModelRuntime.create({ credentials, modelsPath: null });
-		let refreshSignal: AbortSignal | undefined;
-		runtime.registerProvider("extension-oauth", {
-			name: "Extension OAuth",
-			baseUrl: "https://example.test/v1",
-			api: "openai-completions",
-			oauth: {
-				name: "Extension subscription",
-				login: async () => ({ access: "access", refresh: "refresh", expires: Date.now() + 60_000 }),
-				refreshToken: async (credential, signal) => {
-					refreshSignal = signal;
-					return { ...credential, expires: Date.now() + 60_000 };
-				},
-				getApiKey: (credential) => credential.access,
-			},
-			models: [testModel("extension-model")],
-		});
-		const controller = new AbortController();
-
-		await runtime.getAuth("extension-oauth", { signal: controller.signal });
-		expect(refreshSignal).toBeInstanceOf(AbortSignal);
-		const reason = new Error("cancelled");
-		controller.abort(reason);
-		// A started refresh may already have rotated the refresh token and must be persisted.
-		expect(refreshSignal?.aborted).toBe(false);
-	});
-
-	it("does not fabricate an API key method for an extension OAuth-only provider", async () => {
-		const runtime = await ModelRuntime.create({ credentials: AuthStorage.inMemory(), modelsPath: null });
-		runtime.registerProvider("extension-oauth", {
-			name: "Extension OAuth",
-			baseUrl: "https://example.test/v1",
-			api: "openai-completions",
-			oauth: {
-				name: "Extension subscription",
-				isSubscription: true,
-				login: async () => ({ access: "access", refresh: "refresh", expires: Date.now() + 60_000 }),
-				refreshToken: async (credentials) => credentials,
-				getApiKey: (credentials) => credentials.access,
-			},
-			models: [testModel("extension-model")],
-		});
-
-		const options = authOptions(runtime).filter((option) => option.provider.id === "extension-oauth");
-		expect(options).toHaveLength(1);
-		expect(options[0]).toMatchObject({
-			type: "oauth",
-			provider: { id: "extension-oauth", name: "Extension OAuth" },
-			method: { name: "Extension subscription", isSubscription: true },
 		});
 	});
 });

@@ -1,6 +1,6 @@
 import { formatThrownValue } from "./diagnostics.ts";
 
-export type ModelsErrorCode = "model_source" | "model_validation" | "provider" | "stream" | "auth" | "oauth";
+export type ModelsErrorCode = "model_source" | "model_validation" | "provider" | "stream" | "auth";
 
 export class ModelsError extends Error {
 	readonly code: ModelsErrorCode;

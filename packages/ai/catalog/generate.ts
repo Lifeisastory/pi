@@ -21,16 +21,7 @@ import {
 	validateGeneratedModelData,
 	validateModelDataDirectory,
 } from "../scripts/model-data.ts";
-import type {
-	AnyModel,
-	Api,
-	ClassifierApi,
-	ClassifierModel,
-	ImageApi,
-	ImageModel,
-	Model,
-	ModelType,
-} from "../src/types.ts";
+import type { AnyModel, Api, Model, ModelType } from "../src/types.ts";
 import { buildCatalog, type ProviderCatalog } from "./build.ts";
 import { PROVIDERS } from "./providers/index.ts";
 import { loadCatalogSources } from "./sources/index.ts";
@@ -96,29 +87,20 @@ function sortedById<T extends { id: string }>(models: readonly T[]): [string, T]
 }
 
 async function generateModels(generatorOptions: GeneratorOptions): Promise<void> {
-	const sources = await loadCatalogSources(generatorOptions.strict);
+	const sources = await loadCatalogSources();
 	const catalogs = buildCatalog(PROVIDERS, sources, generatorOptions.strict);
 	// Providers without any models are left out, as if they did not exist.
 	const providers: Record<string, ProviderCatalog> = Object.fromEntries(
-		Object.entries(catalogs).filter(
-			([, catalog]) => catalog.chat.length + catalog.image.length + catalog.classifier.length > 0,
-		),
+		Object.entries(catalogs).filter(([, catalog]) => catalog.chat.length > 0),
 	);
 
+	for (const { id } of PROVIDERS) if (!providers[id]) throw new Error(`Empty catalog for ${id}`);
 	const sortedProviderIds = Object.keys(providers).sort();
 	const jsonChatProviders: Record<string, Record<string, Model<Api> & { type: "chat" }>> = {};
-	const jsonImageProviders: Record<string, Record<string, ImageModel<ImageApi>>> = {};
-	const jsonClassifierProviders: Record<string, Record<string, ClassifierModel<ClassifierApi>>> = {};
 	const jsonAllProviders: Record<string, CatalogEntry[]> = {};
 	for (const providerId of sortedProviderIds) {
 		jsonChatProviders[providerId] = Object.fromEntries(sortedById(providers[providerId].chat));
-		jsonImageProviders[providerId] = Object.fromEntries(sortedById(providers[providerId].image));
-		jsonClassifierProviders[providerId] = Object.fromEntries(sortedById(providers[providerId].classifier));
-		jsonAllProviders[providerId] = [
-			...Object.values(jsonChatProviders[providerId]),
-			...Object.values(jsonImageProviders[providerId]),
-			...Object.values(jsonClassifierProviders[providerId]),
-		];
+		jsonAllProviders[providerId] = [...Object.values(jsonChatProviders[providerId])];
 	}
 
 	const serializeJson = (value: unknown) =>
@@ -190,21 +172,13 @@ async function generateModels(generatorOptions: GeneratorOptions): Promise<void>
 `;
 				const catalogConstName = (providerId: string) =>
 					`${providerId.toUpperCase().replace(/[^A-Z0-9]+/g, "_")}_MODELS`;
-				const imageCatalogConstName = (providerId: string) =>
-					`${providerId.toUpperCase().replace(/[^A-Z0-9]+/g, "_")}_IMAGE_MODELS`;
-				const classifierCatalogConstName = (providerId: string) =>
-					`${providerId.toUpperCase().replace(/[^A-Z0-9]+/g, "_")}_CLASSIFIER_MODELS`;
 				const generatedShardFiles = new Set<string>();
 				for (const providerId of sortedProviderIds) {
 					let output = generatedHeader;
 					output += `import values from "./data/${providerId}.json" with { type: "json" };\n`;
-					output += `import { flattenChatModelCatalog, flattenClassifierModelCatalog, flattenImageModelCatalog, type ChatModelCatalog, type ClassifierModelCatalog, type ImageModelCatalog } from "../model-catalog.ts";\n\n`;
+					output += `import { flattenChatModelCatalog, type ChatModelCatalog } from "../model-catalog.ts";\n\n`;
 					output += `export const ${catalogConstName(providerId)}: ChatModelCatalog<typeof values, ${JSON.stringify(providerId)}> =\n`;
-					output += `\tflattenChatModelCatalog(${JSON.stringify(providerId)}, values);\n\n`;
-					output += `export const ${imageCatalogConstName(providerId)}: ImageModelCatalog<typeof values, ${JSON.stringify(providerId)}> =\n`;
-					output += `\tflattenImageModelCatalog(${JSON.stringify(providerId)}, values);\n\n`;
-					output += `export const ${classifierCatalogConstName(providerId)}: ClassifierModelCatalog<typeof values, ${JSON.stringify(providerId)}> =\n`;
-					output += `\tflattenClassifierModelCatalog(${JSON.stringify(providerId)}, values);\n`;
+					output += `\tflattenChatModelCatalog(${JSON.stringify(providerId)}, values);\n`;
 					const filename = `${providerId}.models.ts`;
 					generatedShardFiles.add(filename);
 					writeFileSync(join(providersDir, filename), output);
@@ -215,7 +189,7 @@ async function generateModels(generatorOptions: GeneratorOptions): Promise<void>
 
 				let output = generatedHeader;
 				for (const providerId of sortedProviderIds) {
-					output += `import { ${classifierCatalogConstName(providerId)}, ${imageCatalogConstName(providerId)}, ${catalogConstName(providerId)} } from "./providers/${providerId}.models.ts";\n`;
+					output += `import { ${catalogConstName(providerId)} } from "./providers/${providerId}.models.ts";\n`;
 				}
 				output += `\nexport const MODELS: {\n`;
 				for (const providerId of sortedProviderIds) {
@@ -224,22 +198,6 @@ async function generateModels(generatorOptions: GeneratorOptions): Promise<void>
 				output += `} = {\n`;
 				for (const providerId of sortedProviderIds) {
 					output += `\t${JSON.stringify(providerId)}: ${catalogConstName(providerId)},\n`;
-				}
-				output += `};\n\nexport const IMAGE_MODELS: {\n`;
-				for (const providerId of sortedProviderIds) {
-					output += `\treadonly ${JSON.stringify(providerId)}: typeof ${imageCatalogConstName(providerId)};\n`;
-				}
-				output += `} = {\n`;
-				for (const providerId of sortedProviderIds) {
-					output += `\t${JSON.stringify(providerId)}: ${imageCatalogConstName(providerId)},\n`;
-				}
-				output += `};\n\nexport const CLASSIFIER_MODELS: {\n`;
-				for (const providerId of sortedProviderIds) {
-					output += `\treadonly ${JSON.stringify(providerId)}: typeof ${classifierCatalogConstName(providerId)};\n`;
-				}
-				output += `} = {\n`;
-				for (const providerId of sortedProviderIds) {
-					output += `\t${JSON.stringify(providerId)}: ${classifierCatalogConstName(providerId)},\n`;
 				}
 				output += `};\n`;
 				writeFileSync(aggregatorPath, output);
@@ -296,9 +254,7 @@ async function generateModels(generatorOptions: GeneratorOptions): Promise<void>
 	console.log(`  Reasoning-capable models: ${reasoningModels}`);
 
 	for (const [provider, models] of Object.entries(providers)) {
-		console.log(
-			`  ${provider}: ${models.chat.length} chat models, ${models.image.length} image models, ${models.classifier.length} classifier models`,
-		);
+		console.log(`  ${provider}: ${models.chat.length} chat models`);
 	}
 }
 

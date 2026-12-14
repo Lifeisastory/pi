@@ -1,6 +1,10 @@
 import type { Model } from "../../src/types.ts";
 import { defineProvider, mergeCompat } from "../define.ts";
-import { DEEPSEEK_COMPAT, DEEPSEEK_V4_FLASH_THINKING_LEVEL_MAP } from "../families/deepseek.ts";
+import {
+	DEEPSEEK_COMPAT,
+	DEEPSEEK_V4_FLASH_THINKING_LEVEL_MAP,
+	DEEPSEEK_V4_THINKING_LEVEL_MAP,
+} from "../families/deepseek.ts";
 
 // models.dev's DeepSeek entries lag the API; pricing from
 // https://api-docs.deepseek.com/quick_start/pricing. DeepSeek also offers
@@ -27,6 +31,7 @@ const MODELS: Model<"openai-completions">[] = [
 		baseUrl: "https://api.deepseek.com",
 		provider: "deepseek",
 		reasoning: true,
+		thinkingLevelMap: DEEPSEEK_V4_THINKING_LEVEL_MAP,
 		input: ["text"],
 		cost: { input: 1.32, output: 3.96, cacheRead: 0.044, cacheWrite: 0 },
 		contextWindow: 1000000,

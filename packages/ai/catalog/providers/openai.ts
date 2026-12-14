@@ -1,4 +1,4 @@
-import type { ClassifierModel, Model } from "../../src/types.ts";
+import type { Model } from "../../src/types.ts";
 import {
 	type ChatModel,
 	defineProvider,
@@ -10,7 +10,6 @@ import {
 import {
 	enableOpenAiGrammarTools,
 	enableOpenAiMidConvoSystemMessages,
-	OPENAI_DECISIONS_COST,
 	OPENAI_LONG_CONTEXT_INPUT_THRESHOLD,
 	OPENAI_MID_CONVO_EFFORT_MODEL_IDS,
 	OPENAI_STANDARD_COSTS,
@@ -57,26 +56,6 @@ const NONE_REASONING_MODEL_IDS = new Set([
 	"gpt-6-luna",
 ]);
 
-// OpenAI Decisions API (public beta): gpt-6-luna is its only model. Only API keys work: Sign in with
-// ChatGPT tokens are rejected on /v1/decisions, and the Codex backend has no Decisions route.
-// The endpoint rejects inputs above 922K tokens (the model's documented maximum input), but
-// requests running longer than about five seconds, currently above roughly 600K input tokens,
-// fail with a gateway timeout.
-// https://developers.openai.com/api/docs/guides/decisions
-const CLASSIFIER_MODELS: ClassifierModel<"openai-decisions">[] = [
-	{
-		type: "classifier",
-		id: "gpt-6-luna",
-		name: "GPT-6 Luna",
-		api: "openai-decisions",
-		provider: "openai",
-		baseUrl: BASE_URL,
-		input: ["text", "image"],
-		cost: OPENAI_DECISIONS_COST,
-		contextWindow: 922000,
-	},
-];
-
 function correctUpstream(model: ChatModel): ChatModel {
 	if (SHORT_CONTEXT_CAPPED_MODEL_IDS.has(model.id)) {
 		model.contextWindow = OPENAI_LONG_CONTEXT_INPUT_THRESHOLD;
@@ -104,7 +83,6 @@ export default defineProvider({
 			include: (source) => !UNSUPPORTED_MODEL_IDS.has(source.id),
 			map: correctUpstream,
 		}),
-	classifiers: () => CLASSIFIER_MODELS,
 	finalize: (model) => {
 		if (model.api !== "openai-responses") return;
 		const responsesModel = model as Model<"openai-responses">;

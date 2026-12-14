@@ -1,7 +1,7 @@
 import { AuthStorage, ReadOnlyAuthStorage } from "../core/auth-storage.ts";
 import { applyHttpProxySettings, configureHttpDispatcher, parseHttpIdleTimeoutMs } from "../core/http-dispatcher.ts";
 import { ModelRuntime } from "../core/model-runtime.ts";
-import { getOrCreateDeviceId, loadSettings } from "../core/settings-manager.ts";
+import { loadSettings } from "../core/settings-manager.ts";
 import { parseArgs } from "./args.ts";
 import {
 	type AuthCheckResult,
@@ -35,9 +35,7 @@ export async function runAuthCommand(args: string[], controller: AbortController
 				try {
 					result = await checkProviderAuth(parsed, modelRuntime, { refresh: !command.noRefresh });
 					if (command.credentials && result.status === "ready") {
-						credential = await getProviderCredential(result.provider, modelRuntime, credentials, {
-							refresh: !command.noRefresh,
-						});
+						credential = await getProviderCredential(result.provider, modelRuntime);
 						if (!credential) {
 							result = { status: "not_ready", provider: result.provider, reason: "credential_not_available" };
 						}
@@ -68,7 +66,6 @@ export async function runAuthCommand(args: string[], controller: AbortController
 				return await runAuthLogin(args.slice(2), {
 					modelRuntime,
 					terminal: createProcessLoginTerminal(() => controller.abort()),
-					getDeviceId: getOrCreateDeviceId,
 					signal: controller.signal,
 				});
 			if (logout)
@@ -82,7 +79,6 @@ export async function runAuthCommand(args: string[], controller: AbortController
 				parseArgs(command.args),
 				modelRuntime,
 				command.kind,
-				command.minExpiryMs,
 				signal,
 			);
 			process.stdout.write(`${credential}\n`);

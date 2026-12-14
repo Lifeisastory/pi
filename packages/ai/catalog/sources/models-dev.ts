@@ -4,8 +4,6 @@ import type { ModelCost } from "../../src/types.ts";
 // the catalog reads goes through `normalizeModelsDevModel()` below.
 // https://github.com/anomalyco/models.dev/blob/dev/packages/core/src/schema-v2.ts
 export const MODELS_DEV_URL = "https://models.dev/experimental/v2.0/api.json";
-// v2 has no provider-agnostic decision metadata endpoint; v1 still serves it.
-export const MODELS_DEV_DECISIONS_URL = "https://models.dev/models.json?type=decision";
 
 export type ModelsDevReasoningOption =
 	| { type: "toggle" }
@@ -107,14 +105,6 @@ export interface ModelsDevModel {
 	apis: ModelsDevApi[];
 	/** The full v2 entry, for fields not normalized above. */
 	source: ModelsDevV2Model;
-}
-
-/** Provider-agnostic decision model metadata from models.dev. */
-export interface ModelsDevDecisionMetadata {
-	id: string;
-	type?: string;
-	name: string;
-	limit?: { context?: number };
 }
 
 function firstPrice(write: number | Record<string, number> | undefined): number | undefined {

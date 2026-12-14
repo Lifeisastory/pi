@@ -1,23 +1,11 @@
 import type { TelemetrySpan } from "@earendil-works/pi-telemetry";
 import type { AnthropicOptions } from "./api/anthropic-messages.ts";
-import type { AzureOpenAIResponsesOptions } from "./api/azure-openai-responses.ts";
-import type { BedrockOptions } from "./api/bedrock-converse-stream.ts";
-import type { GoogleOptions } from "./api/google-generative-ai.ts";
-import type { GoogleInteractionsOptions } from "./api/google-interactions.ts";
-import type { GoogleVertexOptions } from "./api/google-vertex.ts";
-import type { MistralOptions } from "./api/mistral-conversations.ts";
-import type { OpenAICodexResponsesOptions } from "./api/openai-codex-responses.ts";
 import type { OpenAICompletionsOptions } from "./api/openai-completions.ts";
 import type { OpenAIResponsesOptions } from "./api/openai-responses.ts";
-import type { PiMessagesOptions } from "./api/pi-messages.ts";
 import type {
 	AnthropicMessagesCompat,
-	BedrockCompat,
-	GoogleCompat,
-	MistralConversationsCompat,
 	OpenAICompletionsCompat,
 	OpenAIResponsesCompat,
-	SystemOneCompat,
 } from "./providers/compat-schema.ts";
 import type {
 	CacheRetention,
@@ -36,15 +24,11 @@ import type { ClientIdentity } from "./utils/identity.ts";
 export type {
 	AnthropicAllowedFallbackModel,
 	AnthropicMessagesCompat,
-	BedrockCompat,
 	ChatTemplateKwargValue,
-	GoogleCompat,
-	MistralConversationsCompat,
 	OpenAICompletionsCompat,
 	OpenAIResponsesCompat,
 	OpenRouterRouting,
 	SessionAffinityFormat,
-	SystemOneCompat,
 	ThinkingTokenBudgetField,
 	VercelGatewayRouting,
 } from "./providers/compat-schema.ts";
@@ -64,79 +48,14 @@ export type {
 } from "./providers/model-schema.ts";
 export type { AssistantMessageEventStream } from "./utils/event-stream.ts";
 
-export type KnownApi =
-	| "openai-completions"
-	| "mistral-conversations"
-	| "openai-responses"
-	| "azure-openai-responses"
-	| "openai-codex-responses"
-	| "anthropic-messages"
-	| "bedrock-converse-stream"
-	| "google-generative-ai"
-	| "google-vertex"
-	| "google-interactions"
-	| "pi-messages";
+export const CHAT_APIS = ["openai-completions", "openai-responses", "anthropic-messages"] as const;
+export type KnownApi = (typeof CHAT_APIS)[number];
 
+export function isChatApi(api: unknown): api is KnownApi {
+	return CHAT_APIS.some((name) => name === api);
+}
 export type Api = KnownApi | (string & {});
-
-export type KnownImageApi = "openrouter-chat-images" | "openrouter-images" | "pi-image";
-
-export type ImageApi = KnownImageApi | (string & {});
-
-export type KnownClassifierApi =
-	| "typesafe-system-one"
-	| "cloudflare-workers-ai-system-one"
-	| "llama-cpp-classify"
-	| "openai-decisions"
-	| "pi-decision";
-
-export type ClassifierApi = KnownClassifierApi | (string & {});
-
-export type KnownProvider =
-	| "amazon-bedrock"
-	| "ant-ling"
-	| "anthropic"
-	| "google"
-	| "google-ai-ultra"
-	| "google-vertex"
-	| "openai"
-	| "azure"
-	| "openai-codex"
-	| "radius"
-	| "typesafe"
-	| "nvidia"
-	| "deepseek"
-	| "github-copilot"
-	| "xai"
-	| "groq"
-	| "cerebras"
-	| "openrouter"
-	| "vercel-ai-gateway"
-	| "zai"
-	| "zai-coding-cn"
-	| "mistral"
-	| "minimax"
-	| "minimax-cn"
-	| "moonshotai"
-	| "moonshotai-cn"
-	| "huggingface"
-	| "fireworks"
-	| "together"
-	| "baseten"
-	| "opencode"
-	| "opencode-go"
-	| "kimi-coding"
-	| "meta"
-	| "cloudflare-workers-ai"
-	| "cloudflare-ai-gateway"
-	| "qwen-token-plan"
-	| "qwen-token-plan-cn"
-	| "qwen-token-plan-individual"
-	| "qwen-token-plan-individual-cn"
-	| "xiaomi"
-	| "xiaomi-token-plan-cn"
-	| "xiaomi-token-plan-ams"
-	| "xiaomi-token-plan-sgp";
+export type KnownProvider = "anthropic" | "openai" | "deepseek";
 export type ProviderId = KnownProvider | string;
 
 export type ToolChoice = "auto" | "none";
@@ -308,14 +227,6 @@ export interface ApiOptionsMap {
 	"anthropic-messages": AnthropicOptions;
 	"openai-completions": OpenAICompletionsOptions;
 	"openai-responses": OpenAIResponsesOptions;
-	"openai-codex-responses": OpenAICodexResponsesOptions;
-	"azure-openai-responses": AzureOpenAIResponsesOptions;
-	"google-generative-ai": GoogleOptions;
-	"google-vertex": GoogleVertexOptions;
-	"google-interactions": GoogleInteractionsOptions;
-	"mistral-conversations": MistralOptions;
-	"bedrock-converse-stream": BedrockOptions;
-	"pi-messages": PiMessagesOptions;
 }
 
 /**
@@ -349,56 +260,6 @@ export interface ProviderStreams {
 	cancelDeferred?(model: Model<Api>, handle: DeferredHandle, options?: DeferredCancelOptions): Promise<void>;
 }
 
-/**
- * The uniform contract of an image-generation API implementation module:
- * every image API module under `src/api/` exports exactly `generateImages`,
- * so the module itself satisfies this interface. Lazy wrappers and
- * `createProvider({ images })` pass these around as values.
- */
-export interface ProviderImages {
-	generateImages(
-		model: ImageModel<ImageApi>,
-		context: ImagesContext,
-		options?: ImagesOptions,
-	): Promise<AssistantImages>;
-}
-
-/** The uniform contract implemented by classifier API modules. */
-export interface ProviderClassifier {
-	classify(
-		model: ClassifierModel<ClassifierApi>,
-		context: ClassifierContext,
-		options?: ClassifierOptions,
-	): Promise<ClassifierResult>;
-}
-
-export interface ClassifierOptions extends ProviderRequestOptions<ClassifierModel<ClassifierApi>> {
-	/**
-	 * Divides the answer logits by this value before they are normalized into probabilities.
-	 * Values above 1 soften the distribution; values below 1 sharpen it. Must be positive.
-	 * APIs that cannot apply it ignore it.
-	 */
-	temperature?: number;
-	/** Optional session identifier. */
-	sessionId?: string;
-}
-
-export interface ImagesOptions extends ProviderRequestOptions<ImageModel<ImageApi>> {
-	/** Desired aspect ratio, e.g. `"1:1"`, `"16:9"`, `"4:3"`, `"9:16"`. Sent to the provider unchanged; supported values depend on the model. */
-	aspectRatio?: string;
-	/** Desired resolution, e.g. `"1K"`, `"2K"`, `"4K"`. Sent to the provider unchanged; supported values depend on the model. */
-	size?: string;
-	/** Optional session identifier. */
-	sessionId?: string;
-	/**
-	 * Optional metadata to include in API requests.
-	 * Providers extract the fields they understand and ignore the rest.
-	 */
-	metadata?: Record<string, unknown>;
-}
-
-export type ProviderImagesOptions = ImagesOptions & Record<string, unknown>;
-
 // Unified options with reasoning passed to streamSimple() and completeSimple()
 export interface SimpleStreamOptions extends StreamOptions {
 	/** Provider-neutral tool selection for simple requests. When omitted, adapters use provider-specific behavior. */
@@ -426,18 +287,6 @@ export type StreamFunction<TApi extends Api = Api, TOptions extends StreamOption
 	context: TranscriptContext,
 	options?: TOptions,
 ) => AssistantMessageEventStream;
-
-export type ImagesFunction<TOptions extends ImagesOptions = ImagesOptions> = (
-	model: ImageModel<ImageApi>,
-	context: ImagesContext,
-	options?: TOptions,
-) => Promise<AssistantImages>;
-
-export type ClassifierFunction<TOptions extends ClassifierOptions = ClassifierOptions> = (
-	model: ClassifierModel<ClassifierApi>,
-	context: ClassifierContext,
-	options?: TOptions,
-) => Promise<ClassifierResult>;
 
 export interface TextSignatureV1 {
 	v: 1;
@@ -495,12 +344,6 @@ export interface Usage {
 	 * providers that expose a reasoning breakdown; left undefined by providers that don't.
 	 */
 	reasoning?: number;
-	/**
-	 * Image output tokens, when the provider reports them. This is a subset of `output`,
-	 * like `reasoning`; the rest of `output` is text and reasoning. Left undefined by
-	 * providers that don't report the split.
-	 */
-	imageOutput?: number;
 	totalTokens: number;
 	cost: {
 		/** Catalog-derived input cost. */
@@ -690,95 +533,6 @@ export type ToolResultMessage<TDetails = JsonValue> = IsJsonCompatible<TDetails>
 
 export type Message = SystemMessage | UserMessage | AssistantMessage | ToolResultMessage;
 
-export type ImagesInputContent = TextContent | ImageContent;
-export type ImagesOutputContent = TextContent | ImageContent;
-
-export interface ImagesContext {
-	input: ImagesInputContent[];
-}
-
-export type ImagesStopReason = "stop" | "error" | "aborted";
-
-export interface AssistantImages {
-	api: ImageApi;
-	provider: ProviderId;
-	model: string;
-	output: ImagesOutputContent[];
-	responseId?: string;
-	usage?: Usage;
-	stopReason: ImagesStopReason;
-	errorMessage?: string;
-	timestamp: number; // Unix timestamp in milliseconds
-}
-
-export interface ClassifierChoiceQuestion {
-	type: "choice";
-	instructions: string;
-	criteria: Record<string, string>;
-}
-
-export interface ClassifierScoreQuestion {
-	type: "score";
-	instructions: string;
-	criteria: string[];
-}
-
-export interface ClassifierBoolQuestion {
-	type: "bool";
-	instructions: string;
-	criteria: { true: string; false: string };
-}
-
-export type ClassifierQuestion = ClassifierChoiceQuestion | ClassifierScoreQuestion | ClassifierBoolQuestion;
-
-export interface ClassifierContext {
-	state: JsonObject;
-	/**
-	 * Images judged together with `state`. Only models whose `input` includes `"image"` accept them;
-	 * other models return an error result.
-	 */
-	images?: ImageContent[];
-	questions: Record<string, ClassifierQuestion>;
-}
-
-export interface ClassifierChoiceAnswer {
-	type: "choice";
-	choice: string;
-	probabilities: Record<string, number>;
-	confidence: number;
-}
-
-export interface ClassifierScoreAnswer {
-	type: "score";
-	score: number;
-	confidence: number;
-}
-
-export interface ClassifierBoolAnswer {
-	type: "bool";
-	probability: number;
-}
-
-export type ClassifierAnswer = ClassifierChoiceAnswer | ClassifierScoreAnswer | ClassifierBoolAnswer;
-export type ClassifierStopReason = "stop" | "error" | "aborted";
-
-export interface ClassifierResult {
-	api: ClassifierApi;
-	provider: ProviderId;
-	model: string;
-	answers: Record<string, ClassifierAnswer>;
-	/**
-	 * Token usage and its cost, when the service reports token counts. The cost is the model's catalog price,
-	 * or the billed amount (`cost.totalFromProvider`) when the service reports one, such as OpenRouter.
-	 */
-	usage?: Usage;
-	/** Provider-specific response identifier when the service reports one, such as OpenRouter's generation ID. */
-	responseId?: string;
-	stopReason: ClassifierStopReason;
-	errorMessage?: string;
-	timestamp: number; // Unix timestamp in milliseconds
-}
-
 /** OpenAI grammar variants for constrained sampling. */
 export type GrammarFormat = "openai_lark" | "openai_regex";
 
@@ -922,39 +676,15 @@ export interface Model<TApi extends Api> extends BaseModel<TApi> {
 	/** Compatibility overrides for OpenAI-compatible APIs. If not set, auto-detected from baseUrl. */
 	compat?: TApi extends "openai-completions"
 		? OpenAICompletionsCompat
-		: TApi extends "openai-responses" | "azure-openai-responses" | "openai-codex-responses"
+		: TApi extends "openai-responses"
 			? OpenAIResponsesCompat
 			: TApi extends "anthropic-messages"
 				? AnthropicMessagesCompat
-				: TApi extends "bedrock-converse-stream"
-					? BedrockCompat
-					: TApi extends "mistral-conversations"
-						? MistralConversationsCompat
-						: TApi extends "google-generative-ai" | "google-vertex"
-							? GoogleCompat
-							: never;
+				: never;
 }
 
-/** Image-generation model: usable with `generateImages()` only. */
-export interface ImageModel<TApi extends ImageApi> extends BaseModel<TApi> {
-	type: "image";
-	/** Output modalities. Always includes `"image"`; `"text"` means the model can also return text blocks. */
-	output: ("text" | "image")[];
-}
-
-/** Structured classifier model: usable with `classify()` only. */
-export interface ClassifierModel<TApi extends ClassifierApi> extends BaseModel<TApi> {
-	type: "classifier";
-	contextWindow: number;
-	/** Compatibility overrides for System One APIs. If not set, auto-detected from provider, baseUrl, and id. */
-	compat?: TApi extends "typesafe-system-one" | "cloudflare-workers-ai-system-one" ? SystemOneCompat : never;
-}
-
-/** Model shape for each model type. */
 export interface ModelTypeMap {
 	chat: Model<Api>;
-	image: ImageModel<ImageApi>;
-	classifier: ClassifierModel<ClassifierApi>;
 }
 
 /** What a catalog entry is for. Decides which `Models` operation accepts it. */

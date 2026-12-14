@@ -6,6 +6,7 @@
 
 - The Node CLI now uses line-oriented input and the local coding session. The SDK exports `createCodingAgent` and `CodingSession` in place of `createAgentSession` and `AgentSession`. See the README for the supported options and session lifecycle.
 - Removed the TUI, RPC, extension and package APIs, MCP, CodeMode, tool discovery, HTML export, report uploads and standalone Bun binaries. The CLI reads global settings and project instructions. Automatic compaction is pending.
+- Authentication now uses API keys only. The CLI ignores existing OAuth entries and keeps them on disk when updating other providers. See the README for the three supported chat protocols and endpoint configuration.
 
 ### Added
 
@@ -20,6 +21,7 @@
 
 ### Fixed
 
+- The provider-level `api` in `models.json` now switches the request protocol for inherited models even when the provider has no custom model list.
 - Fixed the `powershell` and `bash` tools on Windows looking their shell up before every command, which started `where.exe` (and for Git outside `Program Files` also `git var`) and blocked pi for ~100 to 250 ms each time: they keep the shell found, including a Store (MSIX) `pwsh.exe`, and look again only once its file is gone (a `pwsh` command took ~456 ms, now ~331 ms). Linux and macOS are unchanged
 - Fixed file tools dropping a leading `@` from paths: `read` of `@types/global.d.ts` failed on `types/global.d.ts`, and `write` created a new `types/` directory. Tools now use the path as given; custom tools no longer need to strip a leading `@` ([#12758](https://github.com/earendil-works/pi/issues/12758))
 - Fixed file tools turning Unicode spaces in a path into plain ones, so a file whose name holds one could not be read or written: `会議　メモ.md` (U+3000) became `会議 メモ.md`. `write` takes the path as written; `read`, `edit`, `ls`, `grep` and `find` try it as written first, then the macOS variants (U+202F before AM/PM, NFD, a curly apostrophe), then the path with plain spaces and its variants, varying only the spelling given (a `file://` URL's decoded path), never the cwd. An entry named as written (also a read-only file, a folder, a dangling link, or a file where a folder was expected) always wins, so the tool reports why it can't open it, on the spelling it happened on, instead of using another file; on a match by another spelling, `edit`'s message and patch name it. With custom operations, `access` (`read`, `edit`) and `isDirectory` (`grep`) report a path that names nothing by rejecting with code `ENOENT`, and `exists` (`ls`, `find`) by answering `false`; an `edit` keeps its place in the file mutation queue while it looks its file up

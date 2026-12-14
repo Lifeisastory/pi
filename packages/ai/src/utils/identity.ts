@@ -124,17 +124,6 @@ export function getAttributionHeaders(target: ClientIdentityTarget, identity?: C
 }
 
 /**
- * OpenCode's per-conversation routing header for requests to OpenCode, including custom providers pointing at it.
- * Undefined without a session or for other targets.
- */
-export function getOpenCodeSessionHeaders(
-	target: ClientIdentityTarget,
-	sessionId: string | undefined,
-): Record<string, string> | undefined {
-	return sessionId && isOpenCode(target) ? { "x-opencode-session": sessionId } : undefined;
-}
-
-/**
  * Default headers an identity adds to a request: `User-Agent` and provider attribution. APIs apply them below model,
  * provider, and request headers, so configured headers override them and `null` request headers remove them.
  */
@@ -170,7 +159,7 @@ export function withClientIdentity(models: Models, identity: ClientIdentity): Mo
 		getAvailableOfType: (type, providerId, options) => models.getAvailableOfType(type, providerId, options),
 		getAllAvailable: (providerId, options) => models.getAllAvailable(providerId, options),
 		getAuth: models.getAuth.bind(models),
-		login: (providerId, type, interaction, options) => models.login(providerId, type, interaction, options),
+		login: (providerId, type, interaction) => models.login(providerId, type, interaction),
 		logout: (providerId, options) => models.logout(providerId, options),
 		stream: (model, context, options) => models.stream(model, context, withIdentity(options)),
 		complete: (model, context, options) => models.complete(model, context, withIdentity(options)),
@@ -179,8 +168,6 @@ export function withClientIdentity(models: Models, identity: ClientIdentity): Mo
 		streamDeferred: (model, handle, options) => models.streamDeferred(model, handle, withIdentity(options)),
 		fetchDeferred: (model, handle, options) => models.fetchDeferred(model, handle, withIdentity(options)),
 		cancelDeferred: (model, handle, options) => models.cancelDeferred(model, handle, withIdentity(options)),
-		generateImages: (model, context, options) => models.generateImages(model, context, withIdentity(options)),
-		classify: (model, context, options) => models.classify(model, context, withIdentity(options)),
 	};
 	if (!isMutableModels(models)) return wrapped;
 	const mutable: MutableModels = {

@@ -176,13 +176,6 @@ describe("OpenAI Responses configuration_update", () => {
 
 	it.each([
 		{
-			name: "Sign in with ChatGPT",
-			apiKey: "chatgpt-access-token",
-			model: openAIModel(),
-			level: "low",
-			effort: "low",
-		},
-		{
 			name: "the compat flag turned off",
 			apiKey: "sk-test",
 			model: openAIModel({ supportsMidConvoEffort: false }),

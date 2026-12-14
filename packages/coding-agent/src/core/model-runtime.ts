@@ -3,7 +3,6 @@ import {
 	type AnyModel,
 	type Api,
 	type ApiStreamOptions,
-	type AssistantImages,
 	type AssistantMessage,
 	type AssistantMessageEventStream,
 	type AuthCheck,
@@ -11,11 +10,6 @@ import {
 	type AuthOperationOptions,
 	type AuthResult,
 	type AuthType,
-	type ClassifierApi,
-	type ClassifierContext,
-	type ClassifierModel,
-	type ClassifierOptions,
-	type ClassifierResult,
 	type Context,
 	type Credential,
 	type CredentialInfo,
@@ -25,22 +19,14 @@ import {
 	type DeferredCancelOptions,
 	type DeferredFetchOptions,
 	type DeferredHandle,
-	getOpenCodeSessionHeaders,
-	type ImageApi,
-	type ImageModel,
-	type ImagesContext,
-	type ImagesOptions,
-	type LoginOptions,
 	lazyStream,
 	type Message,
 	type Model,
 	type Models,
 	type ModelsApiStreamOptions,
-	type ModelsClassifierOptions,
 	type ModelsDeferredCancelOptions,
 	type ModelsDeferredFetchOptions,
 	ModelsError,
-	type ModelsImagesOptions,
 	type ModelsRefreshOptions,
 	type ModelsRefreshResult,
 	type ModelsRequestTransforms,
@@ -58,19 +44,10 @@ import {
 	type StreamOptions,
 } from "@earendil-works/pi-ai";
 import * as builtinProviderCatalog from "@earendil-works/pi-ai/providers/all";
-import { personalizeOpenRouterCatalog } from "@earendil-works/pi-ai/providers/openrouter";
-import {
-	assertChatModel,
-	assertClassifierInputSupported,
-	assertClassifierModel,
-	assertImageModel,
-	classifierErrorResult,
-	imageErrorResult,
-} from "@earendil-works/pi-ai/utils/model-operations";
+import { assertChatModel } from "@earendil-works/pi-ai/utils/model-operations";
 import { getAgentDir } from "../config.ts";
 import { operationSignal, raceWithAbortSignal } from "../utils/abort.ts";
 import { AuthStorage as DefaultAuthStorage } from "./auth-storage.ts";
-import { PI_GOOGLE_AI_ULTRA_CLIENT } from "./client-identity.ts";
 import { ModelConfig } from "./model-config.ts";
 import { FileModelsStore, InMemoryCodingAgentModelsStore } from "./models-store.ts";
 import {
@@ -83,7 +60,7 @@ import {
 	resolveConfiguredModelHeaders,
 	validateExtensionProvider,
 } from "./provider-composer.ts";
-import { withPersonalizedCatalog, withRemoteCatalog } from "./remote-catalog-provider.ts";
+import { withRemoteCatalog } from "./remote-catalog-provider.ts";
 import { RuntimeCredentials } from "./runtime-credentials.ts";
 import {
 	createVirtualModel,
@@ -129,8 +106,6 @@ export interface CreateModelRuntimeOptions {
 export interface ModelRuntimeAuthOverrides extends AuthOperationOptions {
 	apiKey?: string;
 	env?: Record<string, string>;
-	/** Require this much remaining OAuth-token validity; defaults to five minutes. */
-	minOAuthValidityMs?: number;
 }
 
 export type CredentialSynchronizationOperation = "login" | "logout" | "setRuntimeApiKey" | "removeRuntimeApiKey";
@@ -175,7 +150,6 @@ function mergeHeaders(
 export class ModelRuntime implements Models {
 	private readonly models: MutableModels;
 	private readonly credentials: RuntimeCredentials;
-	private readonly defaultBuiltins: ReadonlyMap<string, Provider>;
 	private readonly builtins = new Map<string, Provider>();
 	private readonly nativeExtensionProviders = new Map<string, Provider>();
 	private readonly extensionProviders = new Map<string, ProviderConfigInput>();
@@ -197,7 +171,6 @@ export class ModelRuntime implements Models {
 	private readonly providerAvailabilitySeq = new Map<string, number>();
 	private availabilityError: string | undefined;
 	private readonly credentialOperations = new Map<string, Promise<unknown>>();
-	/** Aborted by dispose(), so a replaced runtime starts no new OAuth refresh. */
 	private readonly lifetime = new AbortController();
 
 	private constructor(
@@ -212,8 +185,7 @@ export class ModelRuntime implements Models {
 		this.config = config;
 		this.modelsPath = modelsPath;
 		this.modelNetworkEnabled = modelNetworkEnabled;
-		this.defaultBuiltins = new Map(providers.map((provider) => [provider.id, provider]));
-		for (const [providerId, provider] of this.defaultBuiltins) this.builtins.set(providerId, provider);
+		for (const provider of providers) this.builtins.set(provider.id, provider);
 		this.models = createModels({ credentials, modelsStore });
 		this.rebuildProviders();
 	}
@@ -229,20 +201,7 @@ export class ModelRuntime implements Models {
 				? new FileModelsStore(options.modelsStorePath ?? join(dirname(modelsPath), "models-store.json"))
 				: new InMemoryCodingAgentModelsStore());
 		const builtinModelDataGeneratedAt = builtinProviderCatalog.getBuiltinModelDataGeneratedAt();
-		const providers = [
-			...builtinProviderCatalog.builtinProviders(),
-			builtinProviderCatalog.googleAiUltraProvider(PI_GOOGLE_AI_ULTRA_CLIENT),
-		].map((provider) => {
-			if (provider.id === "radius") return provider;
-			// OpenRouter narrows the catalog to the models, limits and prices of the user's key.
-			if (provider.id === "openrouter") {
-				return withPersonalizedCatalog(
-					provider,
-					personalizeOpenRouterCatalog,
-					options.catalogBaseUrl,
-					builtinModelDataGeneratedAt,
-				);
-			}
+		const providers = [...builtinProviderCatalog.builtinProviders()].map((provider) => {
 			return withRemoteCatalog(provider, options.catalogBaseUrl, builtinModelDataGeneratedAt);
 		});
 		const runtime = new ModelRuntime(
@@ -253,7 +212,6 @@ export class ModelRuntime implements Models {
 			providers,
 			process.env.PI_OFFLINE === undefined,
 		);
-		runtime.configureRadiusProviders();
 		runtime.rebuildProviders();
 		const refreshFromNetwork = runtime.modelNetworkEnabled && options.allowModelNetwork === true;
 		const controller =
@@ -272,23 +230,6 @@ export class ModelRuntime implements Models {
 			if (timeout) clearTimeout(timeout);
 		}
 		return runtime;
-	}
-
-	private configureRadiusProviders(): void {
-		this.builtins.clear();
-		for (const [providerId, provider] of this.defaultBuiltins) this.builtins.set(providerId, provider);
-		for (const providerId of this.config.getProviderIds()) {
-			const config = this.config.getProvider(providerId);
-			if (config?.oauth !== "radius" || !config.baseUrl) continue;
-			this.builtins.set(
-				providerId,
-				builtinProviderCatalog.radiusProvider({
-					id: providerId,
-					name: config.name ?? providerId,
-					gateway: config.baseUrl.replace(/\/v1\/?$/u, ""),
-				}),
-			);
-		}
 	}
 
 	private providerIds(): Set<string> {
@@ -547,14 +488,6 @@ export class ModelRuntime implements Models {
 		);
 	}
 
-	isUsingOAuth(providerId: string): boolean {
-		return this.snapshot.auth.get(providerId)?.type === "oauth";
-	}
-
-	isUsingSubscription(providerId: string): boolean {
-		return this.isUsingOAuth(providerId) && this.models.getProvider(providerId)?.auth.oauth?.isSubscription === true;
-	}
-
 	hasConfiguredAuth(providerId: string): boolean {
 		return this.snapshot.configuredProviders.has(providerId);
 	}
@@ -565,7 +498,6 @@ export class ModelRuntime implements Models {
 		providerOrModel: string | AnyModel,
 		overrides: ModelRuntimeAuthOverrides = {},
 	): Promise<AuthResult | undefined> {
-		// Auth resolution refreshes an expiring OAuth token, so it stops with the runtime.
 		const resolutionOverrides = { ...overrides, signal: this.withLifetime(overrides.signal) };
 		if (typeof providerOrModel === "string") return this.models.getAuth(providerOrModel, resolutionOverrides);
 		const resolution = await this.models.getAuth(providerOrModel, resolutionOverrides);
@@ -647,21 +579,10 @@ export class ModelRuntime implements Models {
 			await this.synchronizeCredentialState(providerId, "removeRuntimeApiKey", undefined, signal);
 		});
 	}
-
-	/**
-	 * Wait until credential writes already in progress finish, such as an OAuth refresh started by a
-	 * background catalog refresh. Call before the process exits so a rotated token is not lost.
-	 */
 	settleCredentialWrites(): Promise<void> {
 		return this.credentials.settled();
 	}
 
-	/**
-	 * Retire this runtime when a session replaces it: its catalog refreshes and auth resolution stop,
-	 * so it starts no new OAuth refresh. Resolves when credential writes in progress have finished. pi-ai
-	 * finishes and saves an OAuth refresh whose token request has started even when it is aborted, so
-	 * exiting after this does not lose a rotated refresh token (#11692).
-	 */
 	dispose(): Promise<void> {
 		this.lifetime.abort();
 		return this.credentials.settled();
@@ -715,14 +636,7 @@ export class ModelRuntime implements Models {
 		const { transformHeaders, ...rawProviderOptions } = options ?? {};
 		const providerOptions = rawProviderOptions as Omit<TOptions, "transformHeaders"> & ProviderRequestOptions<TModel>;
 		const requestModel: TModel = resolution.auth.baseUrl ? { ...model, baseUrl: resolution.auth.baseUrl } : model;
-		const sessionId =
-			"sessionId" in providerOptions && typeof providerOptions.sessionId === "string"
-				? providerOptions.sessionId
-				: undefined;
-		let headers = mergeHeaders(
-			mergeHeaders(getOpenCodeSessionHeaders(requestModel, sessionId), resolution.auth.headers),
-			providerOptions.headers,
-		);
+		let headers = mergeHeaders(resolution.auth.headers, providerOptions.headers);
 		if (transformHeaders) headers = await transformHeaders(headers ?? {});
 		const env =
 			resolution.env || providerOptions.env
@@ -853,50 +767,10 @@ export class ModelRuntime implements Models {
 		await prepared.provider.cancelDeferred(prepared.model, handle, prepared.options as DeferredCancelOptions);
 	}
 
-	async generateImages(
-		model: ImageModel<ImageApi>,
-		context: ImagesContext,
-		options?: ModelsImagesOptions,
-	): Promise<AssistantImages> {
-		try {
-			assertImageModel(model);
-			const prepared = await this.prepareRequest(model, options);
-			if (!prepared.provider.generateImages) {
-				throw new ModelsError("provider", `Provider ${model.provider} does not support image generation`);
-			}
-			return await prepared.provider.generateImages(prepared.model, context, prepared.options as ImagesOptions);
-		} catch (error) {
-			return imageErrorResult(model, error, options?.signal?.aborted);
-		}
-	}
-
-	async classify(
-		model: ClassifierModel<ClassifierApi>,
-		context: ClassifierContext,
-		options?: ModelsClassifierOptions,
-	): Promise<ClassifierResult> {
-		try {
-			assertClassifierModel(model);
-			assertClassifierInputSupported(model, context);
-			const prepared = await this.prepareRequest(model, options);
-			if (!prepared.provider.classify) {
-				throw new ModelsError("provider", `Provider ${model.provider} does not support classification`);
-			}
-			return await prepared.provider.classify(prepared.model, context, prepared.options as ClassifierOptions);
-		} catch (error) {
-			return classifierErrorResult(model, error, options?.signal?.aborted);
-		}
-	}
-
-	login(
-		providerId: string,
-		type: AuthType,
-		interaction: AuthInteraction,
-		options?: LoginOptions,
-	): Promise<Credential> {
+	login(providerId: string, type: AuthType, interaction: AuthInteraction): Promise<Credential> {
 		const signal = operationSignal(interaction.signal);
 		return this.enqueueCredentialOperation(providerId, signal, async () => {
-			const credential = await this.models.login(providerId, type, { ...interaction, signal }, options);
+			const credential = await this.models.login(providerId, type, { ...interaction, signal });
 			await this.synchronizeCredentialState(providerId, "login", credential, signal);
 			return credential;
 		});
@@ -911,11 +785,9 @@ export class ModelRuntime implements Models {
 	}
 
 	async refresh(options: ModelsRefreshOptions = {}): Promise<ModelsRefreshResult> {
-		// A catalog refresh resolves (and so refreshes) expired OAuth credentials; it stops with the runtime.
 		const signal = this.withLifetime(options.signal);
 		if (this.lifetime.signal.aborted) return { aborted: true, errors: new Map() };
 		this.config = await ModelConfig.load(this.modelsPath);
-		this.configureRadiusProviders();
 		if (options.providers) {
 			for (const providerId of new Set(options.providers)) this.recomposeProvider(providerId);
 			this.updateModelSnapshot();
@@ -966,7 +838,7 @@ export class ModelRuntime implements Models {
 		this.markProvisionallyConfigured(
 			provider.id,
 			configuredRequestAuthStatus(this.config.getProvider(provider.id), undefined),
-			provider.auth.oauth && !provider.auth.apiKey ? "oauth" : "api_key",
+			"api_key",
 		);
 		void this.refresh({ allowNetwork: false });
 	}
@@ -1012,7 +884,7 @@ export class ModelRuntime implements Models {
 		this.markProvisionallyConfigured(
 			providerId,
 			configuredRequestAuthStatus(this.config.getProvider(providerId), effective),
-			effective.oauth && !effective.apiKey ? "oauth" : "api_key",
+			"api_key",
 		);
 		void this.refresh({ allowNetwork: false });
 	}

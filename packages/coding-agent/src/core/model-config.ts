@@ -34,6 +34,11 @@ const SamplingParamsByThinkingLevelSchema = Type.Object(
 const SamplingParamsFieldSchema = Type.Record(Type.String(), Type.Unknown(), {
 	description: "Fields merged into every request body. Applies only to OpenAI-compatible APIs.",
 });
+const ChatApiSchema = Type.Union([
+	Type.Literal("openai-completions"),
+	Type.Literal("openai-responses"),
+	Type.Literal("anthropic-messages"),
+]);
 const HeadersSchema = Type.Record(Type.String(), Type.String(), {
 	description: "Request headers. Values resolve like apiKey.",
 });
@@ -49,7 +54,7 @@ const ModelFieldDescriptions = {
 const ModelDefinitionSchema = Type.Object({
 	id: Type.String({ minLength: 1, description: "Model ID sent to the API." }),
 	name: Type.Optional(Type.String({ minLength: 1, description: ModelFieldDescriptions.name })),
-	api: Type.Optional(Type.String({ minLength: 1, description: "Overrides the provider api." })),
+	api: Type.Optional(ChatApiSchema),
 	baseUrl: Type.Optional(Type.String({ minLength: 1, description: "Overrides the provider baseUrl." })),
 	reasoning: Type.Optional(Type.Boolean({ default: false, description: ModelFieldDescriptions.reasoning })),
 	thinkingLevelMap: Type.Optional(ThinkingLevelMapSchema),
@@ -92,20 +97,13 @@ const ProviderConfigSchema = Type.Object({
 	baseUrl: Type.Optional(
 		Type.String({ minLength: 1, description: "API base URL. Also applies to the provider's built-in models." }),
 	),
+	api: Type.Optional(ChatApiSchema),
 	apiKey: Type.Optional(
 		Type.String({
 			minLength: 1,
 			description: 'Literal key, "$NAME" environment interpolation, or "!command" output.',
 		}),
 	),
-	api: Type.Optional(
-		Type.String({
-			minLength: 1,
-			description:
-				'API for the provider\'s models, such as "openai-completions", "openai-responses", "anthropic-messages", or "google-generative-ai".',
-		}),
-	),
-	oauth: Type.Optional(Type.Literal("radius", { description: "OAuth login flow. Requires baseUrl." })),
 	headers: Type.Optional(HeadersSchema),
 	compat: Type.Optional(ProviderCompatSchema),
 	authHeader: Type.Optional(

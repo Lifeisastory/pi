@@ -76,41 +76,6 @@ describe("openai-responses provider defaults", () => {
 	});
 
 	// #2567: Copilot rejected reasoning.effort "none". gpt-6-sol has off: "none", so this exercises the Copilot exception.
-	it("omits reasoning when no reasoning is requested", async () => {
-		const model = getModel("github-copilot", "gpt-6-sol");
-		let capturedPayload: unknown;
-
-		vi.spyOn(globalThis, "fetch").mockResolvedValue(
-			new Response("data: [DONE]\n\n", {
-				status: 200,
-				headers: { "content-type": "text/event-stream" },
-			}),
-		);
-
-		const stream = streamOpenAIResponses(
-			model,
-			normalizeContext({
-				systemPrompt: "sys",
-				messages: [{ role: "user", content: "hi", timestamp: Date.now() }],
-			}),
-			{
-				apiKey: "sk-test-key",
-				onPayload: (payload) => {
-					capturedPayload = payload;
-				},
-			},
-		);
-
-		for await (const event of stream) {
-			if (event.type === "done" || event.type === "error") break;
-		}
-
-		expect(capturedPayload).not.toBeNull();
-		expect(capturedPayload).not.toMatchObject({
-			reasoning: expect.anything(),
-		});
-	});
-
 	it("forwards required tool choice", async () => {
 		let capturedPayload: unknown;
 
@@ -160,61 +125,6 @@ describe("openai-responses provider defaults", () => {
 	});
 
 	// #12286: Copilot treats tools without `strict` as strict and fills omitted optional arguments.
-	it.each([
-		getModel("cloudflare-ai-gateway", "gpt-5.6-sol"),
-		getModel("github-copilot", "gpt-5.3-codex"),
-		getModel("github-copilot", "mai-code-2"),
-		getModel("github-copilot", "grok-4.7"),
-	])("sets strict mode explicitly for $provider/$id Responses tools", async (model) => {
-		let capturedPayload: CapturedResponsesPayload | undefined;
-
-		vi.spyOn(globalThis, "fetch").mockResolvedValue(
-			new Response("data: [DONE]\n\n", {
-				status: 200,
-				headers: { "content-type": "text/event-stream" },
-			}),
-		);
-
-		const stream = streamOpenAIResponses(
-			model,
-			normalizeContext({
-				messages: [{ role: "user", content: "Use a tool.", timestamp: Date.now() }],
-				tools: [
-					{
-						name: "ordinary",
-						description: "An ordinary tool",
-						parameters: Type.Object({
-							path: Type.String(),
-							offset: Type.Optional(Type.Number()),
-						}),
-					},
-					{
-						name: "constrained",
-						description: "A constrained tool",
-						parameters: Type.Object({ value: Type.String() }),
-						constrainedSampling: { type: "json_schema", strict: "prefer" },
-					},
-				],
-			}),
-			{
-				apiKey: "sk-test-key",
-				onPayload: (payload) => {
-					capturedPayload = payload as CapturedResponsesPayload;
-				},
-			},
-		);
-
-		for await (const event of stream) {
-			if (event.type === "done" || event.type === "error") break;
-		}
-
-		expect(model.compat?.supportsStrictMode).toBe(true);
-		expect(capturedPayload?.tools).toEqual([
-			expect.objectContaining({ name: "ordinary", strict: false }),
-			expect.objectContaining({ name: "constrained", strict: true }),
-		]);
-	});
-
 	it.each([
 		"gpt-5.1",
 		"gpt-5.2",
@@ -423,26 +333,6 @@ describe("openai-responses provider defaults", () => {
 		expect(captured.xSessionId).toBeNull();
 		expect(capturedPayload?.session_id).toBeUndefined();
 		expect(capturedPayload?.prompt_cache_key).toBe("session-proxy");
-	});
-
-	it("uses OpenAI no-session format for OpenCode Responses models", async () => {
-		const model = getModel("opencode", "gpt-5.4");
-		let capturedPayload: CapturedResponsesPayload | undefined;
-		const captured = await captureOpenAIResponseHeaders(
-			{
-				sessionId: "session-opencode",
-				onPayload: (payload) => {
-					capturedPayload = payload as CapturedResponsesPayload;
-				},
-			},
-			model,
-		);
-
-		expect(model.compat?.sessionAffinityFormat).toBe("openai-nosession");
-		expect(captured.sessionId).toBeNull();
-		expect(captured.clientRequestId).toBe("session-opencode");
-		expect(captured.xSessionId).toBeNull();
-		expect(capturedPayload?.prompt_cache_key).toBe("session-opencode");
 	});
 
 	it("can omit OpenAI session-id header while preserving other affinity data", async () => {

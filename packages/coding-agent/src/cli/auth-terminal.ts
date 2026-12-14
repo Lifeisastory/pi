@@ -1,4 +1,3 @@
-import { openBrowser } from "../utils/open-browser.ts";
 import { questionTerminal } from "../utils/terminal-question.ts";
 
 /** Output shared by the terminal authentication commands. */
@@ -14,7 +13,6 @@ export interface LoginTerminal extends AuthOutput {
 	question(message: string, signal: AbortSignal): Promise<string>;
 	/** Read a line without echoing it. */
 	secret(message: string, signal: AbortSignal): Promise<string>;
-	openUrl(url: string): void;
 }
 
 /** Terminal I/O on stdin and stdout. `onInterrupt` runs on Ctrl+C or EOF in a question, or Ctrl+C in a secret. */
@@ -25,7 +23,6 @@ export function createProcessLoginTerminal(onInterrupt: () => void): LoginTermin
 		error: (line) => process.stderr.write(`${line}\n`),
 		question: (message, signal) => questionTerminal(message, { signal, output: process.stdout, onInterrupt }),
 		secret: (message, signal) => readSecret(message, signal, onInterrupt),
-		openUrl: openBrowser,
 	};
 }
 
