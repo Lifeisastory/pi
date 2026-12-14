@@ -85,8 +85,9 @@ node ../../node_modules/vitest/dist/cli.js --run test/tools.test.ts test/file-mu
 | P0 | 已完成 | 2026-12-14，在 Windows、Node.js 26.15.0、npm 10.8.3 上建立基线 |
 | P1 | 已完成 | 2026-12-14，移除五个目录中的 5,840 个文件、5 个专用工作流及 1 个专用浏览器测试入口 |
 | P2 | 已完成 | 2026-12-14，八个工具可直接交给 Agent，独立入口不加载扩展或 TUI |
-| P3 | 下一步 | 用 `createLocalTools()` 组装轻量会话，先用模拟任务对照现有入口 |
-| P4–P8 | 待执行 | 按顺序推进 |
+| P3 | 已完成 | 2026-12-14，新增轻量会话与 readline CLI，用同一离线任务对照新旧会话 |
+| P4 | 下一步 | 核对轻量入口、现有 CLI 和 SDK 的使用范围，确认删除清单后再清理扩展与界面 |
+| P5–P8 | 待执行 | 按顺序推进 |
 
 ### P0 与 P1 对照
 
@@ -130,3 +131,32 @@ node ../../node_modules/vitest/dist/cli.js --run test/tool-execution-only.test.t
 ```
 
 已验证 `npm run check`、`git diff --check`、从源码导入 `./tools` 并读取文件，以及原 CLI 的 `--no-env --version` 和 `--no-env --help`。未运行完整构建、全量测试或真实模型请求。
+
+### P3 轻量会话与 CLI
+
+在仓库根目录用 PowerShell 运行下列命令。源码入口要求本地已有依赖和模型目录数据。运行任务时会使用已配置的模型，工具可以修改工作目录中的文件并执行命令。
+
+```powershell
+# 查看参数
+npm.cmd run --silent local --workspace packages/coding-agent -- --help
+# 交互模式
+npm.cmd run --silent local --workspace packages/coding-agent
+# 单次任务
+npm.cmd run --silent local --workspace packages/coding-agent -- -p "说明这个仓库的测试入口"
+# 恢复当前目录最近一次会话
+npm.cmd run --silent local --workspace packages/coding-agent -- --continue
+```
+
+可用 `--model provider/id` 选择模型，`--shell bash` 或 `--shell powershell` 切换 Shell，`--session 路径` 打开或创建 JSONL 会话，`--no-session` 仅在内存中保留消息。交互时输入一行即可补充指令，按 Ctrl+C 中断当前任务，输入 `/exit` 退出。模型文本写入标准输出，工具进度和错误写入标准错误。
+
+- `src/coding-session.ts` 导出 `createCodingAgent()` 和 `CodingSession`。调用方提供模型和流式请求函数，可通过 `loop` 注入钩子。轻量会话使用现有 Agent 调度逻辑，在工具取消后阻止后续请求，结束时等待工具和事件处理完成，再释放会话资源。
+- `src/cli/local.ts` 复用模型、凭据和用户级设置。新入口不自动信任项目级设置。`src/core/project-context.ts` 为两个入口读取项目指令。恢复时保留对话、工具结果和模型选择，按当前项目指令与可用工具重新生成系统提示词。
+- `./coding-session` 的依赖检查限制在 123 个工作区源码文件以内，禁止引入原 AgentSession、扩展、TUI、MCP 和 CodeMode。原 `pi` 命令和 SDK 保留。新入口尚未启用原会话的自动压缩，长任务的上下文管理归入 P6。
+
+离线对照使用同一组 Faux Provider 响应执行 `write → edit → read`。核对了用户和助手消息内容、工具调用 ID、结果、差异及文件内容。系统提示词和时间戳不参与对照。另验证了流式输出、补充指令、中断、资源清理、模型错误与两种会话恢复方式。以下定向测试在 `packages/coding-agent` 下运行，7 个文件共 102 项通过。
+
+```sh
+node ../../node_modules/vitest/dist/cli.js --run test/suite/coding-session.test.ts test/local-cli.test.ts test/tool-execution-only.test.ts test/resource-loader.test.ts test/suite/agent-session-tool-orchestration.test.ts test/session-manager/build-context.test.ts test/tool-system-prompt-contributions.test.ts
+```
+
+P3 重跑 P0 基线，Agent 核心 81 项通过，Coding Agent 242 项通过、8 项失败、8 项跳过，失败项与 P2 相同。上述定向测试与基线共享 `test/session-manager/build-context.test.ts`，不累计计数。已通过 `npm run check`、`git diff --check`、新入口帮助、原入口帮助与版本检查，并从 Node 直接导入 `./coding-session` 完成离线读文件任务。未运行完整构建、全量测试或真实模型请求。

@@ -34,6 +34,19 @@ const WORKSPACE = {
  */
 const BUDGETS = {
 	"packages/coding-agent": {
+		"./coding-session": {
+			maxFiles: 123,
+			forbid: [
+				"packages/tui/src/",
+				"packages/mcp/src/",
+				"packages/codemode/src/",
+				"coding-agent/src/modes/",
+				"extensions/",
+				"tools/renderers/",
+				"core/agent-session.ts",
+				"core/resource-loader.ts",
+			],
+		},
 		"./tools": {
 			maxFiles: 32,
 			forbid: [

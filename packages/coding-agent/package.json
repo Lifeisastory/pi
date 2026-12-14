@@ -16,6 +16,10 @@
 			"types": "./dist/index.d.ts",
 			"import": "./dist/index.js"
 		},
+		"./coding-session": {
+			"types": "./dist/coding-session.d.ts",
+			"import": "./dist/coding-session.js"
+		},
 		"./tools": {
 			"types": "./dist/tools.d.ts",
 			"import": "./dist/tools.js"
@@ -33,6 +37,7 @@
 		"CHANGELOG.md"
 	],
 	"scripts": {
+		"local": "node --import ./src/experimental/source-resolver.ts src/local-cli.ts",
 		"clean": "node ../../scripts/package-files.mjs clean dist",
 		"build": "npm run build:unbundled && node ../../scripts/build-coding-agent-bundle.mjs",
 		"build:unbundled": "tsc -p tsconfig.build.json && node ../../scripts/package-files.mjs executable dist/cli.js dist/rpc-entry.js && npm run copy-assets",

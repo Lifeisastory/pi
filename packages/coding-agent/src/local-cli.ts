@@ -1,0 +1,34 @@
+#!/usr/bin/env node
+import { runLocalCli } from "./cli/local.ts";
+import { killTrackedDetachedChildren } from "./utils/shell.ts";
+
+// npm workspace scripts start in the package directory, even when invoked from another project.
+if (process.env.npm_lifecycle_event === "local" && process.env.INIT_CWD) process.chdir(process.env.INIT_CWD);
+
+const controller = new AbortController();
+const interrupt = (signal: NodeJS.Signals) => {
+	process.exitCode = signal === "SIGINT" ? 130 : signal === "SIGHUP" ? 129 : 143;
+	controller.abort();
+	killTrackedDetachedChildren();
+};
+const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
+for (const signal of signals) process.on(signal, interrupt);
+process.once("exit", killTrackedDetachedChildren);
+try {
+	await runLocalCli(process.argv.slice(2), {
+		cwd: process.cwd(),
+		input: process.stdin,
+		output: process.stdout,
+		error: process.stderr,
+		terminal: !!process.stdin.isTTY && !!process.stderr.isTTY,
+		signal: controller.signal,
+	});
+} catch (error) {
+	if (!controller.signal.aborted) {
+		console.error(error instanceof Error ? error.message : String(error));
+		process.exitCode = 1;
+	}
+} finally {
+	for (const signal of signals) process.off(signal, interrupt);
+	killTrackedDetachedChildren();
+}
