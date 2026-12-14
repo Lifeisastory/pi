@@ -4,14 +4,11 @@
   fetchurl,
   importNpmLock,
   lib,
-  libxcb,
   makeWrapper,
   nodejs_22,
   ripgrep,
   source,
   stdenv,
-  wl-clipboard,
-  xclip,
 }:
 
 let
@@ -65,10 +62,7 @@ let
       pack_package packages/telemetry telemetry
       pack_package packages/schema schema
       pack_package packages/ai ai
-      pack_package packages/tui tui
       pack_package packages/agent agent
-      pack_package packages/codemode codemode
-      pack_package packages/mcp mcp
       pack_package packages/coding-agent coding-agent
 
       runHook postInstall
@@ -82,12 +76,9 @@ let
     packageSourceOverrides = {
       "node_modules/@earendil-works/pi-agent-core" = workspacePackages + "/agent.tgz";
       "node_modules/@earendil-works/pi-ai" = workspacePackages + "/ai.tgz";
-      "node_modules/@earendil-works/pi-codemode" = workspacePackages + "/codemode.tgz";
       "node_modules/@earendil-works/pi-coding-agent" = workspacePackages + "/coding-agent.tgz";
-      "node_modules/@earendil-works/pi-mcp" = workspacePackages + "/mcp.tgz";
       "node_modules/@earendil-works/pi-schema" = workspacePackages + "/schema.tgz";
       "node_modules/@earendil-works/pi-telemetry" = workspacePackages + "/telemetry.tgz";
-      "node_modules/@earendil-works/pi-tui" = workspacePackages + "/tui.tgz";
     };
   };
 in
@@ -108,7 +99,6 @@ stdenv.mkDerivation {
 
   buildInputs = [ nodejs ] ++ lib.optionals stdenv.hostPlatform.isLinux [
     stdenv.cc.cc.lib
-    libxcb
   ];
 
   dontBuild = true;
@@ -120,24 +110,11 @@ stdenv.mkDerivation {
     mkdir -p "$out/lib/pi" "$out/bin"
     cp -R . "$out/lib/pi"
 
-    # The wrapper runs Pi with an absolute Node path. Node is only on PATH so Pi can
-    # find npm for package installs; append it so that shells started by the
-    # bash tool keep the user's node/npm (e.g. from mise or nvm). fd, ripgrep,
-    # and the clipboard tools are Pi's own dependencies and take precedence.
     makeWrapper ${nodejs}/bin/node "$out/bin/pi" \
-      --add-flags "$out/lib/pi/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js" \
+      --add-flags "$out/lib/pi/node_modules/@earendil-works/pi-coding-agent/dist/cli.js" \
       --suffix PATH : ${lib.makeBinPath [ nodejs ]} \
       --prefix PATH : ${
-        lib.makeBinPath (
-          [
-            fd
-            ripgrep
-          ]
-          ++ lib.optionals stdenv.hostPlatform.isLinux [
-            wl-clipboard
-            xclip
-          ]
-        )
+        lib.makeBinPath [ fd ripgrep ]
       }
 
     runHook postInstall
@@ -147,17 +124,6 @@ stdenv.mkDerivation {
   installCheckPhase = ''
     runHook preInstallCheck
     test "$("$out/bin/pi" --version)" = "${packageJson.version}"
-    # Load host-platform TUI helpers directly so missing native dependencies
-    # fail the build rather than silently disabling clipboard support.
-    ${nodejs}/bin/node -e \
-      "const fs = require('node:fs');
-       const path = require('node:path');
-       const dir = '$out/lib/pi/node_modules/@earendil-works/pi-tui/native/' + process.platform + '/prebuilds/' + process.platform + '-' + process.arch;
-       if (fs.existsSync(dir)) {
-         for (const file of fs.readdirSync(dir)) {
-           if (file.endsWith('.node')) require(path.join(dir, file));
-         }
-       }"
     ${nodejs}/bin/node -e \
       "require('$out/lib/pi/node_modules/@silvia-odwyer/photon-node')"
     runHook postInstallCheck

@@ -1,5 +1,4 @@
 import { canonicalizePath, getPathComparisonKey } from "../utils/paths.ts";
-import type { PathMetadata } from "./package-manager.ts";
 
 export type SourceScope = "user" | "project" | "temporary";
 export type SourceOrigin = "package" | "top-level";
@@ -47,7 +46,7 @@ export function getResourcePathKey(path: string): string {
 	return isSyntheticPath(path) ? path : getPathComparisonKey(canonicalizePath(path));
 }
 
-export function createSourceInfo(path: string, metadata: PathMetadata): SourceInfo {
+export function createSourceInfo(path: string, metadata: Omit<SourceInfo, "path">): SourceInfo {
 	return {
 		path,
 		source: metadata.source,

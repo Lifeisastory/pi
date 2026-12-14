@@ -6,7 +6,7 @@ import { join, resolve } from "path";
 import { pathToFileURL } from "url";
 import type * as util from "util";
 import { afterAll, describe, expect, it, vi } from "vitest";
-import { createReadToolDefinition, type ReadOperations } from "../src/core/tools/read.ts";
+import { createReadTool, type ReadOperations } from "../src/core/tools/read.ts";
 import { DEFAULT_MAX_BYTES, formatSize, type TruncationResult, truncateHead } from "../src/core/tools/truncate.ts";
 
 // Runs when the read tool decodes a chunk: the file is open and partly read, so a test can change it mid-read.
@@ -124,7 +124,7 @@ function streamingOps(bytes: Buffer, chunkSize: number): ReadOperations {
 }
 
 function readWith(ops: ReadOperations, offset: number | undefined, limit: number | undefined): Promise<ReadOutcome> {
-	const tool = createReadToolDefinition(process.cwd(), { operations: ops });
+	const tool = createReadTool(process.cwd(), { operations: ops });
 	return outcome(() =>
 		tool.execute("call", { path: FILE_PATH, offset, limit }, undefined, undefined, undefined as never),
 	);
@@ -218,7 +218,7 @@ describe("read tool streaming", () => {
 		const path = join(tempDir, "local.txt");
 		const text = lines(3000, (i) => `${i} ${"w".repeat(i % 40)}`);
 		writeFileSync(path, text);
-		const tool = createReadToolDefinition(tempDir);
+		const tool = createReadTool(tempDir);
 		for (const [offset, limit] of [
 			[undefined, undefined],
 			[1500, 10],
@@ -241,7 +241,7 @@ describe("read tool streaming", () => {
 			decodeHook.run = undefined;
 			appendFileSync(path, "\nadded");
 		};
-		const tool = createReadToolDefinition(tempDir);
+		const tool = createReadTool(tempDir);
 		const result = await tool.execute("call", { path, limit: 1 }, undefined, undefined, undefined as never);
 		expect(result.content[0]).toEqual({
 			type: "text",
@@ -262,7 +262,7 @@ describe("read tool streaming", () => {
 		const onUncaught = (error: unknown) => uncaught.push(error);
 		process.on("uncaughtException", onUncaught);
 		try {
-			const tool = createReadToolDefinition(tempDir);
+			const tool = createReadTool(tempDir);
 			await expect(tool.execute("call", { path }, controller.signal, undefined, undefined as never)).rejects.toThrow(
 				"Operation aborted",
 			);
@@ -286,7 +286,7 @@ describe("read tool streaming", () => {
 			controller.abort();
 		};
 		try {
-			const tool = createReadToolDefinition(tempDir);
+			const tool = createReadTool(tempDir);
 			await expect(tool.execute("call", { path }, controller.signal, undefined, undefined as never)).rejects.toThrow(
 				"Operation aborted",
 			);
@@ -302,12 +302,12 @@ describe("read tool streaming", () => {
 		const sourceResolverUrl = pathToFileURL(resolve(__dirname, "../src/experimental/source-resolver.ts")).href;
 		const readToolUrl = pathToFileURL(resolve(__dirname, "../src/core/tools/read.ts")).href;
 		const script = `
-			import { createReadToolDefinition } from ${JSON.stringify(readToolUrl)};
+			import { createReadTool } from ${JSON.stringify(readToolUrl)};
 			// 64 KB chunks, as fs streams them: larger decoded strings live outside the V8 heap and its limit.
 			const chunk = Buffer.alloc(64 * 1024, "x");
 			async function* createReadStream() { for (let i = 0; i < 3200; i++) yield chunk; }
 			const operations = { readFile: async () => Buffer.alloc(0), access: async () => {}, createReadStream };
-			const tool = createReadToolDefinition(process.cwd(), { operations });
+			const tool = createReadTool(process.cwd(), { operations });
 			const result = await tool.execute("call", { path: "big.log" });
 			process.stdout.write(result.content[0].text);
 		`;
@@ -342,7 +342,7 @@ describe("read tool streaming", () => {
 				}
 			},
 		};
-		const tool = createReadToolDefinition(process.cwd(), { operations: ops });
+		const tool = createReadTool(process.cwd(), { operations: ops });
 		await expect(
 			tool.execute("call", { path: FILE_PATH }, controller.signal, undefined, undefined as never),
 		).rejects.toThrow("Operation aborted");

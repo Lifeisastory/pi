@@ -7,35 +7,36 @@ export {
 	type BashToolOptions,
 	createBashTool,
 	createLocalBashOperations,
-} from "./core/tools/execution/bash.ts";
+} from "./core/tools/bash.ts";
 export {
 	createEditTool,
 	type EditOperations,
 	type EditToolDetails,
 	type EditToolInput,
 	type EditToolOptions,
-} from "./core/tools/execution/edit.ts";
+} from "./core/tools/edit.ts";
+export { withFileMutationQueue } from "./core/tools/file-mutation-queue.ts";
 export {
 	createFindTool,
 	type FindOperations,
 	type FindToolDetails,
 	type FindToolInput,
 	type FindToolOptions,
-} from "./core/tools/execution/find.ts";
+} from "./core/tools/find.ts";
 export {
 	createGrepTool,
 	type GrepOperations,
 	type GrepToolDetails,
 	type GrepToolInput,
 	type GrepToolOptions,
-} from "./core/tools/execution/grep.ts";
+} from "./core/tools/grep.ts";
 export {
 	createLsTool,
 	type LsOperations,
 	type LsToolDetails,
 	type LsToolInput,
 	type LsToolOptions,
-} from "./core/tools/execution/ls.ts";
+} from "./core/tools/ls.ts";
 export {
 	createLocalPowerShellOperations,
 	createPowerShellTool,
@@ -45,21 +46,14 @@ export {
 	type PowerShellToolDetails,
 	type PowerShellToolInput,
 	type PowerShellToolOptions,
-} from "./core/tools/execution/powershell.ts";
+} from "./core/tools/powershell.ts";
 export {
 	createReadTool,
 	type ReadOperations,
 	type ReadToolDetails,
 	type ReadToolInput,
 	type ReadToolOptions,
-} from "./core/tools/execution/read.ts";
-export {
-	createWriteTool,
-	type WriteOperations,
-	type WriteToolInput,
-	type WriteToolOptions,
-} from "./core/tools/execution/write.ts";
-export { withFileMutationQueue } from "./core/tools/file-mutation-queue.ts";
+} from "./core/tools/read.ts";
 export {
 	DEFAULT_MAX_BYTES,
 	DEFAULT_MAX_LINES,
@@ -70,18 +64,24 @@ export {
 	truncateLine,
 	truncateTail,
 } from "./core/tools/truncate.ts";
+export {
+	createWriteTool,
+	type WriteOperations,
+	type WriteToolInput,
+	type WriteToolOptions,
+} from "./core/tools/write.ts";
 
 import type { AgentTool } from "@earendil-works/pi-agent-core";
-import { type BashToolOptions, createBashTool } from "./core/tools/execution/bash.ts";
-import { createEditTool, type EditToolOptions } from "./core/tools/execution/edit.ts";
-import { createFindTool, type FindToolOptions } from "./core/tools/execution/find.ts";
-import { createGrepTool, type GrepToolOptions } from "./core/tools/execution/grep.ts";
-import { createLsTool, type LsToolOptions } from "./core/tools/execution/ls.ts";
-import { createPowerShellTool, type PowerShellToolOptions } from "./core/tools/execution/powershell.ts";
-import { createReadTool, type ReadToolOptions } from "./core/tools/execution/read.ts";
-import { createWriteTool, type WriteToolOptions } from "./core/tools/execution/write.ts";
+import { type BashToolOptions, createBashTool } from "./core/tools/bash.ts";
+import { createEditTool, type EditToolOptions } from "./core/tools/edit.ts";
+import { createFindTool, type FindToolOptions } from "./core/tools/find.ts";
+import { createGrepTool, type GrepToolOptions } from "./core/tools/grep.ts";
+import { createLsTool, type LsToolOptions } from "./core/tools/ls.ts";
+import { createPowerShellTool, type PowerShellToolOptions } from "./core/tools/powershell.ts";
+import { createReadTool, type ReadToolOptions } from "./core/tools/read.ts";
+import { createWriteTool, type WriteToolOptions } from "./core/tools/write.ts";
 
-export type { BuiltInTool, ToolExecutionContext } from "./core/tools/execution/types.ts";
+export type { BuiltInTool, ToolExecutionContext } from "./core/tools/types.ts";
 
 export type Tool = AgentTool<any>;
 const factories = {

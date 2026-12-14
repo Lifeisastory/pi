@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createFindToolDefinition } from "../../../src/core/tools/find.ts";
+import { createFindTool } from "../../../src/core/tools/find.ts";
 
 /**
  * Regression test for https://github.com/earendil-works/pi/issues/12066
@@ -32,7 +32,7 @@ describe("issue #12066 find path globs do not match above the search path", () =
 	}
 
 	async function runFind(searchPath: string, pattern: string): Promise<string[]> {
-		const def = createFindToolDefinition(searchPath);
+		const def = createFindTool(searchPath);
 		const ctx = {} as Parameters<typeof def.execute>[4];
 		const result = await def.execute("call-1", { pattern }, undefined, undefined, ctx);
 		const text = result.content[0]?.type === "text" ? result.content[0].text : "";

@@ -41,9 +41,7 @@ export default defineConfig({
 		projects: [
 			"packages/agent",
 			"packages/ai",
-			"packages/codemode",
 			"packages/coding-agent",
-			"packages/mcp",
 			"packages/schema",
 			"packages/telemetry",
 		],

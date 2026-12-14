@@ -21,11 +21,8 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const WORKSPACE = {
 	"@earendil-works/pi-ai": "packages/ai/src",
 	"@earendil-works/pi-agent-core": "packages/agent/src",
-	"@earendil-works/pi-codemode": "packages/codemode/src",
 	"@earendil-works/pi-telemetry": "packages/telemetry/src",
-	"@earendil-works/pi-mcp": "packages/mcp/src",
 	"@earendil-works/pi-schema": "packages/schema/src",
-	"@earendil-works/pi-tui": "packages/tui/src",
 };
 
 /**
@@ -34,8 +31,9 @@ const WORKSPACE = {
  */
 const BUDGETS = {
 	"packages/coding-agent": {
+		".": { maxFiles: 265, forbid: ["coding-agent/src/cli/", "coding-agent/src/modes/", "extensions/"] },
 		"./coding-session": {
-			maxFiles: 123,
+			maxFiles: 120,
 			forbid: [
 				"packages/tui/src/",
 				"packages/mcp/src/",
@@ -79,25 +77,6 @@ const BUDGETS = {
 				// validator ran by default). TypeBox, an external package, was not counted before.
 				"./utils/validation": { maxFiles: 42, forbid: ["providers/", "api/", "packages/ai/src/index.ts"] },
 			},
-		},
-	},
-	"packages/mcp": {
-		// The config schema's builders load only through ./config-schema: the root imports its types, never its values.
-		// The root's 18 files: the client, its transports and protocol, the config validator, and the tool helpers.
-		".": { maxFiles: 18, forbid: ["packages/schema/src/", "mcp/src/config-schema.ts"] },
-	},
-	"packages/codemode": {
-		// Node and Bun users never load the Cloudflare entry, which imports the `cloudflare:workers` built-in.
-		".": { maxFiles: 12, forbid: ["codemode/src/cloudflare.ts"] },
-		// Runtimes without Node built-ins (Workers, browsers) import these; neither may reach the worker-thread host
-		// or the file-based wasm loader.
-		"./portable": {
-			maxFiles: 8,
-			forbid: ["codemode/src/index.ts", "runtime/host.ts", "runtime/worker.ts", "codemode/src/wasm.ts"],
-		},
-		"./cloudflare": {
-			maxFiles: 9,
-			forbid: ["codemode/src/index.ts", "runtime/host.ts", "runtime/worker.ts", "codemode/src/wasm.ts"],
 		},
 	},
 };

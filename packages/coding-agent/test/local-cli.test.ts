@@ -6,7 +6,7 @@ import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-work
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runLocalCli } from "../src/cli/local.ts";
 import { SessionManager } from "../src/coding-session.ts";
-import { ENV_AGENT_DIR, ENV_SESSION_DIR } from "../src/config.ts";
+import { ENV_AGENT_DIR, ENV_SESSION_DIR, VERSION } from "../src/config.ts";
 import { AuthStorage } from "../src/core/auth-storage.ts";
 import { ModelRuntime } from "../src/core/model-runtime.ts";
 
@@ -139,6 +139,16 @@ describe("local CLI", () => {
 		await expect(cli.run([...cli.modelArgs, "--no-session", "-p", "fail"])).rejects.toThrow("offline failure");
 	});
 
+	it("prints the version and filters the local model list without creating a session", async () => {
+		const cli = setup();
+		await cli.run(["--version"]);
+		expect(cli.chunks.join("")).toBe(`${VERSION}\n`);
+		cli.chunks.length = 0;
+		await cli.run(["--list-models", "--provider", "local-test"]);
+		expect(cli.chunks.join("")).toContain(cli.modelArgs[1]);
+		expect(existsSync(join(cwd, "sessions"))).toBe(false);
+		expect(cli.faux.state.callCount).toBe(0);
+	});
 	it("validates incompatible options and supports help before loading a model", async () => {
 		const cli = setup();
 		await expect(cli.run(["--no-session", "-c"])).rejects.toThrow("Choose only one");

@@ -1,5 +1,3 @@
-import { stripVTControlCharacters } from "node:util";
-import type { TUI } from "@earendil-works/pi-tui";
 import { applyPatch } from "diff";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
@@ -7,26 +5,15 @@ import { dirname, join } from "path";
 import { pathToFileURL } from "url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { executeBashWithOperations } from "../src/core/bash-executor.ts";
-import type { ExtensionToolContext } from "../src/core/extensions/types.ts";
-import {
-	type BashOperations,
-	createBashTool,
-	createBashToolDefinition,
-	createLocalBashOperations,
-} from "../src/core/tools/bash.ts";
-import { createEditToolDefinition } from "../src/core/tools/edit.ts";
+import { type BashOperations, createBashTool, createLocalBashOperations } from "../src/core/tools/bash.ts";
 import {
 	applyEditsToNormalizedContent,
 	applyReplacementsToOriginal,
 	computeEditsDiff,
 	normalizeToLF,
 } from "../src/core/tools/edit-diff.ts";
-import { createFindToolDefinition, type FindOperations } from "../src/core/tools/find.ts";
-import { createGrepToolDefinition } from "../src/core/tools/grep.ts";
-import { createLsToolDefinition } from "../src/core/tools/ls.ts";
-import { createReadToolDefinition } from "../src/core/tools/read.ts";
+import type { FindOperations } from "../src/core/tools/find.ts";
 import { truncateHead } from "../src/core/tools/truncate.ts";
-import { createWriteToolDefinition } from "../src/core/tools/write.ts";
 import {
 	createEditTool,
 	createFindTool,
@@ -35,8 +22,7 @@ import {
 	createReadTool,
 	createWriteTool,
 } from "../src/index.ts";
-import { ToolExecutionComponent } from "../src/modes/interactive/components/tool-execution.ts";
-import { initTheme } from "../src/modes/interactive/theme/theme.ts";
+import type { ToolExecutionContext } from "../src/tools.ts";
 import * as shellModule from "../src/utils/shell.ts";
 
 const readTool = createReadTool(process.cwd());
@@ -243,9 +229,12 @@ describe("Coding Agent Tools", () => {
 				"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAX+XDSwAAAABJRU5ErkJggg==";
 			const testFile = join(testDir, "text-model.png");
 			writeFileSync(testFile, Buffer.from(png1x1Base64, "base64"));
-			const ctx = { cwd: testDir, model: { id: "text-only", input: ["text"] } } as unknown as ExtensionToolContext;
+			const ctx = {
+				cwd: testDir,
+				model: { id: "text-only", provider: "test", input: ["text"] },
+			} satisfies ToolExecutionContext;
 
-			const result = await createReadToolDefinition(testDir).execute(
+			const result = await createReadTool(testDir).execute(
 				"test-call-img-text-model",
 				{ path: testFile },
 				undefined,
@@ -258,23 +247,7 @@ describe("Coding Agent Tools", () => {
 			expect(getTextOutput(result)).toBe("Read image file [image/png]");
 			expect(result.content.some((c) => c.type === "image")).toBe(true);
 
-			// The user still sees the warning, collapsed and expanded.
-			initTheme("dark");
-			const component = new ToolExecutionComponent(
-				"read",
-				"test-call-img-text-model",
-				{ path: testFile },
-				{},
-				createReadToolDefinition(testDir),
-				// SAFETY: ToolExecutionComponent only calls ui.requestRender(), which this stub implements.
-				{ requestRender() {} } as TUI,
-				testDir,
-			);
-			component.updateResult({ ...result, isError: false });
-			const warning = "[text-only does not support images; it saw a placeholder instead]";
-			expect(stripVTControlCharacters(component.render(120).join("\n"))).toContain(warning);
-			component.setExpanded(true);
-			expect(stripVTControlCharacters(component.render(120).join("\n"))).toContain(warning);
+			expect(result.details?.imageUnsupportedByModel).toBe("text-only");
 		});
 
 		it("should read BMP files from disk as PNG image attachments", async () => {
@@ -1394,7 +1367,7 @@ describe("Coding Agent Tools", () => {
 						return results.slice(0, options.limit);
 					},
 				};
-				return createFindToolDefinition(testDir, { operations });
+				return createFindTool(testDir, { operations });
 			};
 
 			const exact = await createTool(["a.txt", "b.txt"]).execute(
@@ -1457,10 +1430,10 @@ describe("Coding Agent Tools", () => {
 describe("tool paths with Unicode spaces", () => {
 	const cjk = "会議\u3000メモ.md";
 	const screenshot = "Screenshot 2024-01-01 at 10.00.00\u202FAM.txt";
-	const readTool = createReadToolDefinition("/");
-	const writeTool = createWriteToolDefinition("/");
-	const editTool = createEditToolDefinition("/");
-	const lsTool = createLsToolDefinition("/");
+	const readTool = createReadTool("/");
+	const writeTool = createWriteTool("/");
+	const editTool = createEditTool("/");
+	const lsTool = createLsTool("/");
 	let testDir: string;
 
 	beforeEach(() => {
@@ -1527,8 +1500,8 @@ describe("tool paths with Unicode spaces", () => {
 		mkdirSync(join(testDir, "my dir"));
 		writeFileSync(join(testDir, "my dir", "a.txt"), "needle");
 		const ctx = fakeCtx(testDir);
-		const grep = createGrepToolDefinition("/");
-		const find = createFindToolDefinition("/");
+		const grep = createGrepTool("/");
+		const find = createFindTool("/");
 		const grepped = await grep.execute(
 			"grep-nbsp",
 			{ pattern: "needle", path: "my\u00A0dir" },
@@ -1550,7 +1523,7 @@ describe("tool paths with Unicode spaces", () => {
 	it("reads through custom operations, asking them about each spelling", async () => {
 		const asked: string[] = [];
 		const plain = join(testDir, "my notes.md");
-		const read = createReadToolDefinition(testDir, {
+		const read = createReadTool(testDir, {
 			operations: {
 				access: async (path) => {
 					asked.push(path);
@@ -1585,13 +1558,7 @@ describe("tool paths with Unicode spaces", () => {
 				if (kind.startsWith("a read-only")) writeFileSync(join(testDir, written), "before: written");
 				prepare();
 				await expect(
-					createEditToolDefinition(testDir).execute(
-						"x",
-						{ path: written, edits },
-						undefined,
-						undefined,
-						fakeCtx(testDir),
-					),
+					createEditTool(testDir).execute("x", { path: written, edits }, undefined, undefined, fakeCtx(testDir)),
 				).rejects.toThrow(`Could not edit file: ${written}.`);
 				expect(readFileSync(join(testDir, sibling), "utf-8")).toBe("before: sibling");
 			});
@@ -1602,13 +1569,13 @@ describe("tool paths with Unicode spaces", () => {
 			writeFileSync(join(testDir, written), "before: written");
 			chmodSync(join(testDir, written), 0o200);
 			await expect(
-				createReadToolDefinition(testDir).execute("x", { path: written }, undefined, undefined, fakeCtx(testDir)),
+				createReadTool(testDir).execute("x", { path: written }, undefined, undefined, fakeCtx(testDir)),
 			).rejects.toThrow(/EACCES/);
 		});
 
 		it("a file custom operations can't reach, for edit", async () => {
 			writeFileSync(join(testDir, sibling), "before: sibling");
-			const edit = createEditToolDefinition(testDir, {
+			const edit = createEditTool(testDir, {
 				operations: {
 					access: async (path) => {
 						if (path === join(testDir, written)) throw new Error("disk offline");
@@ -1627,13 +1594,7 @@ describe("tool paths with Unicode spaces", () => {
 			mkdirSync(join(testDir, written));
 			writeFileSync(join(testDir, sibling), "before: sibling");
 			await expect(
-				createEditToolDefinition(testDir).execute(
-					"x",
-					{ path: written, edits },
-					undefined,
-					undefined,
-					fakeCtx(testDir),
-				),
+				createEditTool(testDir).execute("x", { path: written, edits }, undefined, undefined, fakeCtx(testDir)),
 			).rejects.toThrow();
 			expect(await computeEditsDiff(written, edits, testDir)).toHaveProperty("error");
 			expect(readFileSync(join(testDir, sibling), "utf-8")).toBe("before: sibling");
@@ -1643,25 +1604,16 @@ describe("tool paths with Unicode spaces", () => {
 	// ls, find and grep find their path by the same rule: a dangling link or a denied path named as written wins.
 	describe("a search path named as written wins over other spellings", () => {
 		const searches: [string, (path: string) => Promise<unknown>][] = [
-			[
-				"ls",
-				(path) => createLsToolDefinition(testDir).execute("x", { path }, undefined, undefined, fakeCtx(testDir)),
-			],
+			["ls", (path) => createLsTool(testDir).execute("x", { path }, undefined, undefined, fakeCtx(testDir))],
 			[
 				"find",
 				(path) =>
-					createFindToolDefinition(testDir).execute(
-						"x",
-						{ pattern: "*.txt", path },
-						undefined,
-						undefined,
-						fakeCtx(testDir),
-					),
+					createFindTool(testDir).execute("x", { pattern: "*.txt", path }, undefined, undefined, fakeCtx(testDir)),
 			],
 			[
 				"grep",
 				(path) =>
-					createGrepToolDefinition(testDir).execute(
+					createGrepTool(testDir).execute(
 						"x",
 						{ pattern: "needle", path },
 						undefined,
@@ -1701,7 +1653,7 @@ describe("tool paths with Unicode spaces", () => {
 		writeFileSync(join(testDir, "my dir", "file.md"), "before");
 		const edits = [{ oldText: "before", newText: "after" }];
 		await expect(
-			createEditToolDefinition(testDir).execute(
+			createEditTool(testDir).execute(
 				"x",
 				{ path: "my\u3000dir/file.md", edits },
 				undefined,
@@ -1710,7 +1662,7 @@ describe("tool paths with Unicode spaces", () => {
 			),
 		).rejects.toThrow("ENOTDIR");
 		const writes: string[] = [];
-		const custom = createEditToolDefinition(testDir, {
+		const custom = createEditTool(testDir, {
 			operations: {
 				access: async (path) => {
 					if (path === join(testDir, "meeting\u3000notes.md")) {
@@ -1736,7 +1688,7 @@ describe("tool paths with Unicode spaces", () => {
 				? Object.assign(new Error("missing"), { code: "ENOENT" })
 				: Object.assign(new Error("disk offline"), { code: "EIO" });
 		};
-		const edit = createEditToolDefinition(testDir, {
+		const edit = createEditTool(testDir, {
 			operations: {
 				access: async (path) => check(path),
 				readFile: async () => Buffer.from(""),
@@ -1752,7 +1704,7 @@ describe("tool paths with Unicode spaces", () => {
 				fakeCtx(testDir),
 			),
 		).rejects.toThrow("Could not edit file: meeting notes.md. Error code: EIO.");
-		const grep = createGrepToolDefinition(testDir, { operations: { isDirectory: check } });
+		const grep = createGrepTool(testDir, { operations: { isDirectory: check } });
 		await expect(
 			grep.execute("x", { pattern: "a", path: "meeting\u3000notes.md" }, undefined, undefined, fakeCtx(testDir)),
 		).rejects.toThrow(`Could not check ${join(testDir, "meeting notes.md")}: disk offline`);
@@ -1762,7 +1714,7 @@ describe("tool paths with Unicode spaces", () => {
 	describe("a file URL's spellings round-trip", () => {
 		const edits = [{ oldText: "before", newText: "after" }];
 		const edit = (path: string) =>
-			createEditToolDefinition(testDir).execute("x", { path, edits }, undefined, undefined, fakeCtx(testDir));
+			createEditTool(testDir).execute("x", { path, edits }, undefined, undefined, fakeCtx(testDir));
 
 		for (const [given, wrong] of [
 			["Q%20A\u3000B.md", "Q A\u3000B.md"],
@@ -1796,13 +1748,7 @@ describe("tool paths with Unicode spaces", () => {
 	it("reads a macOS screenshot through a file URL typed with a plain space", async () => {
 		writeFileSync(join(testDir, "10\u202FAM.txt"), "needle");
 		const url = pathToFileURL(join(testDir, "10 AM.txt")).href;
-		const result = await createReadToolDefinition(testDir).execute(
-			"x",
-			{ path: url },
-			undefined,
-			undefined,
-			fakeCtx(testDir),
-		);
+		const result = await createReadTool(testDir).execute("x", { path: url }, undefined, undefined, fakeCtx(testDir));
 		expect(getTextOutput(result)).toBe("needle");
 	});
 
@@ -1827,19 +1773,13 @@ describe("tool paths with Unicode spaces", () => {
 		};
 		const runs = [
 			(signal: AbortSignal) =>
-				createReadToolDefinition(testDir, {
+				createReadTool(testDir, {
 					operations: { access: async (path) => void check(path), readFile: async () => Buffer.from("") },
 				}).execute("x", { path: "file.md" }, signal, undefined, fakeCtx(testDir)),
 			(signal: AbortSignal) =>
-				createLsToolDefinition(testDir, { operations }).execute(
-					"x",
-					{ path: "." },
-					signal,
-					undefined,
-					fakeCtx(testDir),
-				),
+				createLsTool(testDir, { operations }).execute("x", { path: "." }, signal, undefined, fakeCtx(testDir)),
 			(signal: AbortSignal) =>
-				createFindToolDefinition(testDir, { operations }).execute(
+				createFindTool(testDir, { operations }).execute(
 					"x",
 					{ pattern: "*.txt", path: "." },
 					signal,
@@ -1847,7 +1787,7 @@ describe("tool paths with Unicode spaces", () => {
 					fakeCtx(testDir),
 				),
 			(signal: AbortSignal) =>
-				createGrepToolDefinition(testDir, { operations: { isDirectory: check } }).execute(
+				createGrepTool(testDir, { operations: { isDirectory: check } }).execute(
 					"x",
 					{ pattern: "needle", path: "." },
 					signal,
@@ -1871,7 +1811,7 @@ describe("tool paths with Unicode spaces", () => {
 		mkdirSync(other);
 		writeFileSync(join(other, "plan.md"), "before");
 		await expect(
-			createEditToolDefinition(cwd).execute(
+			createEditTool(cwd).execute(
 				"x",
 				{
 					path: "plan.md",
@@ -1887,7 +1827,7 @@ describe("tool paths with Unicode spaces", () => {
 
 	it("names the file a fallback edit changed in its message and patch", async () => {
 		writeFileSync(join(testDir, "meeting notes.md"), "before");
-		const result = await createEditToolDefinition(testDir).execute(
+		const result = await createEditTool(testDir).execute(
 			"x",
 			{
 				path: "meeting\u3000notes.md",
@@ -1918,28 +1858,16 @@ describe("tool paths with Unicode spaces", () => {
 			writeFile: async () => {},
 		};
 		for (const path of ["my dir", "my\u00A0dir"]) {
-			await createReadToolDefinition(testDir, { operations }).execute(
-				"x",
-				{ path },
-				undefined,
-				undefined,
-				fakeCtx(testDir),
-			);
-			await createEditToolDefinition(testDir, { operations }).execute(
+			await createReadTool(testDir, { operations }).execute("x", { path }, undefined, undefined, fakeCtx(testDir));
+			await createEditTool(testDir, { operations }).execute(
 				"x",
 				{ path, edits: [{ oldText: "before", newText: "after" }] },
 				undefined,
 				undefined,
 				fakeCtx(testDir),
 			);
-			await createLsToolDefinition(testDir, { operations }).execute(
-				"x",
-				{ path },
-				undefined,
-				undefined,
-				fakeCtx(testDir),
-			);
-			await createFindToolDefinition(testDir, { operations }).execute(
+			await createLsTool(testDir, { operations }).execute("x", { path }, undefined, undefined, fakeCtx(testDir));
+			await createFindTool(testDir, { operations }).execute(
 				"x",
 				{ pattern: "*", path },
 				undefined,
@@ -1971,7 +1899,7 @@ describe("tool paths with Unicode spaces", () => {
 			[
 				"a",
 				() =>
-					createReadToolDefinition(testDir, { operations }).execute(
+					createReadTool(testDir, { operations }).execute(
 						"x",
 						{ path: "a" },
 						undefined,
@@ -1982,7 +1910,7 @@ describe("tool paths with Unicode spaces", () => {
 			[
 				"a",
 				() =>
-					createEditToolDefinition(testDir, { operations }).execute(
+					createEditTool(testDir, { operations }).execute(
 						"x",
 						{
 							path: "a",
@@ -1996,7 +1924,7 @@ describe("tool paths with Unicode spaces", () => {
 			[
 				".",
 				() =>
-					createLsToolDefinition(testDir, { operations }).execute(
+					createLsTool(testDir, { operations }).execute(
 						"x",
 						{ path: "." },
 						undefined,
@@ -2007,7 +1935,7 @@ describe("tool paths with Unicode spaces", () => {
 			[
 				".",
 				() =>
-					createFindToolDefinition(testDir, { operations }).execute(
+					createFindTool(testDir, { operations }).execute(
 						"x",
 						{ pattern: "*", path: "." },
 						undefined,
@@ -2018,7 +1946,7 @@ describe("tool paths with Unicode spaces", () => {
 			[
 				".",
 				() =>
-					createGrepToolDefinition(testDir, { operations: { isDirectory: check } }).execute(
+					createGrepTool(testDir, { operations: { isDirectory: check } }).execute(
 						"x",
 						{ pattern: "before", path: "." },
 						undefined,
@@ -2037,7 +1965,7 @@ describe("tool paths with Unicode spaces", () => {
 	it("a found spelling's probe answers for the tool: one check per spelling", async () => {
 		const asked: string[] = [];
 		const plain = join(testDir, "my notes.md");
-		const edit = createEditToolDefinition(testDir, {
+		const edit = createEditTool(testDir, {
 			operations: {
 				access: async (path) => {
 					asked.push(path);
@@ -2062,7 +1990,7 @@ describe("tool paths with Unicode spaces", () => {
 
 		it("asks nothing once aborted", async () => {
 			const asked: string[] = [];
-			const edit = createEditToolDefinition(testDir, {
+			const edit = createEditTool(testDir, {
 				operations: {
 					access: async (path) => {
 						asked.push(path);
@@ -2087,7 +2015,7 @@ describe("tool paths with Unicode spaces", () => {
 		it("asks about no further spelling after an abort", async () => {
 			const asked: string[] = [];
 			const controller = new AbortController();
-			const edit = createEditToolDefinition(testDir, {
+			const edit = createEditTool(testDir, {
 				operations: {
 					access: async (path) => {
 						asked.push(path);
@@ -2112,8 +2040,8 @@ describe("tool paths with Unicode spaces", () => {
 	});
 });
 
-function fakeCtx(cwd: string): ExtensionToolContext {
-	return { cwd } as ExtensionToolContext;
+function fakeCtx(cwd: string): ToolExecutionContext {
+	return { cwd };
 }
 
 describe("tool cwd resolution", () => {
@@ -2131,7 +2059,7 @@ describe("tool cwd resolution", () => {
 	it("read uses ctx.cwd when provided", async () => {
 		const testFile = join(testDir, "ctx-cwd-read.txt");
 		writeFileSync(testFile, "hello from ctx.cwd");
-		const tool = createReadToolDefinition("/");
+		const tool = createReadTool("/");
 		const result = await tool.execute(
 			"test-read-ctx-cwd",
 			{ path: "ctx-cwd-read.txt" },
@@ -2144,7 +2072,7 @@ describe("tool cwd resolution", () => {
 	});
 
 	it("write uses ctx.cwd when provided", async () => {
-		const tool = createWriteToolDefinition("/");
+		const tool = createWriteTool("/");
 		await tool.execute(
 			"test-write-ctx-cwd",
 			{ path: "ctx-cwd-write.txt", content: "written via ctx.cwd" },
@@ -2159,7 +2087,7 @@ describe("tool cwd resolution", () => {
 	it("edit uses ctx.cwd when provided", async () => {
 		const testFile = join(testDir, "ctx-cwd-edit.txt");
 		writeFileSync(testFile, "old text");
-		const tool = createEditToolDefinition("/");
+		const tool = createEditTool("/");
 		await tool.execute(
 			"test-edit-ctx-cwd",
 			{ path: "ctx-cwd-edit.txt", edits: [{ oldText: "old text", newText: "new text" }] },
@@ -2174,7 +2102,7 @@ describe("tool cwd resolution", () => {
 	it("grep uses ctx.cwd when provided", async () => {
 		const testFile = join(testDir, "ctx-cwd-grep.txt");
 		writeFileSync(testFile, "match in ctx.cwd");
-		const tool = createGrepToolDefinition("/");
+		const tool = createGrepTool("/");
 		const result = await tool.execute(
 			"test-grep-ctx-cwd",
 			{ pattern: "match" },
@@ -2188,7 +2116,7 @@ describe("tool cwd resolution", () => {
 
 	it("find uses ctx.cwd when provided", async () => {
 		writeFileSync(join(testDir, "ctx-cwd-find.txt"), "find me");
-		const tool = createFindToolDefinition("/");
+		const tool = createFindTool("/");
 		const result = await tool.execute(
 			"test-find-ctx-cwd",
 			{ pattern: "ctx-cwd-find.txt" },
@@ -2202,14 +2130,14 @@ describe("tool cwd resolution", () => {
 
 	it("ls uses ctx.cwd when provided", async () => {
 		writeFileSync(join(testDir, "ctx-cwd-ls.txt"), "list me");
-		const tool = createLsToolDefinition("/");
+		const tool = createLsTool("/");
 		const result = await tool.execute("test-ls-ctx-cwd", {}, undefined, undefined, fakeCtx(testDir));
 		const output = getTextOutput(result);
 		expect(output).toContain("ctx-cwd-ls.txt");
 	});
 
 	it("bash uses ctx.cwd when provided", async () => {
-		const tool = createBashToolDefinition("/", { exposeSessionEnvironment: false });
+		const tool = createBashTool("/", { exposeSessionEnvironment: false });
 		const result = await tool.execute(
 			"test-bash-ctx-cwd",
 			{ command: "pwd" },

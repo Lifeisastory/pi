@@ -122,13 +122,6 @@ export function parseAuthCommand(args: string[]): AuthCommand | undefined {
 export function validateAuthCommandArgs(args: Args, kind: AuthCommandKind): { provider?: string; model?: string } {
 	const provider = args.provider?.trim() || undefined;
 	const model = args.model?.trim() || undefined;
-	if (args.unknownFlags.size > 0) {
-		const option = args.unknownFlags.keys().next().value;
-		throw new AuthCommandError(`Unknown option --${option} for "${getAuthCommandName(kind)}".`);
-	}
-	if (args.apiKey !== undefined || args.messages.length > 0 || args.fileArgs.length > 0) {
-		throw new AuthCommandError("Auth commands only accept --provider and --model");
-	}
 	if (kind === "check") {
 		if (!provider && !model) {
 			throw new AuthCommandError("Auth checks require --provider <provider> or --model <model>");

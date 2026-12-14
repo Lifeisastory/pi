@@ -28,8 +28,8 @@ function transcript(messages: readonly AgentMessage[]) {
 }
 
 describe("CodingSession", () => {
-	it("matches AgentSession on a write, edit, read and reply, then resumes with fresh project instructions", async () => {
-		const harness = await createHarness({ initialActiveToolNames: ["write", "edit", "read"] });
+	it("persists a write, edit, read and reply, then resumes with fresh project instructions", async () => {
+		const harness = createHarness();
 		const cwd = harness.tempDir;
 		const sessionManager = SessionManager.create(cwd, join(cwd, "sessions"));
 		const options = { model: harness.getModel(), streamFn: streamSimple, agentDir: join(cwd, "config") };
@@ -47,16 +47,24 @@ describe("CodingSession", () => {
 			fauxAssistantMessage("verified"),
 		];
 		try {
-			harness.setResponses(responses());
-			await harness.session.prompt(task);
-			expect(readFileSync(join(cwd, path), "utf8")).toBe("after");
+			let history: ReturnType<typeof transcript>;
 			writeFileSync(join(cwd, "AGENTS.md"), "Keep tests local.");
 			const session = createCodingAgent({ ...options, sessionManager });
 			try {
 				expect(session.agent.state.systemPrompt).toContain("Keep tests local.");
 				harness.setResponses(responses());
 				await session.prompt(task);
-				expect(transcript(session.agent.state.messages)).toEqual(transcript(harness.session.messages));
+				history = transcript(session.agent.state.messages);
+				expect(history).toMatchObject([
+					{ role: "user" },
+					{ role: "assistant", content: [{ type: "toolCall", name: "write", id: "w" }] },
+					{ role: "toolResult", name: "write", id: "w", error: false },
+					{ role: "assistant", content: [{ type: "toolCall", name: "edit", id: "e" }] },
+					{ role: "toolResult", name: "edit", id: "e", error: false },
+					{ role: "assistant", content: [{ type: "toolCall", name: "read", id: "r" }] },
+					{ role: "toolResult", name: "read", id: "r", content: [{ type: "text", text: "after" }], error: false },
+					{ role: "assistant", content: [{ type: "text", text: "verified" }] },
+				]);
 				expect(readFileSync(join(cwd, path), "utf8")).toBe("after");
 			} finally {
 				await session.dispose();
@@ -70,7 +78,7 @@ describe("CodingSession", () => {
 			try {
 				expect(resumed.agent.state.systemPrompt).toContain("Use the new project rules.");
 				expect(resumed.agent.state.messages.filter((message) => message.role === "system")).toHaveLength(1);
-				expect(transcript(resumed.agent.state.messages)).toEqual(transcript(harness.session.messages));
+				expect(transcript(resumed.agent.state.messages)).toEqual(history);
 				harness.setResponses([fauxAssistantMessage("continued")]);
 				await resumed.prompt("continue");
 				expect(resumed.sessionManager.buildSessionContext().messages).toHaveLength(10);
@@ -83,7 +91,7 @@ describe("CodingSession", () => {
 	});
 
 	it("aborts a running tool and waits for settlement before disposing resources once", async () => {
-		const harness = await createHarness();
+		const harness = createHarness();
 		const sessionManager = SessionManager.inMemory(harness.tempDir);
 		const cleaned: string[] = [];
 		const unregister = registerSessionResourceCleanup((id) => {

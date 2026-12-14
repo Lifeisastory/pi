@@ -13,13 +13,13 @@ vi.mock("../src/utils/tools-manager.ts", () => ({
 	ensureTool: async () => "rg",
 }));
 
-import type { ExtensionToolContext } from "../src/core/extensions/types.ts";
-import { createGrepToolDefinition } from "../src/core/tools/grep.ts";
+import { createGrepTool } from "../src/core/tools/grep.ts";
+import type { ToolExecutionContext } from "../src/tools.ts";
 
 describe("grep abort before ripgrep starts", () => {
 	it("does not start ripgrep after an abort while it looks up the path's spellings", async () => {
 		const controller = new AbortController();
-		const def = createGrepToolDefinition(tmpdir(), {
+		const def = createGrepTool(tmpdir(), {
 			operations: {
 				isDirectory: async () => {
 					controller.abort();
@@ -30,7 +30,7 @@ describe("grep abort before ripgrep starts", () => {
 		await expect(
 			def.execute("call-1", { pattern: "a", path: "meeting\u3000notes" }, controller.signal, undefined, {
 				cwd: tmpdir(),
-			} as ExtensionToolContext),
+			} as ToolExecutionContext),
 		).rejects.toThrow("Operation aborted");
 		expect(mocks.spawn).not.toHaveBeenCalled();
 	});

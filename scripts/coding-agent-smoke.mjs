@@ -26,22 +26,21 @@ export function smokeTestCodingAgent(directory, runtime = process.execPath) {
 	}
 	try {
 		writeFileSync(entry, `import assert from "node:assert/strict";
-import { createAgentSession, SessionManager, ModelRuntime } from "${codingAgentName}";
-assert.equal(typeof createAgentSession, "function");
+import { createCodingAgent, SessionManager, ModelRuntime } from "${codingAgentName}";
+assert.equal(typeof createCodingAgent, "function");
 assert.equal(typeof SessionManager.inMemory, "function");
 assert.equal(typeof ModelRuntime.create, "function");
 `);
 		execFileSync(runtime, [entry], { cwd: directory, env, stdio: ["inherit", "pipe", "pipe"], timeout: 30_000 });
-		for (const cli of new Set([manifest.bin.pi, "dist/cli.js"])) {
-			const output = execFileSync(runtime, [join(packageDir, cli), "--version"], {
-				cwd: directory,
-				encoding: "utf8",
-				env,
-				stdio: ["inherit", "pipe", "pipe"],
-				timeout: 30_000,
-			});
-			if (output.trim() !== manifest.version) throw new Error(`Unexpected version from ${cli}: ${output}`);
-		}
+		const cli = manifest.bin.pi;
+		const output = execFileSync(runtime, [join(packageDir, cli), "--version"], {
+			cwd: directory,
+			encoding: "utf8",
+			env,
+			stdio: ["inherit", "pipe", "pipe"],
+			timeout: 30_000,
+		});
+		if (output.trim() !== manifest.version) throw new Error(`Unexpected version from ${cli}: ${output}`);
 	} finally {
 		rmSync(entry, { force: true });
 		rmSync(home, { recursive: true, force: true });

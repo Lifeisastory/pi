@@ -21,6 +21,5 @@ projects=$("${vitest[@]:0:2}" list --filesOnly --json | node -e '
 	});
 ')
 npm run test:scripts
-npm run test --workspace packages/tui
 # shellcheck disable=SC2086
 "${vitest[@]}" $projects

@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Breaking Changes
+
+- The Node CLI now uses line-oriented input and the local coding session. The SDK exports `createCodingAgent` and `CodingSession` in place of `createAgentSession` and `AgentSession`. See the README for the supported options and session lifecycle.
+- Removed the TUI, RPC, extension and package APIs, MCP, CodeMode, tool discovery, HTML export, report uploads and standalone Bun binaries. The CLI reads global settings and project instructions. Automatic compaction is pending.
+
 ### Added
 
 - Added the `markdown.showLinkUrls` setting ("Show link URLs" in `/settings`) to print link targets next to clickable links

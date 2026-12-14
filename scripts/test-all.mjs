@@ -1,8 +1,4 @@
-// Runs every test suite of the packages at once: the root vitest run (every package's vitest config as a project, see
-// vitest.config.ts) and, beside it, the node:test suites of the scripts and of pi-tui. One after another they took the
-// sum of their times; side by side the run takes about as long as vitest. Arguments go to vitest. The node:test suites'
-// output is printed after vitest's, each under its name.
-
+// Run Vitest and the Node script tests concurrently, then print the script results.
 import { spawn } from "node:child_process";
 import { join } from "node:path";
 
@@ -10,11 +6,6 @@ const root = join(import.meta.dirname, "..");
 
 const suites = [
 	{ name: "scripts", cwd: root, args: ["--test", "scripts/*.test.mjs", "scripts/*.test.ts"] },
-	{
-		name: "pi-tui",
-		cwd: join(root, "packages/tui"),
-		args: ["--test", "--test-reporter=dot", "--test-reporter-destination=stdout", "test/*.test.ts"],
-	},
 ];
 
 const buffered = suites.map(({ name, cwd, args }) => {

@@ -26,7 +26,7 @@ vi.mock("../src/core/tools/path-utils.ts", async (importOriginal) => ({
 	},
 }));
 
-import { createFindToolDefinition } from "../src/core/tools/find.ts";
+import { createFindTool } from "../src/core/tools/find.ts";
 import type * as pathUtils from "../src/core/tools/path-utils.ts";
 
 describe("find abort before fd starts", () => {
@@ -36,7 +36,7 @@ describe("find abort before fd starts", () => {
 	});
 
 	it("does not start fd after an abort during the .git lookup", async () => {
-		const def = createFindToolDefinition(tmpdir());
+		const def = createFindTool(tmpdir());
 		const ctx = {} as Parameters<typeof def.execute>[4];
 		await expect(def.execute("call-1", { pattern: "*.ts" }, mocks.controller.signal, undefined, ctx)).rejects.toThrow(
 			"Operation aborted",

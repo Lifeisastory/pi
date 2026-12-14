@@ -10,8 +10,8 @@ vi.mock("../src/utils/image-resize.js", () => ({
 }));
 
 import { processFileArguments } from "../src/cli/file-processor.ts";
-import type { ExtensionToolContext } from "../src/core/extensions/types.ts";
-import { createReadTool, createReadToolDefinition } from "../src/core/tools/read.ts";
+import { createReadTool } from "../src/core/tools/read.ts";
+import type { ToolExecutionContext } from "../src/tools.ts";
 import { resizeImage } from "../src/utils/image-resize.ts";
 
 const TINY_PNG_BASE64 =
@@ -70,15 +70,9 @@ describe("image resize callers", () => {
 			contextWindow: 1000,
 			maxTokens: 100,
 		};
-		const ctx = { cwd: testDir, model } as unknown as ExtensionToolContext;
+		const ctx = { cwd: testDir, model } as unknown as ToolExecutionContext;
 
-		await createReadToolDefinition(testDir).execute(
-			"test-read-model-profile",
-			{ path: imagePath },
-			undefined,
-			undefined,
-			ctx,
-		);
+		await createReadTool(testDir).execute("test-read-model-profile", { path: imagePath }, undefined, undefined, ctx);
 
 		expect(resizeImage).toHaveBeenCalledWith(expect.any(Uint8Array), "image/png", resize);
 	});

@@ -1,94 +1,51 @@
-<p align="center">
-  <a href="https://pi.dev">
-    <img alt="Pi logo" src="https://pi.dev/logo-auto.svg" width="128">
-  </a>
-</p>
-<p align="center">
-  <a href="https://discord.com/invite/3cU7Bz4UPx"><img alt="Discord" src="https://img.shields.io/badge/discord-community-5865F2?style=flat-square&logo=discord&logoColor=white" /></a>
-  <a href="https://www.npmjs.com/package/@earendil-works/pi-coding-agent"><img alt="npm" src="https://img.shields.io/npm/v/@earendil-works/pi-coding-agent?style=flat-square&logo=npm&logoColor=white" /></a>
-</p>
+# Pi coding agent
 
-> New issues and PRs from new contributors are closed automatically. Maintainers review closed submissions daily. See [CONTRIBUTING.md](https://github.com/earendil-works/pi/blob/main/CONTRIBUTING.md).
+The `pi` command runs a local coding session. It reads project instructions, searches files with `grep`, `find` and `ls`, edits with `read`, `write` and `edit`, and runs PowerShell on Windows or Bash on other platforms. The shell runs with your permissions. Use a trusted working directory.
 
-# Pi
+## CLI
 
-Pi is a minimal, extensible agent harness that you can make your own.
+For a source checkout, use `./pi-test.sh` or `.\pi-test.ps1` from the repository root in place of `pi`.
 
-Adapt Pi to your workflows, not the other way around. Customize Pi with [extensions](docs/extensions.md), [skills](docs/skills.md), [prompt templates](docs/prompt-templates.md), and [themes](docs/themes.md). Bundle them as [Pi packages](docs/packages.md) and share via npm or git.
-
-Pi ships with powerful defaults but skips features like sub-agents and plan mode. Ask Pi to build what you want, or install a package that does it your way.
-
-Use Pi [interactively](docs/usage.md), automate it in [print or JSON mode](docs/cli.md), control it over [RPC](docs/rpc.md), or build apps with the [Pi TypeScript SDK](docs/sdk.md). See [OpenClaw](https://github.com/OpenClaw/OpenClaw) for a real-world integration.
-
-## Getting started
-
-Install the command-line interface:
-
-```bash
-curl -fsSL https://pi.dev/install.sh | sh
+```sh
+pi auth --help
+pi --list-models
+pi --model provider/id -p "Explain how tests are organized"
+pi --continue
+pi --no-session --shell bash
 ```
 
-On Windows:
+Replace `provider/id` with an available model. Sign in using `pi auth login <provider>` or configure the provider's environment variable. User settings and credentials live under `~/.pi/agent` or `PI_CODING_AGENT_DIR`. The CLI reads global settings and project instructions. It ignores project-level settings.
 
-```shell
-powershell -c "irm https://pi.dev/install.ps1 | iex"
+With no prompt, enter one instruction per line. During a turn, type another line to steer or press Ctrl+C to interrupt. Use `/exit` to quit. Piped lines run in sequence. Replies go to stdout and tool progress goes to stderr. Use `--session file.jsonl` to open or create a specific session. Resume it from its original working directory.
+
+## SDK
+
+The package root exports `createCodingAgent`, `CodingSession`, `SessionManager`, `ModelRuntime`, `AuthStorage`, tools and compaction utilities. The narrower entry points are `./coding-session` and `./tools`.
+
+```ts
+import { createCodingAgent, ModelRuntime, SessionManager } from "@earendil-works/pi-coding-agent";
+
+const runtime = await ModelRuntime.create({ allowModelNetwork: false });
+try {
+    const [model] = await runtime.getAvailable();
+    if (!model) throw new Error("Configure a provider first");
+    const session = createCodingAgent({
+        model,
+        sessionManager: SessionManager.inMemory(process.cwd()),
+        streamFn: (model, context, options) => runtime.streamSimple(model, context, options),
+    });
+    try {
+        await session.prompt("Describe this project");
+        console.log(session.agent.state.messages.at(-1));
+    } finally {
+        await session.dispose();
+    }
+} finally {
+    await runtime.dispose();
+}
 ```
 
-The installer pins all dependencies and updates Pi with `pi update`. Alternatively, install directly with npm, which does not pin transitive dependencies:
-
-```bash
-npm install -g --ignore-scripts @earendil-works/pi-coding-agent
-```
-
-Pi requires Node.js 22.19 or newer. The macOS, Linux, and Windows installers can install it if needed. Pi does not require dependency lifecycle scripts for a normal npm installation.
-
-On macOS and Linux, Nix users can install the latest release with `nix profile add github:earendil-works/pi/stable`. See the [quickstart](docs/quickstart.md#1-install-pi) for updating and pinning releases.
-
-Start Pi in the directory where you want it to work:
-
-```bash
-cd /path/to/project
-pi
-```
-
-For a built-in AI provider, run `/login` inside Pi to connect a subscription or API key. Then give Pi a task.
-
-See the [documentation](docs/index.md) for full setup and usage instructions.
-
-## Share your OSS coding agent sessions
-
-If you use Pi for open source work, please share your coding agent sessions.
-
-Public OSS session data helps improve models, prompts, tools, and evaluations using real development workflows.
-
-For the full explanation, see [this post on X](https://x.com/badlogicgames/status/2037811643774652911).
-
-To publish sessions, use [`badlogic/pi-share-hf`](https://github.com/badlogic/pi-share-hf) using a Hugging Face account and the Hugging Face CLI.
-
-- [Demo video](https://x.com/badlogicgames/status/2041151967695634619) on how to publish Pi sessions
-- Published Pi development sessions: [`badlogicgames/pi-mono` on Hugging Face](https://huggingface.co/datasets/badlogicgames/pi-mono).
-
-## Development
-
-Clone the repository, install its dependencies, and run Pi from source:
-
-```bash
-git clone https://github.com/earendil-works/pi
-cd pi
-npm install --ignore-scripts
-./pi-test.sh
-```
-
-`pi-test.sh` can be called from any directory and preserves the caller's working directory.
-
-Before submitting changes, run:
-
-```bash
-npm run check
-./test.sh
-```
-
-Read [CONTRIBUTING.md](https://github.com/earendil-works/pi/blob/main/CONTRIBUTING.md) before opening an issue or pull request. It defines the contribution gate, issue quality bar, and required checks. Read [AGENTS.md](https://github.com/earendil-works/pi/blob/main/AGENTS.md) for repository-specific implementation, testing, dependency, and release rules.
+Use `session.agent.subscribe` to observe events and the `loop` option to supply Agent hooks. Automatic context compaction is pending. The old `AgentSession` SDK, TUI, RPC, extension loader, MCP and CodeMode APIs have been removed.
 
 ## License
 

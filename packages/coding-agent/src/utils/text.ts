@@ -7,3 +7,7 @@ export function splitBom(content: string): { bom: string; text: string } {
 export function stripBom(content: string): string {
 	return splitBom(content).text;
 }
+
+export function replaceControlCharacters(str: string): string {
+	return str.replace(/[\u0000-\u001f\u007f-\u009f]+/g, " ");
+}

@@ -1,25 +1,22 @@
 import { describe, expect, test } from "vitest";
-import { bashToolSystemPromptContribution, createBashToolDefinition } from "../src/core/tools/bash.ts";
-import { createEditToolDefinition, editToolSystemPromptContribution } from "../src/core/tools/edit.ts";
-import { createFindToolDefinition, findToolSystemPromptContribution } from "../src/core/tools/find.ts";
-import { createGrepToolDefinition, grepToolSystemPromptContribution } from "../src/core/tools/grep.ts";
-import { createLsToolDefinition, lsToolSystemPromptContribution } from "../src/core/tools/ls.ts";
-import {
-	createPowerShellToolDefinition,
-	powershellToolSystemPromptContribution,
-} from "../src/core/tools/powershell.ts";
-import { createReadToolDefinition, readToolSystemPromptContribution } from "../src/core/tools/read.ts";
-import { createWriteToolDefinition, writeToolSystemPromptContribution } from "../src/core/tools/write.ts";
+import { bashToolSystemPromptContribution, createBashTool } from "../src/core/tools/bash.ts";
+import { createEditTool, editToolSystemPromptContribution } from "../src/core/tools/edit.ts";
+import { createFindTool, findToolSystemPromptContribution } from "../src/core/tools/find.ts";
+import { createGrepTool, grepToolSystemPromptContribution } from "../src/core/tools/grep.ts";
+import { createLsTool, lsToolSystemPromptContribution } from "../src/core/tools/ls.ts";
+import { createPowerShellTool, powershellToolSystemPromptContribution } from "../src/core/tools/powershell.ts";
+import { createReadTool, readToolSystemPromptContribution } from "../src/core/tools/read.ts";
+import { createWriteTool, writeToolSystemPromptContribution } from "../src/core/tools/write.ts";
 
 const cases = [
-	["read", readToolSystemPromptContribution, createReadToolDefinition],
-	["bash", bashToolSystemPromptContribution, createBashToolDefinition],
-	["powershell", powershellToolSystemPromptContribution, createPowerShellToolDefinition],
-	["edit", editToolSystemPromptContribution, createEditToolDefinition],
-	["write", writeToolSystemPromptContribution, createWriteToolDefinition],
-	["grep", grepToolSystemPromptContribution, createGrepToolDefinition],
-	["find", findToolSystemPromptContribution, createFindToolDefinition],
-	["ls", lsToolSystemPromptContribution, createLsToolDefinition],
+	["read", readToolSystemPromptContribution, createReadTool],
+	["bash", bashToolSystemPromptContribution, createBashTool],
+	["powershell", powershellToolSystemPromptContribution, createPowerShellTool],
+	["edit", editToolSystemPromptContribution, createEditTool],
+	["write", writeToolSystemPromptContribution, createWriteTool],
+	["grep", grepToolSystemPromptContribution, createGrepTool],
+	["find", findToolSystemPromptContribution, createFindTool],
+	["ls", lsToolSystemPromptContribution, createLsTool],
 ] as const;
 
 describe("built-in tool system prompt contributions", () => {
@@ -34,8 +31,8 @@ describe("built-in tool system prompt contributions", () => {
 	);
 
 	test.each([
-		["bash", createBashToolDefinition],
-		["powershell", createPowerShellToolDefinition],
+		["bash", createBashTool],
+		["powershell", createPowerShellTool],
 	] as const)("keeps %s session-environment guidance conditional", (_name, createDefinition) => {
 		const definition = createDefinition("/workspace", { exposeSessionEnvironment: false });
 

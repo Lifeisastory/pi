@@ -2,14 +2,20 @@ import { createInterface } from "node:readline";
 import type { Readable, Writable } from "node:stream";
 import { parseArgs } from "node:util";
 import { type CodingSession, createCodingAgent, SessionManager } from "../coding-session.ts";
-import { ENV_SESSION_DIR, getAgentDir } from "../config.ts";
+import { ENV_SESSION_DIR, VERSION } from "../config.ts";
+import { applyHttpProxySettings, configureHttpDispatcher, parseHttpIdleTimeoutMs } from "../core/http-dispatcher.ts";
 import { findInitialModel, resolveCliModel } from "../core/model-resolver.ts";
 import { ModelRuntime } from "../core/model-runtime.ts";
-import { SettingsManager } from "../core/settings-manager.ts";
-import { pathsEqual, resolvePath } from "../utils/paths.ts";
+import { loadSettings } from "../core/settings-manager.ts";
+import { normalizePath, pathsEqual, resolvePath } from "../utils/paths.ts";
 import { isValidThinkingLevel } from "./args.ts";
 
-const help = `Usage: pi-local [options] [prompt]
+const help = `Usage: pi [options] [prompt]
+       pi auth --help
+
+  -v, --version               Show the installed version
+      --list-models           List configured models
+      --provider name         Select the provider for --model
 
   -p, --print                 Run one prompt and exit
   -m, --model provider/id     Select a model configured in pi
@@ -110,6 +116,9 @@ export async function runLocalCli(args: string[], io: CliIO, createRuntime = Mod
 		args,
 		allowPositionals: true,
 		options: {
+			version: { type: "boolean", short: "v" },
+			"list-models": { type: "boolean" },
+			provider: { type: "string" },
 			help: { type: "boolean", short: "h" },
 			print: { type: "boolean", short: "p" },
 			model: { type: "string", short: "m" },
@@ -123,6 +132,12 @@ export async function runLocalCli(args: string[], io: CliIO, createRuntime = Mod
 		io.output.write(help);
 		return;
 	}
+	if (values.version) {
+		io.output.write(`${VERSION}\n`);
+		return;
+	}
+	if (values.provider && !values.model && !values["list-models"])
+		throw new Error("Use --provider with --model or --list-models");
 	const prompt = positionals.join(" ").trim();
 	if (values.print && !prompt) throw new Error("Provide a prompt with --print");
 	if ([values.continue, values.session, values["no-session"]].filter(Boolean).length > 1) {
@@ -132,23 +147,33 @@ export async function runLocalCli(args: string[], io: CliIO, createRuntime = Mod
 	if (shell !== undefined && shell !== "bash" && shell !== "powershell") throw new Error("Invalid --shell");
 	const { cwd, signal } = io;
 	signal.throwIfAborted();
-	const dir = process.env[ENV_SESSION_DIR] || undefined;
-	let manager: SessionManager;
-	if (values["no-session"]) manager = SessionManager.inMemory(cwd);
-	else if (values.continue) manager = SessionManager.continueRecent(cwd, dir);
-	else if (values.session) {
-		manager = SessionManager.open(resolvePath(values.session, cwd), dir, cwd);
-		const savedCwd = manager.getHeader()?.cwd;
-		if (savedCwd && !pathsEqual(savedCwd, cwd)) throw new Error(`Resume this session from ${savedCwd}`);
-	} else manager = SessionManager.create(cwd, dir);
-
-	const settings = SettingsManager.create(cwd, getAgentDir(), { projectTrusted: false });
+	const settings = loadSettings();
+	applyHttpProxySettings(settings.httpProxy);
+	configureHttpDispatcher(parseHttpIdleTimeoutMs(settings.httpIdleTimeoutMs));
 	const runtime = await createRuntime({ signal, allowModelNetwork: false });
 	try {
 		signal.throwIfAborted();
+		if (values["list-models"]) {
+			for (const model of await runtime.getAvailable(values.provider, { signal })) {
+				io.output.write(`${model.provider}/${model.id}\n`);
+			}
+			return;
+		}
+		const dir = process.env[ENV_SESSION_DIR] || undefined;
+		let manager: SessionManager;
+		if (values["no-session"]) manager = SessionManager.inMemory(cwd);
+		else if (values.continue) manager = SessionManager.continueRecent(cwd, dir);
+		else if (values.session) {
+			manager = SessionManager.open(resolvePath(values.session, cwd), dir, cwd);
+			const savedCwd = manager.getHeader()?.cwd;
+			if (savedCwd && !pathsEqual(savedCwd, cwd)) throw new Error(`Resume this session from ${savedCwd}`);
+		} else manager = SessionManager.create(cwd, dir);
+
 		const previous = manager.buildSessionContext();
 		const saved = previous.model;
-		const selected = values.model ? resolveCliModel({ cliModel: values.model, modelRuntime: runtime }) : undefined;
+		const selected = values.model
+			? resolveCliModel({ cliProvider: values.provider, cliModel: values.model, modelRuntime: runtime })
+			: undefined;
 		if (selected?.error) throw new Error(selected.error);
 		if (selected?.warning) io.error.write(`${selected.warning}\n`);
 		let model = selected?.model;
@@ -161,8 +186,8 @@ export async function runLocalCli(args: string[], io: CliIO, createRuntime = Mod
 				scopedModels: [],
 				isContinuing: false,
 				modelRuntime: runtime,
-				defaultProvider: settings.getDefaultProvider(),
-				defaultModelId: settings.getDefaultModel(),
+				defaultProvider: settings.defaultProvider,
+				defaultModelId: settings.defaultModel,
 			});
 			model = initial.model;
 		}
@@ -173,9 +198,13 @@ export async function runLocalCli(args: string[], io: CliIO, createRuntime = Mod
 		const thinkingLevel =
 			selected?.thinkingLevel ??
 			(saved && isValidThinkingLevel(previous.thinkingLevel) ? previous.thinkingLevel : undefined) ??
-			settings.getModelThinkingLevel(model.provider, model.id) ??
-			settings.getDefaultThinkingLevel();
-		const retry = settings.getProviderRetrySettings();
+			settings.modelThinkingLevels?.[`${model.provider}/${model.id}`] ??
+			settings.defaultThinkingLevel;
+		const retry = {
+			timeoutMs: settings.retry?.provider?.timeoutMs,
+			maxRetries: settings.retry?.provider?.maxRetries,
+			maxRetryDelayMs: settings.retry?.provider?.maxRetryDelayMs ?? 60000,
+		};
 		const session = createCodingAgent({
 			model,
 			sessionManager: manager,
@@ -183,11 +212,14 @@ export async function runLocalCli(args: string[], io: CliIO, createRuntime = Mod
 			shell,
 			streamFn: (model, context, options) => runtime.streamSimple(model, context, { ...retry, ...options }),
 			tools: {
-				bash: { shellPath: settings.getShellPath(), commandPrefix: settings.getShellCommandPrefix() },
-				read: { autoResizeImages: settings.getImageAutoResize() },
+				bash: {
+					shellPath: settings.shellPath ? normalizePath(settings.shellPath) : undefined,
+					commandPrefix: settings.shellCommandPrefix,
+				},
+				read: { autoResizeImages: settings.images?.autoResize ?? true },
 			},
-			blockImages: settings.getBlockImages(),
-			loop: { transport: settings.getTransport(), maxRetryDelayMs: retry.maxRetryDelayMs },
+			blockImages: settings.images?.blockImages ?? false,
+			loop: { transport: settings.transport ?? "auto", maxRetryDelayMs: retry.maxRetryDelayMs },
 		});
 		const unsubscribe = display(session, io);
 		const abort = () => session.abort();

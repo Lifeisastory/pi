@@ -86,8 +86,9 @@ node ../../node_modules/vitest/dist/cli.js --run test/tools.test.ts test/file-mu
 | P1 | 已完成 | 2026-12-14，移除五个目录中的 5,840 个文件、5 个专用工作流及 1 个专用浏览器测试入口 |
 | P2 | 已完成 | 2026-12-14，八个工具可直接交给 Agent，独立入口不加载扩展或 TUI |
 | P3 | 已完成 | 2026-12-14，新增轻量会话与 readline CLI，用同一离线任务对照新旧会话 |
-| P4 | 下一步 | 核对轻量入口、现有 CLI 和 SDK 的使用范围，确认删除清单后再清理扩展与界面 |
-| P5–P8 | 待执行 | 按顺序推进 |
+| P4 | 已完成 | 2026-12-14，切换 CLI 与 SDK，删除旧会话、界面、扩展及对应工作区 |
+| P5 | 下一步 | 确认要保留的模型协议与登录方式，再裁剪模型和认证 |
+| P6–P8 | 待执行 | 按顺序推进 |
 
 ### P0 与 P1 对照
 
@@ -160,3 +161,15 @@ node ../../node_modules/vitest/dist/cli.js --run test/suite/coding-session.test.
 ```
 
 P3 重跑 P0 基线，Agent 核心 81 项通过，Coding Agent 242 项通过、8 项失败、8 项跳过，失败项与 P2 相同。上述定向测试与基线共享 `test/session-manager/build-context.test.ts`，不累计计数。已通过 `npm run check`、`git diff --check`、新入口帮助、原入口帮助与版本检查，并从 Node 直接导入 `./coding-session` 完成离线读文件任务。未运行完整构建、全量测试或真实模型请求。
+
+### P4 切换主入口并清理外围功能
+
+- `src/cli.ts` 作为 `pi` 和源码启动脚本的共同入口，发布时指向 `dist/cli.js`。P3 的启动命令继续有效。保留 `auth` 子命令、`--version` 和 `--list-models`。全局设置只读取模型、思考级别、请求、图片和 Shell 等相关字段。登录不再自动添加 MCP 服务。
+- SDK 主入口改为 `createCodingAgent()`，使用方式见 [CLI 与 SDK 说明](../packages/coding-agent/README.md)。旧版 `createAgentSession()`、扩展 API 和 RPC 入口已移除。工具实现从 `core/tools/execution/` 移回 `core/tools/`，保留 8 种工具、Agent 钩子、项目指令、JSONL、压缩与分支摘要代码。自动压缩接入仍属 P6。
+- 删除 `packages/{tui,mcp,codemode}` 和专用示例、测试、打包脚本及 CI。移除交互渲染、快捷键、主题、插件管理、工具发现、HTML 导出、报告上传和 Bun 入口。保留模型配置 Schema 生成器。其余历史文档与开发辅助脚本留给 P7，例如 `scripts/session-transcripts.ts --analyze` 仍依赖旧版 CLI 的 JSON 输出和工具白名单。
+- 按 `scripts/check-entry-graphs.mjs` 的静态值导入统计，CLI 可达的工作区源文件从 529 个降至 277 个，SDK 主入口从 531 个降至 265 个。`./coding-session` 和 `./tools` 分别为 120 和 32 个。运行时安装锁含 109 个包。
+- 回归测试直接核对写入、编辑、读取的工具调用 ID、文件内容、结果与恢复的消息。图片测试检查返回的图片及模型不支持图片的标记。已删除的界面折叠、展开渲染和登录时写 MCP 配置的断言不再执行。
+
+在 Windows 上，Agent 核心 81 项通过。Coding Agent 32 个定向测试文件共 503 项通过、8 项失败、8 项跳过。失败仍为 P3 已记录的 8 项，其中 6 项与文件或目录权限有关，另两项涉及 grep 正则中的 Windows 路径和 Git Bash 工作目录格式。打包入口的两个模拟安装测试通过。源码 SDK 通过 Faux Provider 完成读取文件并回复的离线验证。
+
+已验证 `npm run check`、`npm ci --dry-run --ignore-scripts`、模型 Schema 再生成、`git diff --check` 及源码 CLI 帮助和版本。未运行完整构建、全量测试或真实模型请求。
