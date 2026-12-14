@@ -84,8 +84,9 @@ node ../../node_modules/vitest/dist/cli.js --run test/tools.test.ts test/file-mu
 | --- | --- | --- |
 | P0 | 已完成 | 2026-12-14，在 Windows、Node.js 26.15.0、npm 10.8.3 上建立基线 |
 | P1 | 已完成 | 2026-12-14，移除五个目录中的 5,840 个文件、5 个专用工作流及 1 个专用浏览器测试入口 |
-| P2 | 下一步 | 先以 `write` 工具验证执行和渲染分离，再处理其他工具及 `read` 的图片依赖 |
-| P3–P8 | 待执行 | 按顺序推进 |
+| P2 | 已完成 | 2026-12-14，八个工具可直接交给 Agent，独立入口不加载扩展或 TUI |
+| P3 | 下一步 | 用 `createLocalTools()` 组装轻量会话，先用模拟任务对照现有入口 |
+| P4–P8 | 待执行 | 按顺序推进 |
 
 ### P0 与 P1 对照
 
@@ -111,3 +112,21 @@ node --test scripts/check-pinned-deps.test.mjs scripts/sync-versions.test.mjs sc
 ```
 
 未运行完整构建、全量测试、真实模型请求或远程 CI。P1 保留 Agent Loop 和工具运行时代码。历史文档及旧注释的清理归入 P7。
+
+### P2 工具执行入口
+
+- 在 `packages/coding-agent/src/core/tools/execution/` 中实现八个 `AgentTool`。从 `@earendil-works/pi-coding-agent/tools` 导入 `createLocalTools(cwd)` 可取得六个文件与搜索工具及一个 Shell。Windows 默认使用 PowerShell，其他平台使用 Bash，第三个参数可指定 Shell。`createAllTools(cwd)` 同时提供两种 Shell。
+- 保留现有 SDK 和 TUI 使用的 `create*ToolDefinition` 适配器。工具执行只返回内容和结构化结果，界面订阅事件并渲染。图片转 PNG 与终端注册已拆开，Agent Loop 和旧 CLI 的默认工具未改动。
+- `scripts/check-entry-graphs.mjs` 检查 `./tools` 的运行时导入。将请求头格式化改为从 `pi-ai/utils/identity` 导入后，可达的工作区源码从 106 个文件降到 32 个。检查会阻止工具引入扩展、TUI、渲染器和整个 `pi-ai` 入口。
+
+在与 P1 相同的 Windows 环境重跑基线。Agent 核心 81 项通过。Coding Agent 242 项通过、8 项失败、8 项跳过。两项原有失败已修复。路径中的普通文件会阻止工具尝试另一种空格拼写，避免误改其他文件。编辑时选定的符号链接若缺少目标，会报告原路径的访问错误。
+
+其余 8 项均在 P1 已失败，涉及 Windows 文件与目录权限、grep 正则中的反斜杠和 Git Bash 工作目录格式。未改动原有测试断言。
+
+另有 17 个测试文件、131 项定向用例通过，覆盖独立执行、提示词、参数约束、取消、图片转换、输出和渲染。新增的 `test/tool-execution-only.test.ts` 用 Faux Provider 驱动 Agent 顺序完成 `write → edit → read`，核对事件、实际文件及回传给模型的内容。可在 `packages/coding-agent` 目录运行以下命令复现。
+
+```sh
+node ../../node_modules/vitest/dist/cli.js --run test/tool-execution-only.test.ts
+```
+
+已验证 `npm run check`、`git diff --check`、从源码导入 `./tools` 并读取文件，以及原 CLI 的 `--no-env --version` 和 `--no-env --help`。未运行完整构建、全量测试或真实模型请求。

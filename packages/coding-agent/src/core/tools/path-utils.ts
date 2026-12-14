@@ -1,5 +1,6 @@
-import { constants, lstatSync } from "node:fs";
-import { access, lstat } from "node:fs/promises";
+import { constants, lstatSync, type Stats } from "node:fs";
+import { access, lstat, stat } from "node:fs/promises";
+import { dirname } from "node:path";
 import { normalizePath, resolvePath } from "../../utils/paths.ts";
 
 export async function pathExists(filePath: string): Promise<boolean> {
@@ -163,13 +164,37 @@ export function isAbsence(error: unknown): boolean {
 	return typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT";
 }
 
+// Windows can report ENOENT when an ancestor is a file. Trying a different spelling in that
+// case could edit another file. Check the nearest existing ancestor before allowing fallback.
+async function checkWindowsAncestors(absolutePath: string, cause: unknown): Promise<void> {
+	let parent = dirname(absolutePath);
+	while (true) {
+		let info: Stats;
+		try {
+			info = await stat(parent);
+		} catch (error) {
+			if (!isAbsence(error)) throw error;
+			const next = dirname(parent);
+			if (next === parent) return;
+			parent = next;
+			continue;
+		}
+		if (info.isDirectory()) return;
+		throw Object.assign(new Error(`ENOTDIR: not a directory, '${parent}'`, { cause }), { code: "ENOTDIR" });
+	}
+}
+
 /**
  * A probe of the local file system: whether an entry is there by `lstat`, so a folder or a dangling link named as
  * written wins over another spelling and the tool then reports why it can't use it.
  */
-export async function localEntry(absolutePath: string): Promise<"entry"> {
-	await lstat(absolutePath);
-	return "entry";
+export async function localEntry(absolutePath: string): Promise<"entry" | "link"> {
+	try {
+		return (await lstat(absolutePath)).isSymbolicLink() ? "link" : "entry";
+	} catch (error) {
+		if (process.platform === "win32" && isAbsence(error)) await checkWindowsAncestors(absolutePath, error);
+		throw error;
+	}
 }
 
 /**
@@ -214,6 +239,11 @@ export async function findFile(
 	if (lookup.kind === "missing") return { kind: "failed", candidate: lookup.candidate, error: lookup.absence };
 	if (lookup.kind === "found" && lookup.answer === "accessible") return { kind: "ok", candidate: lookup.candidate };
 	try {
+		// On Windows access() can succeed on a dangling link. Check its target only after
+		// selecting the spelling, so a missing target never triggers a second lookup.
+		if (process.platform === "win32" && lookup.kind === "found" && lookup.answer === "link") {
+			await stat(lookup.candidate.absolutePath);
+		}
 		await access(lookup.candidate.absolutePath);
 		return { kind: "ok", candidate: lookup.candidate };
 	} catch (error) {

@@ -33,6 +33,19 @@ const WORKSPACE = {
  * graph it is allowed to reach.
  */
 const BUDGETS = {
+	"packages/coding-agent": {
+		"./tools": {
+			maxFiles: 32,
+			forbid: [
+				"packages/tui/src/",
+				"packages/ai/src/index.ts",
+				"coding-agent/src/modes/",
+				"extensions/",
+				"tools/renderers/",
+				"tool-definition-wrapper.ts",
+			],
+		},
+	},
 	"packages/schema": {
 		// The format checks (vendored from TypeBox, about 40 KB) load only through ./formats.
 		".": { maxFiles: 10, forbid: ["schema/src/formats/"] },
