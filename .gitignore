@@ -4,10 +4,6 @@ dist/
 *.log
 .DS_Store
 *.tsbuildinfo
-# packages/*/node_modules/
-packages/*/dist/
-packages/*/dist-chrome/
-packages/*/dist-firefox/
 packages/ai/src/providers/data/
 packages/ai/src/providers/.model-generation-*/
 *.cpuprofile
@@ -29,7 +25,6 @@ packages/ai/src/providers/.model-generation-*/
 coverage/
 .nyc_output/
 .pi_config/
-tui-debug.log
 compaction-results/
 .opencode/
 syntax.jsonl
@@ -42,5 +37,6 @@ plans/
 .pi/hf-sessions/
 .pi/hf-sessions-backup/
 .pi/settings.json
+.pi/git/
+.pi/npm/
 collect.sh
-packages/agent/docs/extensions/pi-server-artifact/index.md

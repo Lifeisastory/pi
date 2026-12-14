@@ -77,7 +77,7 @@
 node ../../node_modules/vitest/dist/cli.js --run test/agent-loop.test.ts test/agent.test.ts
 
 # packages/coding-agent
-node ../../node_modules/vitest/dist/cli.js --run test/tools.test.ts test/file-mutation-queue.test.ts test/powershell-tool.test.ts test/session-manager/file-operations.test.ts test/session-manager/build-context.test.ts test/compaction.test.ts test/session-manager/linear-history.test.ts test/suite/auto-compaction.test.ts
+node ../../node_modules/vitest/dist/cli.js --run test/tools.test.ts test/file-mutation-queue.test.ts test/powershell-tool.test.ts test/session-manager/file-operations.test.ts test/session-manager/build-context.test.ts test/compaction.test.ts test/session-manager/linear-history.test.ts test/suite/auto-compaction.test.ts test/windows-shell-config.test.ts
 ```
 
 | 阶段 | 状态 | 记录 |
@@ -89,8 +89,8 @@ node ../../node_modules/vitest/dist/cli.js --run test/tools.test.ts test/file-mu
 | P4 | 已完成 | 2026-12-14，切换 CLI 与 SDK，删除旧会话、界面、扩展及对应工作区 |
 | P5 | 已完成 | 2026-12-14，精简为三种聊天协议和 API Key 认证，保留自定义端点、图片输入和离线测试 |
 | P6 | 已完成 | 2026-12-14，采用线性 v3 会话，接入自动压缩，验证长任务恢复 |
-| P7 | 下一步 | 收尾工程配置、文档与安装验证 |
-| P8 | 待执行 | 定制代码任务循环 |
+| P7 | 已完成 | 2026-12-14，清理上游发布与协作配置、开发脚本及文档，通过干净安装和核心回归 |
+| P8 | 下一步 | 先通过会话钩子定制代码任务循环，再评估调度改动 |
 
 ### P0 与 P1 对照
 
@@ -194,3 +194,13 @@ Windows 上定向离线测试通过 1,448 项，跳过 7 项。其中 AI 通过 
 - [离线长任务测试](../packages/coding-agent/test/suite/auto-compaction.test.ts) 覆盖写入、压缩、继续编辑、重新打开会话和读取验证，以及连续压缩、摘要失败、中断和恢复时的用量估算。CLI 测试另覆盖禁用压缩和自定义提示词。
 
 Windows 上定向测试通过 546 项，其中 Agent 81 项、Coding Agent 465 项，另有 3 项权限或符号链接测试跳过。会话文件写入失败测试改用创建冲突，避免依赖 Windows 目录权限位。未重跑 P4 其余 7 项 Windows 相关失败。已通过 `npm run check`、`npm run check:model-data`、`npm ci --dry-run --ignore-scripts` 和 `git diff --check`。未运行完整构建、全量测试或真实模型请求。
+
+### P7 工程配置与干净安装
+
+- 以 P6 提交 `7989c9ec7` 为基线。复现 `test/tools.test.ts` 的 7 项 Windows 失败。Windows 下用文件系统调用模拟 5 项权限拒绝，POSIX 继续使用真实权限位。grep 按字面量匹配参数，Git Bash 使用 `pwd -W` 返回 Windows 路径。未改动工具实现。
+- PowerShell 启动器的 `--no-env` 补齐 DeepSeek，退出时恢复调用方环境变量。Bash 和 PowerShell 的提示写入标准错误，便于读取 JSON。用临时配置目录和假密钥验证三种内置提供商的认证检查。该选项不屏蔽配置文件中的凭据。
+- 移除 117 个跟踪文件。根目录 `scripts/` 从 65 个文件降到 20 个。清理 npm 发布与预览、远程目录发布、Nix、历史会话分析和迁移、失效样例、上游贡献者门禁及项目内提示词和 Skills。保留源码运行、本地构建、模型生成、校验和有效测试。重新整理 [开发指南](../CONTRIBUTING.md)、[核心文档](../packages/coding-agent/docs/index.md) 和 [循环说明](../packages/coding-agent/docs/how-pi-works.md)。
+- 五个工作区都标记为私有，依赖检查按 `packages/*` 扫描五个包，排除嵌套安装锁。SDK 主入口依赖上限收紧到 150 个工作区文件，轻量会话入口禁止加载生成的模型目录。CI 针对 `dev` 和 `main`，保留生产依赖审计。提交钩子继续检查锁文件和源码，格式化后不再自动暂存文件。
+- 从根开发依赖移除 `pnpm` 和 `yaml`，从 AI 开发依赖移除 `canvas`。根锁的 packages 条目从 304 降到 269，保留的依赖版本和完整性哈希均未变动。运行时安装锁仍为 33 个包。Windows 干净安装从 212 个包降到 177 个。安装仍有间接依赖 `node-domexception@1.0.0` 的弃用提示。
+- 在仓库外用 `npm ci --ignore-scripts` 安装，重新运行 `npm run hydrate:model-data` 和 `npm run check:model-data`。验证 57 个模型、CLI 帮助、版本和模型列表。通过 `npm run check`、模型配置 Schema 再生成、工作流 YAML 解析、Shell 语法、文档链接和 `git diff --check`。
+- Windows 定向回归按用例去重后共 790 项通过、10 项跳过、0 项失败。工程脚本 18 项、Agent 81 项、AI 27 项、Coding Agent 664 项通过。Git Bash 传参测试增加从 PATH 查找非默认安装位置，单独复测后多覆盖 6 项。其余跳过项与平台、权限和符号链接有关。未运行完整构建、全量测试、真实模型请求或远程 CI。

@@ -1,6 +1,7 @@
 {
 	"name": "@earendil-works/pi-schema",
 	"version": "1.10.0",
+	"private": true,
 	"description": "JSON Schema validation without eval: drafts 2020-12 and 7, compiled into plain closures",
 	"type": "module",
 	"main": "./dist/index.js",
@@ -28,8 +29,7 @@
 		"clean": "node ../../scripts/package-files.mjs clean dist",
 		"build": "tsc -p tsconfig.build.json",
 		"test": "vitest --run",
-		"bench": "node --expose-gc test/bench/all.ts",
-		"prepublishOnly": "npm run clean && npm run build"
+		"bench": "node --expose-gc test/bench/all.ts"
 	},
 	"keywords": [
 		"json-schema",

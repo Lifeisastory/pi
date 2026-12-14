@@ -1,7 +1,8 @@
 import { applyPatch } from "diff";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "fs";
+import * as fsPromises from "fs/promises";
 import { tmpdir } from "os";
-import { dirname, join } from "path";
+import { dirname, join, normalize } from "path";
 import { pathToFileURL } from "url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { executeBashWithOperations } from "../src/core/bash-executor.ts";
@@ -24,6 +25,29 @@ import {
 } from "../src/index.ts";
 import type { ToolExecutionContext } from "../src/tools.ts";
 import * as shellModule from "../src/utils/shell.ts";
+
+// Windows chmod only controls the read-only attribute. Inject a denial at the
+// filesystem boundary there, while testing real mode bits on POSIX.
+vi.mock("fs/promises", async (importOriginal) => ({ ...(await importOriginal<typeof fsPromises>()) }));
+
+function restrictAccess(path: string, mode: number) {
+	if (process.platform !== "win32") {
+		chmodSync(path, mode);
+		return;
+	}
+	const denied = Object.assign(new Error(`EACCES: permission denied, '${path}'`), { code: "EACCES" });
+	if (mode === 0) {
+		vi.spyOn(fsPromises, "lstat").mockImplementationOnce(async (candidate) => {
+			expect(dirname(String(candidate))).toBe(path);
+			throw denied;
+		});
+	} else {
+		vi.spyOn(fsPromises, "access").mockImplementationOnce(async (candidate) => {
+			expect(candidate).toBe(path);
+			throw denied;
+		});
+	}
+}
 
 const readTool = createReadTool(process.cwd());
 const writeTool = createWriteTool(process.cwd());
@@ -466,7 +490,7 @@ describe("Coding Agent Tools", () => {
 		it("should include EACCES for read-only files", async () => {
 			const testFile = join(testDir, "edit-readonly.txt");
 			writeFileSync(testFile, "hello\n");
-			chmodSync(testFile, 0o444);
+			restrictAccess(testFile, 0o444);
 
 			await expect(
 				editTool.execute("test-call-14", {
@@ -505,7 +529,7 @@ describe("Coding Agent Tools", () => {
 		it("should include EACCES in diff preview for unreadable files", async () => {
 			const unreadableFile = join(testDir, "unreadable-preview.txt");
 			writeFileSync(unreadableFile, "hello\n");
-			chmodSync(unreadableFile, 0o222);
+			restrictAccess(unreadableFile, 0o222);
 
 			const result = await computeEditsDiff(unreadableFile, [{ oldText: "hello", newText: "world" }], testDir);
 
@@ -1227,6 +1251,7 @@ describe("Coding Agent Tools", () => {
 
 			const result = await grepTool.execute("test-call-grep-injection", {
 				pattern: `--pre=${payload}`,
+				literal: true,
 				path: testDir,
 			});
 
@@ -1441,6 +1466,7 @@ describe("tool paths with Unicode spaces", () => {
 	});
 
 	afterEach(() => {
+		vi.restoreAllMocks();
 		rmSync(testDir, { recursive: true, force: true });
 	});
 
@@ -1567,7 +1593,7 @@ describe("tool paths with Unicode spaces", () => {
 		it("an unreadable file, for read", async () => {
 			writeFileSync(join(testDir, sibling), "before: sibling");
 			writeFileSync(join(testDir, written), "before: written");
-			chmodSync(join(testDir, written), 0o200);
+			restrictAccess(join(testDir, written), 0o200);
 			await expect(
 				createReadTool(testDir).execute("x", { path: written }, undefined, undefined, fakeCtx(testDir)),
 			).rejects.toThrow(/EACCES/);
@@ -1637,7 +1663,7 @@ describe("tool paths with Unicode spaces", () => {
 				mkdirSync(join(testDir, "my\u3000dir"));
 				mkdirSync(join(testDir, "my dir", "sub"), { recursive: true });
 				writeFileSync(join(testDir, "my dir", "sub", "needle.txt"), "needle");
-				chmodSync(join(testDir, "my\u3000dir"), 0);
+				restrictAccess(join(testDir, "my\u3000dir"), 0);
 				try {
 					await expect(search("my\u3000dir/sub")).rejects.toThrow(/EACCES/);
 				} finally {
@@ -2140,13 +2166,13 @@ describe("tool cwd resolution", () => {
 		const tool = createBashTool("/", { exposeSessionEnvironment: false });
 		const result = await tool.execute(
 			"test-bash-ctx-cwd",
-			{ command: "pwd" },
+			{ command: process.platform === "win32" ? "pwd -W" : "pwd" },
 			undefined,
 			undefined,
 			fakeCtx(testDir),
 		);
 		const output = getTextOutput(result);
-		expect(output).toContain(testDir);
+		expect(normalize(output.trim())).toContain(testDir);
 	});
 });
 

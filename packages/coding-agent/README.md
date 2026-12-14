@@ -2,6 +2,8 @@
 
 The `pi` command runs a local coding session. It reads project instructions, searches files with `grep`, `find` and `ls`, edits with `read`, `write` and `edit`, and runs PowerShell on Windows or Bash on other platforms. The shell runs with your permissions. Use a trusted working directory.
 
+See the [documentation index](docs/index.md) for settings, session storage and the agent loop.
+
 ## CLI
 
 For a source checkout, use `./pi-test.sh` or `.\pi-test.ps1` from the repository root in place of `pi`.

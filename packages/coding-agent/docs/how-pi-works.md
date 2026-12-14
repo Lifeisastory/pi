@@ -1,49 +1,33 @@
-# How Pi Works
+# The coding agent loop
 
-Pi coordinates model requests, tool execution, context assembly, and session storage. A session is Pi's record of a conversation, including messages, tool calls and results, model changes, compactions, and other events.
+The [CLI](../src/cli/local.ts) selects the model, credentials, working directory and session. [createCodingAgent](../src/coding-session.ts) restores history, builds the system prompt, creates the local tools and connects the [Agent](../../agent/src/agent.ts) to a streaming model function.
 
-Messages and events in a session form a tree. Each path through that tree is a branch. The branch ending at the current entry is the active branch and supplies the history for the next model request.
+## One task
 
-## Agent loop
+For a request to fix a failing test, the [loop](../../agent/src/agent-loop.ts) might run these turns.
 
-A submitted message is added to the active branch. Pi builds a model request from the system prompt, active branch, available tools, and model settings, then sends it through the selected provider.
+| Turn | Assistant output | Result added to the conversation |
+| --- | --- | --- |
+| 1 | Calls `grep` and `read` | Matching lines and file contents |
+| 2 | Calls `edit` | The applied change or a tool error |
+| 3 | Calls the shell to run the test | Command output and status |
+| 4 | Explains the fix | Final text |
 
-The provider streams an assistant response, which can contain text and tool calls. Pi records the response, executes each tool call, and records the results. That completes one turn. If tool results or queued messages require another model request, Pi starts another turn. Otherwise, the run ends.
+The model chooses the calls. The default loop does not require these stages or enforce verification. The repeated choice of an action based on earlier observations resembles ReAct. No particular text format for reasoning is required.
 
-Steering messages enter after the current assistant turn. Follow-up messages enter after the agent has finished its pending work. Aborting stops the current run and returns queued messages to the editor.
+## Where to customize behavior
 
-## Context
+Pass hooks through the `loop` option of [createCodingAgent](../README.md#sdk).
 
-The active branch supplies conversation history. Pi converts its session entries into model-compatible user, assistant, and tool-result messages.
+| Hook | Timing and use |
+| --- | --- |
+| `prepareRequest` | Runs before each conversational request, after the coding session checks for [compaction](compaction.md). It can change context, model or thinking level. |
+| `transformContext` | Transforms messages before conversion for the provider. |
+| `beforeToolCall` | Receives validated arguments. It can block a call before execution. |
+| `afterToolCall` | Inspects or changes a result before the loop finalizes it. |
+| `finishTurn` | Runs after the assistant and tool results. It can end the run or request another turn. |
+| `prepareNextTurn` | Runs only when another turn has already been scheduled. It can supply the next context and messages. |
 
-Pi builds the system prompt from its base instructions and discovered context files. The request also carries tool definitions and skill descriptions.
+Tool results normally cause a follow-up request. Steering can add input while a task is running. The loop checks queued follow-ups when it would otherwise stop. An explicit continuation guarantees one next request on a normal turn. It does not add another request when one is already scheduled. An error or cancellation ends the run.
 
-Full skill instructions are loaded on demand. Extensions can add instructions or transform context.
-
-Prompt templates expand editor input before it becomes a user message. Selected files, images, pasted text, and shell output can become message content.
-
-## Sessions
-
-Persistent sessions are JSONL files. Each tree entry has an ID and refers to its parent. The current entry identifies the active branch.
-
-Continuing from an earlier entry creates another branch in the same file. Forking and cloning copy selected history into a new session file.
-
-Model context is reconstructed from the active branch. Compaction inserts a summary entry that replaces older messages in subsequent model requests. The original entries remain in the session tree.
-
-## Interfaces
-
-Interactive mode renders session and agent events in the terminal. Print mode runs a prompt and writes the final response. JSON mode writes agent events as JSONL.
-
-RPC mode accepts JSONL commands on stdin and writes responses and events to stdout. The TypeScript SDK creates and controls agent sessions in process.
-
-All interfaces use the same agent and session mechanisms.
-
-## Extensions and resources
-
-Extensions are TypeScript modules loaded into the Pi process. Their factory functions register tools, commands, shortcuts, providers, event handlers, renderers, and terminal UI.
-
-Skills provide on-demand instructions and supporting files. Prompt templates provide reusable message text. Themes provide terminal colors. Pi packages distribute these resources through npm or git.
-
-## Trust and permissions
-
-Pi resolves project trust before loading project settings and resources. After the trust decision and project-resource loading, Pi loads context files. Enabled tools use the operating-system permissions of the Pi process. Extensions execute inside that process.
+The session records completed user, assistant and tool-result messages as [JSONL](session-format.md). For experiments, start with the [offline coding session tests](../test/suite/coding-session.test.ts) and [loop tests](../../agent/test/agent-loop.test.ts).

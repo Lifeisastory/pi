@@ -12,9 +12,11 @@ foreach ($arg in $args) {
 	}
 }
 
+$savedEnv = @{}
 if ($noEnv) {
 	$envVarsToUnset = @(
 		"ANTHROPIC_API_KEY",
+		"DEEPSEEK_API_KEY",
 		"ANTHROPIC_OAUTH_TOKEN",
 		"OPENAI_API_KEY",
 		"GEMINI_API_KEY",
@@ -52,17 +54,26 @@ if ($noEnv) {
 	)
 
 	foreach ($name in $envVarsToUnset) {
+		if (Test-Path -LiteralPath "Env:$name") {
+			$savedEnv[$name] = [Environment]::GetEnvironmentVariable($name)
+		}
 		Remove-Item -Path "Env:$name" -ErrorAction SilentlyContinue
 	}
 
-	Write-Host "Running without API keys..."
+	[Console]::Error.WriteLine("Ignoring built-in provider keys from the environment.")
 }
 
-# --import takes a module specifier, so pass the resolver as a file URL (Windows paths are not specifiers).
-$resolverUrl = ([System.Uri](Join-Path $scriptDir "packages/coding-agent/src/experimental/source-resolver.ts")).AbsoluteUri
-$cliPath = Join-Path $scriptDir "packages/coding-agent/src/cli.ts"
-& node --import $resolverUrl $cliPath @forwardArgs
-$exitCode = $LASTEXITCODE
+try {
+	# --import takes a module specifier, so pass the resolver as a file URL.
+	$resolverUrl = ([System.Uri](Join-Path $scriptDir "packages/coding-agent/src/experimental/source-resolver.ts")).AbsoluteUri
+	$cliPath = Join-Path $scriptDir "packages/coding-agent/src/cli.ts"
+	& node --import $resolverUrl $cliPath @forwardArgs
+	$exitCode = $LASTEXITCODE
+} finally {
+	foreach ($name in $savedEnv.Keys) {
+		[Environment]::SetEnvironmentVariable($name, $savedEnv[$name])
+	}
+}
 if ($exitCode -ne 0) {
 	exit $exitCode
 }

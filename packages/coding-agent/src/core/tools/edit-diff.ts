@@ -702,7 +702,6 @@ export function accessErrorText(error: unknown): string {
 
 /**
  * Compute the diff for one or more edit operations without applying them.
- * Used for preview rendering in the TUI before the tool executes.
  */
 export async function computeEditsDiff(
 	path: string,

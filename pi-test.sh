@@ -77,7 +77,7 @@ if [[ "$NO_ENV" == "true" ]]; then
   unset XIAOMI_TOKEN_PLAN_AMS_API_KEY
   unset XIAOMI_TOKEN_PLAN_SGP_API_KEY
   unset ZAI_CODING_CN_API_KEY
-  echo "Running without API keys..."
+  echo "Ignoring built-in provider keys from the environment." >&2
 fi
 
 # --import takes a module specifier, so pass the resolver as a file URL (raw paths break on #, ?, %).

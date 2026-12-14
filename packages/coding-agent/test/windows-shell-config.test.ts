@@ -2,6 +2,7 @@ import type * as ChildProcess from "node:child_process";
 import type * as Fs from "node:fs";
 import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { win32 } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createLocalShellOperations } from "../src/core/tools/bash.ts";
 import { getShellConfig, SHELL_COMMAND_ENV_VAR, type ShellConfig } from "../src/utils/shell.ts";
@@ -74,7 +75,17 @@ describe("Windows bash command transport", () => {
 		expect(getShellConfig("/usr/bin/bash")).toEqual({ shell: "/usr/bin/bash", args: ["-c"] });
 	});
 
-	const hostBash = hostPlatform === "win32" ? `${process.env.ProgramFiles}\\Git\\bin\\bash.exe` : "/bin/bash";
+	// Git for Windows may be installed outside Program Files. Avoid the WSL launcher on PATH.
+	const hostBash =
+		hostPlatform === "win32"
+			? ([
+					`${process.env.ProgramFiles}\\Git\\bin\\bash.exe`,
+					...(process.env.PATH ?? "")
+						.split(";")
+						.filter((dir) => /[\\/]Git[\\/](bin|cmd)[\\/]?$/i.test(dir))
+						.map((dir) => win32.join(dir, "..", "bin", "bash.exe")),
+				].find((file) => existsSync(file)) ?? "")
+			: "/bin/bash";
 
 	async function runCommand(
 		command: string,

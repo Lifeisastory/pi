@@ -31,10 +31,11 @@ const WORKSPACE = {
  */
 const BUDGETS = {
 	"packages/coding-agent": {
-		".": { maxFiles: 265, forbid: ["coding-agent/src/cli/", "coding-agent/src/modes/", "extensions/"] },
+		".": { maxFiles: 150, forbid: ["coding-agent/src/cli/", "coding-agent/src/modes/", "extensions/"] },
 		"./coding-session": {
 			maxFiles: 120,
 			forbid: [
+				"models.generated.ts",
 				"packages/tui/src/",
 				"packages/mcp/src/",
 				"packages/codemode/src/",
@@ -119,7 +120,7 @@ function walk(entryFile) {
 	return seen;
 }
 
-/** `./dist/harness/context.js` in the exports map is `src/harness/context.ts` on disk. */
+/** `./dist/coding-session.js` in the exports map is `src/coding-session.ts` on disk. */
 function sourceFor(pkgDir, distPath) {
 	const rel = distPath.replace(/^\.\/dist\//, "").replace(/\.js$/, ".ts");
 	const file = resolve(ROOT, pkgDir, "src", rel);

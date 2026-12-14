@@ -9,10 +9,22 @@ Use Node.js 22.19 or newer. From the repository root, install dependencies, load
 ```sh
 npm ci --ignore-scripts
 npm run hydrate:model-data
+npm run check:model-data
 npm run --silent local --workspace packages/coding-agent -- --help
 ```
 
 After [configuring an API key](packages/coding-agent/README.md#models-and-api-keys), start a session with `./pi-test.sh` or `.\pi-test.ps1` on Windows. See the [CLI and SDK guide](packages/coding-agent/README.md) for examples.
+
+The source launchers use the current directory as the project. You can run them by absolute path from another checkout. The `--no-env` launcher option ignores the three built-in providers' API keys from the environment. Pi can still read `auth.json` and `models.json`. For an isolated configuration, point `PI_CODING_AGENT_DIR` at an empty directory.
+
+For offline tool tests, put `rg` (ripgrep) and `fd` on `PATH`. On Windows, also include Git Bash for the Bash tests. `PI_OFFLINE=1` disables automatic tool downloads. It does not disable model requests.
+
+## Follow a coding task
+
+1. [Set a default model and project instructions](packages/coding-agent/docs/configuration.md).
+2. Start a task with `./pi-test.sh -p "Find the tests for the edit tool"` or use `.\pi-test.ps1` on Windows. A real prompt uses the configured model and may incur charges.
+3. [Resume the session](packages/coding-agent/docs/sessions.md) with `--continue`. Long tasks use [automatic compaction](packages/coding-agent/docs/compaction.md).
+4. To customize the loop, start with [the request and tool lifecycle](packages/coding-agent/docs/how-pi-works.md) and the [Agent hooks](packages/agent/README.md#request-preparation-and-turn-finalization).
 
 ## Source layout
 
@@ -24,8 +36,8 @@ After [configuring an API key](packages/coding-agent/README.md#models-and-api-ke
 | [schema](packages/schema) | Schema construction and validation |
 | [telemetry](packages/telemetry) | Tracing interfaces |
 
-Run `npm run check` for formatting, dependency, type and entry point checks. Read the [refactoring plan](_DOCS/REFACTOR-PLAN.md) for the migration status and targeted offline tests.
+The five npm workspaces are private to this fork. Follow the [development guide](CONTRIBUTING.md) to check dependencies, run targeted tests and verify source changes. Read the [refactoring plan](_DOCS/REFACTOR-PLAN.md) for the migration status and targeted offline tests.
 
 ## License
 
-MIT
+[MIT](LICENSE)

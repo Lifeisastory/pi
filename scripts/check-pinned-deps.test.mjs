@@ -19,20 +19,20 @@ async function check(t, manifest) {
 test("rejects internal and external registry dependency ranges in every direct dependency section", async (t) => {
 	const result = await check(t, {
 		dependencies: {
-			"@earendil-works/pi-codemode": "^1.2.0",
+			"@earendil-works/pi-agent-core": "^1.2.0",
 			"@earendil-works/pi-schema": "~1.2.0",
 			external: "^1.0.0",
 		},
 		devDependencies: { "@earendil-works/pi-ai": "1.x" },
-		optionalDependencies: { "@earendil-works/pi-tui": "*" },
+		optionalDependencies: { "@earendil-works/pi-telemetry": "*" },
 	});
 	assert.equal(result.status, 1);
 	for (const dependency of [
-		"dependencies.@earendil-works/pi-codemode",
+		"dependencies.@earendil-works/pi-agent-core",
 		"dependencies.@earendil-works/pi-schema",
 		"dependencies.external",
 		"devDependencies.@earendil-works/pi-ai",
-		"optionalDependencies.@earendil-works/pi-tui",
+		"optionalDependencies.@earendil-works/pi-telemetry",
 	]) {
 		assert.ok(result.stderr.includes(`${dependency} must be pinned`), result.stderr);
 	}
@@ -41,7 +41,7 @@ test("rejects internal and external registry dependency ranges in every direct d
 test("accepts exact internal and external versions, exact registry aliases, and non-registry specifiers", async (t) => {
 	const result = await check(t, {
 		dependencies: {
-			"@earendil-works/pi-codemode": "1.2.0",
+			"@earendil-works/pi-agent-core": "1.2.0",
 			"@earendil-works/pi-schema": "1.2.0",
 			external: "1.0.0",
 			alias: "npm:@earendil-works/pi-ai@1.1.0",
@@ -49,7 +49,7 @@ test("accepts exact internal and external versions, exact registry aliases, and 
 			workspace: "workspace:*",
 		},
 		devDependencies: { "@earendil-works/pi-ai": "1.2.0" },
-		optionalDependencies: { "@earendil-works/pi-tui": "1.2.0-rc.1" },
+		optionalDependencies: { "@earendil-works/pi-telemetry": "1.2.0-rc.1" },
 	});
 	assert.equal(result.status, 0, result.stderr);
 });

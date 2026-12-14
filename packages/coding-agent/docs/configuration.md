@@ -1,47 +1,42 @@
 # Configuration
 
-Pi supports user-level and project configuration. User-level configuration lives in the agent directory, which defaults to `~/.pi/agent`. Project configuration lives in `.pi` under the working directory and loads after [project trust](security.md#understand-project-trust) is granted. The only exception is `sessionDir`, which Pi reads before resolving trust so it can locate sessions.
+The CLI looks for files in `~/.pi/agent`. Set `PI_CODING_AGENT_DIR` to use another directory. The CLI reads global settings only. Project instructions are loaded separately.
 
-In interactive mode, use `/settings` to change common preferences. For other options, ask Pi to update the configuration or edit the relevant files directly. Run `/reload` after manually changing settings, keybindings, instructions, or resources.
+| File | Purpose |
+| --- | --- |
+| `settings.json` | Model selection, custom prompt, tool and request options |
+| [`models.json`](models-configuration.md) | Compatible endpoints and model overrides |
+| `auth.json` | API keys saved with `pi auth login` |
+| [`sessions/`](sessions.md) | Session histories grouped by working directory |
 
-## Agent directory
+## Example settings.json
 
-The agent directory is shown as `<agent-dir>` below. Set its location with the `PI_CODING_AGENT_DIR` environment variable or the SDK's [`agentDir`](sdk.md) option.
+```json
+{
+  "defaultProvider": "deepseek",
+  "defaultModel": "deepseek-flash",
+  "customPrompt": "Inspect existing conventions and run the relevant tests after edits.",
+  "images": { "autoResize": true, "blockImages": false },
+  "compaction": { "enabled": true }
+}
+```
 
-| Path | Responsibility |
-|---|---|
-| `<agent-dir>/settings.json` | User-level [settings](settings.md), including preferences, defaults, resource paths, and Pi package declarations. |
-| `<agent-dir>/keybindings.json` | Custom terminal UI and application [keybindings](keybindings.md). |
-| `<agent-dir>/mcp.json` | [MCP servers](mcp.md) available in every project. |
-| `<agent-dir>/models.json` | [Compatible endpoints, models, and model overrides](models.md#configure-a-compatible-endpoint). |
-| `<agent-dir>/auth.json` | Saved API keys and OAuth credentials. |
-| `<agent-dir>/AGENTS.override.md`, `AGENTS.md`, `AGENTS.MD`, `CLAUDE.md`, or `CLAUDE.MD` | User instructions applied across working directories. |
-| `<agent-dir>/SYSTEM.md` | Replaces Pi’s default system prompt. |
-| `<agent-dir>/APPEND_SYSTEM.md` | Adds instructions to Pi’s system prompt. |
-| `<agent-dir>/extensions/` | User [extensions](extensions.md). |
-| `<agent-dir>/skills/` | User [skills](skills.md) and supporting files. |
-| `<agent-dir>/prompts/` | User [prompt templates](prompt-templates.md) exposed as slash commands. |
-| `<agent-dir>/themes/` | User [theme](themes.md) files. |
+Use `pi --list-models` to see models available with your current credentials. An explicit `--model provider/id` takes priority over a restored model and the global default. If the saved model is unavailable, specify another with `--model`.
 
-## Project `.pi` directory
+The CLI uses an explicit thinking level from the selected model argument first, then a saved level, then `modelThinkingLevels["provider/id"]` or `defaultThinkingLevel`. The model can limit the available levels. For token budgets see [automatic compaction](compaction.md).
 
-| Path | Responsibility |
-|---|---|
-| `.pi/settings.json` | Project-level [settings](settings.md), resource paths, and Pi package declarations. |
-| `.pi/mcp.json` | Project [MCP servers](mcp.md). |
-| `.pi/SYSTEM.md` | Replaces the system prompt for the project. |
-| `.pi/APPEND_SYSTEM.md` | Adds project-specific instructions to the system prompt. |
-| `.pi/extensions/` | Project extensions. |
-| `.pi/skills/` | Project skills and supporting files. |
-| `.pi/prompts/` | Project prompt templates exposed as slash commands. |
-| `.pi/themes/` | Project theme files. |
+## Project instructions
 
-For `SYSTEM.md` and `APPEND_SYSTEM.md`, the trusted project file takes precedence over the corresponding agent-directory file. Files with the same name are not combined.
+Pi reads instructions from the agent directory, then from ancestors down to the working directory. In each directory the first available file wins, in this order.
 
-## Context files
+1. `AGENTS.override.md`
+2. `AGENTS.md` or `AGENTS.MD`
+3. `CLAUDE.md` or `CLAUDE.MD`
 
-Context files are separate from project `.pi` configuration. Pi loads them from the agent directory, the working directory, and its parent directories. A context file applies whenever Pi runs in its directory or anywhere below it.
+A custom prompt replaces the default preamble. Tool guidelines and project instructions still apply. Resuming a session reloads these instructions. Review them before using a new checkout.
 
-An `AGENTS.override.md` replaces `AGENTS.md` or `CLAUDE.md` only in the same directory. It does not suppress context files from the agent directory or other directories.
+## Tools and storage
 
-Context-file discovery does not require project trust.
+The default shell is PowerShell on Windows and Bash elsewhere. Use `--shell bash` or `--shell powershell` to select one. The `shellPath` and `shellCommandPrefix` settings configure Bash. The CLI passes `retry.provider` options to the model runtime.
+
+Set `PI_CODING_AGENT_SESSION_DIR` to store sessions in a different location. Set `PI_OFFLINE=1` to prevent tool downloads. It does not disable provider requests. The [source launchers](../../../README.md#run-from-source) also support `--no-env`.

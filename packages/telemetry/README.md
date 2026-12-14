@@ -37,9 +37,7 @@ Applications can use the in-memory reference or provide an adapter for OpenTelem
 
 ## Installation
 
-```bash
-npm install @earendil-works/pi-telemetry
-```
+Use the [workspace setup](../../README.md#run-from-source) to work with this fork.
 
 ## Telemetry Concepts
 
@@ -500,15 +498,13 @@ Package ownership is intentionally split:
 
 - `@earendil-works/pi-telemetry` owns the vendor-neutral contract, no-op and in-memory reference contexts, schema utilities, and adapter conformance suite;
 - `@earendil-works/pi-ai` accepts a parent `TelemetrySpan` through `telemetry` in provider request options and exports `AI_TELEMETRY_SCHEMA` from its root and `./models` entry points;
-- `@earendil-works/pi-durable` exports `DURABLE_TELEMETRY_SCHEMA` for short task-handler and submission spans, events, and metrics;
 - `@earendil-works/pi-agent-core` retains its existing agent-loop and session instrumentation and schemas.
 
 ```typescript
 import { AI_TELEMETRY_SCHEMA } from '@earendil-works/pi-ai/models';
-import { DURABLE_TELEMETRY_SCHEMA } from '@earendil-works/pi-durable';
 ```
 
-The AI and Durable schemas use pi-owned `pi.ai.*` and `pi.durable.*` names. Adapters may translate them to backend conventions without changing the emitted pi vocabulary.
+The AI schema uses `pi.ai.*` names. Adapters may translate them to backend conventions without changing the emitted pi vocabulary.
 
 ## Security and Portability
 
@@ -592,18 +588,7 @@ The package does not use `AsyncLocalStorage` or another runtime-specific ambient
 
 ## Development
 
-From this package directory:
-
-```bash
-npm test
-npm run build
-```
-
-Repository-wide type checking, formatting, linting, and smoke checks run with:
-
-```bash
-npm run check
-```
+See the [workspace guide](../../CONTRIBUTING.md) for setup and checks.
 
 ## License
 

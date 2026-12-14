@@ -19,6 +19,6 @@
 			"typebox": ["./node_modules/typebox"]
 		}
 	},
-	"include": ["scripts/model-catalog-protocol.ts", "scripts/model-catalog-protocol.test.ts", "packages/*/src/**/*", "packages/*/test/**/*", "packages/ai/catalog/**/*"],
+	"include": ["packages/*/src/**/*", "packages/*/test/**/*", "packages/ai/catalog/**/*"],
 	"exclude": ["**/dist/**"]
 }

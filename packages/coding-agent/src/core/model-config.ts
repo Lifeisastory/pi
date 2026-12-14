@@ -122,13 +122,6 @@ export const ModelsConfigSchema = Type.Object({
 	...ModelsConfigProperties,
 });
 
-/** Entry schemas rendered into docs/models-configuration.md. */
-export const ModelsJsonSchemas = {
-	provider: ProviderConfigSchema,
-	model: ModelDefinitionSchema,
-	modelOverride: ModelOverrideSchema,
-};
-
 const validateModelsConfig = Compile(ModelsConfigSchema);
 
 export type ModelsJsonModel = Static<typeof ModelDefinitionSchema>;

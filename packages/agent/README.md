@@ -4,9 +4,7 @@ Stateful agent with tool execution and event streaming. Built on `@earendil-work
 
 ## Installation
 
-```bash
-npm install @earendil-works/pi-agent-core
-```
+Use the [workspace setup](../../README.md#run-from-source) to work with this fork.
 
 ## Quick Start
 
@@ -237,8 +235,8 @@ const agent = new Agent({
   // Pass your app's attribution, or null to send none.
   identity: { attribution: { name: "my-app", url: "https://my-app.example" } },
 
-  // Dynamic API key resolution (for expiring OAuth tokens)
-  getApiKey: async (provider) => refreshToken(),
+  // Optional API key resolver
+  getApiKey: async (provider) => lookupApiKey(provider),
 
   // Tool execution mode: "parallel" (default) or "sequential"
   toolExecution: "parallel",
@@ -339,7 +337,7 @@ await agent.continue();
 ### State Management
 
 ```typescript
-agent.state.model = getModel("openai", "gpt-4o");
+agent.state.model = model;
 agent.state.thinkingLevel = "medium";
 agent.state.tools = [myTool];
 agent.toolExecution = "sequential";
@@ -510,10 +508,6 @@ Thrown errors are caught by the agent and reported to the LLM as tool errors wit
 
 Return `terminate: true` from `execute()`, a blocked `beforeToolCall`, or `afterToolCall` to hint that the agent should stop after the current tool batch. This only takes effect when every finalized tool result in the batch is terminating. The hint is runtime-only; emitted `toolResult` transcript messages remain standard LLM tool results.
 
-### MCP and Codemode
-
-`@earendil-works/pi-mcp` connects to MCP servers and `@earendil-works/pi-codemode` runs model-written JavaScript that calls tools. [examples/mcp-codemode](examples/mcp-codemode) wraps both as `AgentTool`s: one tool per MCP tool, and a `codemode` tool whose scripts call the agent's tools through `runToolCall()`, so `beforeToolCall` and `afterToolCall` apply to those calls too.
-
 ## Proxy Usage
 
 For browser apps that proxy through a backend:
@@ -544,7 +538,7 @@ const context: AgentContext = {
 };
 
 const config: AgentLoopConfig = {
-  model: getModel("openai", "gpt-4o"),
+  model,
   convertToLlm: (msgs) => msgs.filter(m => ["user", "assistant", "toolResult"].includes(m.role)),
   toolExecution: "parallel",  // overridden by per-tool executionMode if set
   beforeToolCall: async ({ toolCall, args, context }) => undefined,

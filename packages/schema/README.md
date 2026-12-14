@@ -13,9 +13,7 @@ dependencies.
 
 ## Installation
 
-```bash
-npm install @earendil-works/pi-schema
-```
+Use the [workspace setup](../../README.md#run-from-source) to work with this fork.
 
 ## Usage
 

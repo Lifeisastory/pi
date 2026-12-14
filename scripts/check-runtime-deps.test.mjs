@@ -78,7 +78,7 @@ test("allows imported JSON assets outside the TypeScript include pattern", async
 	assert.equal(result.status, 0, result.stderr);
 });
 
-test("permits dev-only dependencies in sources excluded from the published build", async (t) => {
+test("permits dev-only dependencies in sources excluded from the build", async (t) => {
 	const result = await check(t, { devDependencies: { server: "1.0.0" } }, "", {
 		"packages/example/tsconfig.build.json": JSON.stringify({ include: ["src/**/*.ts"], exclude: ["src/experimental"] }),
 		"packages/example/src/experimental/server.ts": 'import "server";',
@@ -99,12 +99,18 @@ for (const statement of ['export * from "./experimental/server";', 'import type 
 	});
 }
 
-test("ignores tests, declarations, and private packages", async (t) => {
+test("ignores tests, declarations, and nested manifests", async (t) => {
 	const result = await check(t, {}, "", {
 		"packages/example/test/test.ts": 'import "test-only";',
 		"packages/example/src/index.d.ts": 'import "declaration-only";',
-		"packages/private/package.json": JSON.stringify({ name: "private", private: true }),
-		"packages/private/src/index.ts": 'import "private-only";',
+		"packages/example/install-lock/package.json": JSON.stringify({ name: "nested" }),
+		"packages/example/install-lock/src/index.ts": 'import "nested-only";',
 	});
 	assert.equal(result.status, 0, result.stderr);
+});
+
+test("checks runtime imports of private workspaces", async (t) => {
+	const result = await check(t, { private: true }, 'import "undeclared";');
+	assert.equal(result.status, 1);
+	assert.match(result.stderr, /undeclared is not declared/);
 });
