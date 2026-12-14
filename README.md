@@ -1,6 +1,6 @@
 # Pi code agent
 
-This fork of [Pi](https://github.com/earendil-works/pi) focuses on editing and verifying code in a local working directory. The CLI supports single prompts, line-oriented interaction, interruptions, automatic context compaction, and JSONL session recovery. It can run shell commands and write files with your user's permissions. Use a trusted checkout or an isolated environment.
+This fork of [Pi](https://github.com/earendil-works/pi) focuses on editing and verifying code in a local working directory. The CLI supports an [interactive terminal](packages/coding-agent/docs/terminal.md), plain text, single prompts, automatic context compaction and JSONL session recovery. It can run shell commands and write files with your user's permissions. Use a trusted checkout or an isolated environment.
 
 ## Run from source
 
@@ -13,7 +13,7 @@ npm run check:model-data
 npm run --silent local --workspace packages/coding-agent -- --help
 ```
 
-After [configuring an API key](packages/coding-agent/README.md#models-and-api-keys), start a session with `./pi-test.sh` or `.\pi-test.ps1` on Windows. See the [CLI and SDK guide](packages/coding-agent/README.md) for examples.
+After [configuring an API key](packages/coding-agent/README.md#models-and-api-keys), start a session with `./pi-test.sh` or `.\pi-test.ps1` on Windows. Enter `/help` for commands, use `@README.md` to attach a file, and open `/diff` to inspect local changes. Use `--plain` for a line prompt. See the [CLI and SDK guide](packages/coding-agent/README.md) for examples.
 
 The source launchers use the current directory as the project. You can run them by absolute path from another checkout. The `--no-env` launcher option ignores the three built-in providers' API keys from the environment. Pi can still read `auth.json` and `models.json`. For an isolated configuration, point `PI_CODING_AGENT_DIR` at an empty directory.
 
@@ -30,7 +30,7 @@ For offline tool tests, put `rg` (ripgrep) and `fd` on `PATH`. On Windows, also 
 
 | Package | Responsibility |
 | --- | --- |
-| [coding-agent](packages/coding-agent) | CLI, local tools, project instructions, linear sessions and automatic compaction |
+| [coding-agent](packages/coding-agent) | Terminal UI, plain CLI, local tools, project instructions, linear sessions and compaction |
 | [agent](packages/agent) | Model and tool loop, event stream, cancellation and hooks |
 | [ai](packages/ai) | Models, providers, authentication and streaming |
 | [schema](packages/schema) | Schema construction and validation |

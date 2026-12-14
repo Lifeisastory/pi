@@ -2,6 +2,8 @@
 
 基线为 `73180a22a`。在 `dev` 上分阶段实施，`main` 用于跟踪上游。每阶段记录验证结果，先确保本地编程任务可以稳定运行，再定制 Agent Loop。
 
+当前版本在 P7 的五个工作区基础上，通过固定版本的 `@earendil-works/pi-tui@1.10.0` 提供[轻量终端界面](../packages/coding-agent/docs/terminal.md)。在 PowerShell 运行 `.\pi-test.ps1`，输入 `/help` 查看命令。界面订阅 Agent 事件，沿用轻量会话、工具和压缩逻辑。P4 移除的旧交互模式和插件宿主未恢复。下文各阶段的包数量和依赖统计为当时的记录。
+
 ## 目标与边界
 
 第一版提供 Node.js 命令行交互和单次运行。用户给出编程任务后，模型能搜索源码、读取文件、精确编辑、执行验证、根据错误继续修复，并在结束时报告变更和验证结果。用户可以中断任务、补充指令和恢复会话。
@@ -150,7 +152,7 @@ npm.cmd run --silent local --workspace packages/coding-agent -- -p "说明这个
 npm.cmd run --silent local --workspace packages/coding-agent -- --continue
 ```
 
-可用 `--model provider/id` 选择模型，`--shell bash` 或 `--shell powershell` 切换 Shell，`--session 路径` 打开或创建 JSONL 会话，`--no-session` 仅在内存中保留消息。交互时输入一行即可补充指令，按 Ctrl+C 中断当前任务，输入 `/exit` 退出。模型文本写入标准输出，工具进度和错误写入标准错误。
+可用 `--model provider/id` 选择模型，`--shell bash` 或 `--shell powershell` 切换 Shell，`--session 路径` 打开或创建 JSONL 会话，`--no-session` 仅在内存中保留消息。在交互终端中输入文本即可补充指令，按 Ctrl+C 中断当前任务，输入 `/exit` 退出。用 `--plain` 切换到逐行模式。逐行模式和单次任务将模型文本写入标准输出，将工具进度和错误写入标准错误。
 
 - `src/coding-session.ts` 导出 `createCodingAgent()` 和 `CodingSession`。调用方提供模型和流式请求函数，可通过 `loop` 注入钩子。轻量会话使用现有 Agent 调度逻辑，在工具取消后阻止后续请求，结束时等待工具和事件处理完成，再释放会话资源。
 - `src/cli/local.ts` 复用模型、凭据和用户级设置。新入口不自动信任项目级设置。`src/core/project-context.ts` 为两个入口读取项目指令。恢复时保留对话、工具结果和模型选择，按当前项目指令与可用工具重新生成系统提示词。

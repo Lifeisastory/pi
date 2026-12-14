@@ -1,7 +1,8 @@
 import { createInterface } from "node:readline";
 import type { Readable, Writable } from "node:stream";
 import { parseArgs } from "node:util";
-import { type CodingSession, createCodingAgent, SessionManager } from "../coding-session.ts";
+import type { TuiAltScreen } from "@earendil-works/pi-tui";
+import { type CodingAgentOptions, type CodingSession, createCodingAgent, SessionManager } from "../coding-session.ts";
 import { ENV_SESSION_DIR, VERSION } from "../config.ts";
 import { applyHttpProxySettings, configureHttpDispatcher, parseHttpIdleTimeoutMs } from "../core/http-dispatcher.ts";
 import { findInitialModel, resolveCliModel } from "../core/model-resolver.ts";
@@ -9,6 +10,7 @@ import { ModelRuntime } from "../core/model-runtime.ts";
 import { loadSettings } from "../core/settings-manager.ts";
 import { normalizePath, pathsEqual, resolvePath } from "../utils/paths.ts";
 import { isValidThinkingLevel } from "./args.ts";
+import { runTui } from "./tui/index.ts";
 
 const help = `Usage: pi [options] [prompt]
        pi auth --help
@@ -23,10 +25,11 @@ const help = `Usage: pi [options] [prompt]
       --session file.jsonl    Open or create a session file
       --no-session            Keep the conversation in memory
       --shell bash|powershell Override the platform shell
+      --plain                 Use line-oriented input instead of the terminal UI
   -h, --help                  Show this help
 
-Without a prompt, enter one instruction per line. During a turn, type to steer or press Ctrl+C to interrupt.
-Use /exit to leave. Tools can edit files and execute local commands.
+In a terminal, use /help for commands and @file to attach text. Shift+Enter or Ctrl+J adds a line.
+During a turn, type to steer or press Ctrl+C to interrupt. Use /exit to leave. Tools can edit files and execute local commands.
 `;
 
 interface CliIO {
@@ -34,6 +37,7 @@ interface CliIO {
 	output: Writable;
 	error: Writable;
 	terminal: boolean;
+	screen?: () => TuiAltScreen;
 	signal: AbortSignal;
 	cwd: string;
 }
@@ -121,6 +125,7 @@ export async function runLocalCli(args: string[], io: CliIO, createRuntime = Mod
 			provider: { type: "string" },
 			help: { type: "boolean", short: "h" },
 			print: { type: "boolean", short: "p" },
+			plain: { type: "boolean" },
 			model: { type: "string", short: "m" },
 			continue: { type: "boolean", short: "c" },
 			session: { type: "string" },
@@ -205,7 +210,7 @@ export async function runLocalCli(args: string[], io: CliIO, createRuntime = Mod
 			maxRetries: settings.retry?.provider?.maxRetries,
 			maxRetryDelayMs: settings.retry?.provider?.maxRetryDelayMs ?? 60000,
 		};
-		const session = createCodingAgent({
+		const options: CodingAgentOptions = {
 			model,
 			sessionManager: manager,
 			customPrompt: settings.customPrompt,
@@ -222,7 +227,12 @@ export async function runLocalCli(args: string[], io: CliIO, createRuntime = Mod
 			},
 			blockImages: settings.images?.blockImages ?? false,
 			loop: { transport: settings.transport ?? "auto", maxRetryDelayMs: retry.maxRetryDelayMs },
-		});
+		};
+		if (io.screen && io.terminal && !prompt && !values.plain) {
+			await runTui(io.screen(), signal, runtime, { ...options, sessionManager: manager }, dir);
+			return;
+		}
+		const session = createCodingAgent(options);
 		const unsubscribe = display(session, io);
 		const abort = () => session.abort();
 		signal.addEventListener("abort", abort, { once: true });

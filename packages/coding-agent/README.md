@@ -9,6 +9,8 @@ See the [documentation index](docs/index.md) for settings, session storage and t
 For a source checkout, use `./pi-test.sh` or `.\pi-test.ps1` from the repository root in place of `pi`.
 
 ```sh
+pi
+pi --plain
 pi auth --help
 pi --list-models
 pi --model provider/id -p "Explain how tests are organized"
@@ -18,7 +20,11 @@ pi --no-session --shell bash
 
 Replace `provider/id` with an available model. User settings and credentials live under `~/.pi/agent` or `PI_CODING_AGENT_DIR`. The CLI reads global settings and project instructions. It ignores project-level settings.
 
-With no prompt, enter one instruction per line. During a turn, type another line to steer or press Ctrl+C to interrupt. Use `/exit` to quit. Piped lines run in sequence. Replies go to stdout and tool progress goes to stderr. Use `--session file.jsonl` to open or create a specific session. Resume it from its original working directory. [Session recovery](docs/sessions.md) supports linear v3 histories from P4 and P5. Files containing branches are rejected.
+With no prompt in a terminal, Pi opens the [interactive editor](docs/terminal.md). Type `/help` to list commands. Use `@path` to attach a file, `/model` to switch models and `/diff` to inspect local changes. Submit text during a turn to steer, press Ctrl+C to interrupt and use `/exit` to quit.
+
+Use `--plain` for one instruction per line. Piped lines run in sequence. In plain mode and single requests, replies go to stdout and tool progress goes to stderr. Only the interactive editor expands file references and supports the command menu. The line prompt also understands `/exit`.
+
+Use `--session file.jsonl` to open or create a specific session. Resume it from its original working directory. [Session recovery](docs/sessions.md) supports linear v3 histories from P4 and P5. Files containing branches are rejected.
 
 The CLI loads `AGENTS.md` and an optional `customPrompt` from global `settings.json`. It does not load Skills. [Automatic compaction](docs/compaction.md) can make additional model requests to summarize older messages. To disable it, set `"compaction": { "enabled": false }` in the same file.
 
@@ -81,7 +87,7 @@ try {
 }
 ```
 
-Use `session.agent.subscribe` to observe events and the `loop` option to supply Agent hooks. Pass `customPrompt` and `compaction` to `createCodingAgent` to configure the session. The `prepareRequest` hook receives the context after automatic compaction. The old `AgentSession` SDK, TUI, RPC, extension loader, MCP and CodeMode APIs have been removed.
+Use `session.agent.subscribe` to observe events and the `loop` option to supply Agent hooks. Pass `customPrompt` and `compaction` to `createCodingAgent` to configure the session. The `prepareRequest` hook receives the context after automatic compaction. The lightweight terminal is a CLI client of this SDK. The old `AgentSession` SDK, extension host, RPC, MCP and CodeMode APIs remain removed.
 
 ## License
 

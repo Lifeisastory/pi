@@ -108,15 +108,16 @@ export class CodingSession {
 }
 
 /** Check the budget after pending messages and tool results have been recorded. */
-async function compactBeforeRequest(
+export async function compactSessionContext(
 	{ model, context, thinkingLevel }: PrepareRequestContext,
 	manager: SessionManager,
 	options: CodingAgentOptions,
 	signal?: AbortSignal,
+	mode: "automatic" | "manual" = "automatic",
 ): Promise<AgentMessage[] | undefined> {
 	const window = model.contextWindow;
 	const config = options.compaction;
-	if (config?.enabled === false || window <= 0) return;
+	if ((mode === "automatic" && config?.enabled === false) || window <= 0) return;
 	const settings: CompactionSettings = {
 		enabled: true,
 		reserveTokens:
@@ -138,8 +139,12 @@ async function compactBeforeRequest(
 	}
 	const entries = context.messages.some((m) => m.role === "compactionSummary") ? manager.getEntries() : undefined;
 	const { tokens } = estimateContextTokens(context.messages, entries);
-	if (!shouldCompact(tokens, window, settings)) return;
-	const preparation = prepareCompaction(entries ?? manager.getEntries(), settings);
+	if (mode === "automatic" && !shouldCompact(tokens, window, settings)) return;
+	const history = entries ?? manager.getEntries();
+	// Explicit compaction can be requested before the normal recent-history budget is full.
+	const preparation =
+		prepareCompaction(history, settings) ??
+		(mode === "manual" ? prepareCompaction(history, { ...settings, keepRecentTokens: 1 }) : undefined);
 	if (!preparation) return;
 	signal?.throwIfAborted();
 	const { compact } = createSummarizer(async (model, context, request) => {
@@ -187,7 +192,7 @@ export function createCodingAgent(options: CodingAgentOptions): CodingSession {
 	const agent: Agent = new Agent({
 		...options.loop,
 		async prepareRequest(request, signal) {
-			const messages = await compactBeforeRequest(request, sessionManager, options, signal);
+			const messages = await compactSessionContext(request, sessionManager, options, signal);
 			if (!messages) return (await options.loop?.prepareRequest?.(request, signal)) ?? undefined;
 			// The agent's transcript and the running loop snapshot are separate arrays.
 			agent.state.messages = messages;

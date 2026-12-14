@@ -2,6 +2,8 @@
 
 The [CLI](../src/cli/local.ts) selects the model, credentials, working directory and session. [createCodingAgent](../src/coding-session.ts) restores history, builds the system prompt, creates the local tools and connects the [Agent](../../agent/src/agent.ts) to a streaming model function.
 
+The [terminal controller](../src/cli/tui/index.ts) handles commands, resolves file references and forwards prompts to the same coding session as plain mode. The [transcript](../src/cli/tui/view.ts) renders message and tool events. Viewing a diff does not start an agent turn. Manual compaction uses the same summarizer as the automatic check.
+
 ## One task
 
 For a request to fix a failing test, the [loop](../../agent/src/agent-loop.ts) might run these turns.

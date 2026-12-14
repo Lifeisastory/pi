@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { ProcessTerminal, TuiAltScreen } from "@earendil-works/pi-tui";
 import { runAuthCommand } from "./cli/auth.ts";
 import { runLocalCli } from "./cli/local.ts";
 import { killTrackedDetachedChildren } from "./utils/shell.ts";
@@ -25,6 +26,10 @@ try {
 			output: process.stdout,
 			error: process.stderr,
 			terminal: !!process.stdin.isTTY && !!process.stderr.isTTY,
+			screen:
+				process.stdout.isTTY && process.stdin.isTTY && process.stderr.isTTY && process.env.TERM !== "dumb"
+					? () => new TuiAltScreen(new ProcessTerminal(), true)
+					: undefined,
 			signal: controller.signal,
 		});
 } catch (error) {

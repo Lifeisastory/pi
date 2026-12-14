@@ -25,10 +25,10 @@ For isolated tests on Unix, run `./test.sh`. For targeted tests use the followin
 cd packages/agent
 node ../../node_modules/vitest/dist/cli.js --run test/agent-loop.test.ts test/agent.test.ts
 cd ../coding-agent
-node ../../node_modules/vitest/dist/cli.js --run test/suite/coding-session.test.ts test/suite/auto-compaction.test.ts test/local-cli.test.ts test/chat-protocols.test.ts
+node ../../node_modules/vitest/dist/cli.js --run test/suite/coding-session.test.ts test/suite/auto-compaction.test.ts test/local-cli.test.ts test/tui.test.ts test/chat-protocols.test.ts
 ```
 
-Use the [offline harness](packages/coding-agent/test/suite/harness.ts) to test model responses and tool calls without API keys. See the [refactoring plan](_DOCS/REFACTOR-PLAN.md) for additional regression tests.
+The [terminal tests](packages/coding-agent/test/tui.test.ts) drive a simulated screen and a local model with no credentials. Git is required for the diff fixture. Use the [offline harness](packages/coding-agent/test/suite/harness.ts) to test model responses and tool calls without API keys. See the [refactoring plan](_DOCS/REFACTOR-PLAN.md) for additional regression tests.
 
 ## Dependency changes
 

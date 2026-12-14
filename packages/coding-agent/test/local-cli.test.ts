@@ -46,6 +46,9 @@ describe("local CLI", () => {
 			error,
 			input: typeof input === "string" ? Readable.from([input]) : input,
 			terminal: typeof input !== "string",
+			screen: () => {
+				throw new Error("Unexpected terminal UI");
+			},
 			signal: controller.signal,
 		};
 		return {
@@ -145,7 +148,7 @@ describe("local CLI", () => {
 				return fauxAssistantMessage("verified");
 			},
 		]);
-		const run = cli.run([...cli.modelArgs, "--no-session"]);
+		const run = cli.run([...cli.modelArgs, "--plain", "--no-session"]);
 		try {
 			input.write("begin\r");
 			await vi.waitFor(() => expect(cli.chunks.join("")).toContain("verified"), { timeout: 5000 });

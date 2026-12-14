@@ -23,7 +23,7 @@ The CLI looks for files in `~/.pi/agent`. Set `PI_CODING_AGENT_DIR` to use anoth
 
 Use `pi --list-models` to see models available with your current credentials. An explicit `--model provider/id` takes priority over a restored model and the global default. If the saved model is unavailable, specify another with `--model`.
 
-The CLI uses an explicit thinking level from the selected model argument first, then a saved level, then `modelThinkingLevels["provider/id"]` or `defaultThinkingLevel`. The model can limit the available levels. For token budgets see [automatic compaction](compaction.md).
+The CLI uses an explicit thinking level from the selected model argument first, then a saved level, then `modelThinkingLevels["provider/id"]` or `defaultThinkingLevel`. In the [interactive terminal](terminal.md), `/model` and `/thinking` change the current session without rewriting defaults. The model can limit the available levels. For token budgets see [automatic compaction](compaction.md).
 
 ## Project instructions
 

@@ -1,6 +1,8 @@
-# Automatic context compaction
+# Context compaction
 
 The coding session checks the context before the first model request and again after tool execution. Compaction is enabled by default. It uses the current model and stream function for additional summary requests, which can incur charges.
+
+In the [terminal](terminal.md), `/context` reports the current estimate. Use `/compact` to request a summary before the threshold, even when automatic compaction is disabled. For short histories Pi can reduce the recent-message budget to find a valid cut. If there is no safe cut, the command leaves the history unchanged. Ctrl+C cancels a pending summary.
 
 ## Configuration
 
